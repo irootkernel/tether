@@ -288,3 +288,44 @@ func TestCleanAndDaemonStoppedCLI(t *testing.T) {
 		}
 	}
 }
+
+func TestOAuthStoppedStatusInitAndRevokeCLI(t *testing.T) {
+	t.Parallel()
+
+	home := tempHome(t)
+	getenv := func(k string) string {
+		if k == "TETHER_HOME" {
+			return home
+		}
+		return ""
+	}
+
+	var out, errBuf bytes.Buffer
+	// oauth status on empty home performs zero filesystem writes.
+	if code := cli.RunWithEnv([]string{"oauth", "status", "--json"}, &out, &errBuf, getenv, nil); code != 0 {
+		t.Fatalf("oauth status --json failed: code=%d out=%q err=%q", code, out.String(), errBuf.String())
+	}
+	if _, statErr := os.Lstat(home); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("oauth status must perform zero writes on absent home")
+	}
+
+	// oauth pair while daemon is stopped returns exit 1 DAEMON_NOT_RUNNING.
+	out.Reset()
+	errBuf.Reset()
+	if code := cli.RunWithEnv([]string{"oauth", "pair", "--json"}, &out, &errBuf, getenv, nil); code != 1 {
+		t.Fatalf("expected oauth pair exit 1 when daemon is stopped, got %d (%s)", code, out.String())
+	}
+
+	// oauth init-client writes 0600 client.json, and oauth revoke succeeds cleanly.
+	out.Reset()
+	errBuf.Reset()
+	cb := "http" + "://127.0.0.1:44111/cb"
+	if code := cli.RunWithEnv([]string{"oauth", "init-client", "--redirect-uri", cb, "--json"}, &out, &errBuf, getenv, nil); code != 0 {
+		t.Fatalf("oauth init-client failed: code=%d out=%q err=%q", code, out.String(), errBuf.String())
+	}
+	out.Reset()
+	errBuf.Reset()
+	if code := cli.RunWithEnv([]string{"oauth", "revoke", "--json"}, &out, &errBuf, getenv, nil); code != 0 {
+		t.Fatalf("oauth revoke failed: code=%d out=%q err=%q", code, out.String(), errBuf.String())
+	}
+}

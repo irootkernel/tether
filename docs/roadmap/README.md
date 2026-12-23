@@ -30,7 +30,7 @@ Epic status is independent of child task status. Completing every child task doe
 | --- | --- | --- |
 | EPIC-000 | Independent tasks | In Progress |
 | EPIC-001 | Establish TIDE-CLI/TIDE-1 surface, ~/.root-kernel/tether home, dual UDS/loopback daemon lifecycle, and Ginkgo/pytest harness | Completed |
-| EPIC-002 | Implement closed-by-default single-owner OAuth 2.1 (PKCE S256), Tailscale Funnel compatibility, and Streamable HTTP MCP transport | Planned |
+| EPIC-002 | Implement closed-by-default single-owner OAuth 2.1 (PKCE S256), Tailscale Funnel compatibility, and Streamable HTTP MCP transport | In Progress |
 | EPIC-003 | Implement 2-tier workspace_roots containment, fs_read/fs_edit, login-shell term_exec, task-commit guard, and aquarium_load bridge | Planned |
 | EPIC-004 | Implement dual herdr-tui (default) and herdr-core (hc) terminal adapters with focus safety and ownership-ledger isolation | Planned |
 | EPIC-005 | Implement Rendezvous room multi-session debate broker (MCP + UDS CLI), finalize paired use-tether skill, and qualify v0.1.0 | Planned |
@@ -65,7 +65,7 @@ Build the Go `1.27.5` CLI and daemon supervision foundation (`cmd/tether`, `inte
 
 ## EPIC-002: Implement Closed-by-Default Single-Owner OAuth 2.1 (PKCE S256), Tailscale Funnel Compatibility, and Streamable HTTP MCP Transport
 
-**Status:** `Planned`
+**Status:** `In Progress`
 
 **Target Release:** `v0.1.0`
 
@@ -77,7 +77,7 @@ Implement `internal/oauth` and `internal/mcp` conforming to [`docs/specs/oauth-f
 
 | Task | Title | Summary | Status | Depends On |
 | --- | --- | --- | --- | --- |
-| TASK-005 | Implement single-owner OAuth 2.1 (`PKCE S256`), 5-minute `tether oauth pair` window, and stable Refresh Tokens | Serve `/.well-known/oauth-authorization-server`, closed-by-default `/oauth/authorize` (`403` outside `<= 300s` `tether oauth pair` lease), `/oauth/token` (non-rotating Refresh Token), `tether oauth <init-client/pair/status/revoke>`, and `0600` redacted audit logging. | Planned | TASK-004 |
+| TASK-005 | Implement single-owner OAuth 2.1 (`PKCE S256`), 5-minute `tether oauth pair` window, and stable Refresh Tokens | Serve `/.well-known/oauth-authorization-server`, closed-by-default `/oauth/authorize` (`403` outside `<= 300s` `tether oauth pair` lease), `/oauth/token` (non-rotating Refresh Token), `tether oauth <init-client/pair/status/revoke>`, and `0600` redacted audit logging. | Completed | TASK-004 |
 | TASK-006 | Implement Streamable HTTP `POST /mcp` JSON-RPC server, Bearer auth middleware, and 12-tool dispatcher | Support MCP revisions `2025-06-18` and `2025-11-25`, strict JSON-RPC validation, Bearer token verification, and `tools/list` publishing the exact 12 tool schemas with `readOnlyHint` / `destructiveHint` annotations. | Planned | TASK-005 |
 
 ## EPIC-003: Implement 2-Tier `workspace_roots` Containment, `fs_read`/`fs_edit`, Login-Shell `term_exec`, `task-commit` Guard, and `aquarium_load` Bridge

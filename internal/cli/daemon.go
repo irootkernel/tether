@@ -5,16 +5,26 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"strings"
 
 	"tether/internal/config"
 	"tether/internal/daemon"
+	"tether/internal/oauth"
 	"tether/internal/tide"
 )
 
 // DefaultDaemonHooks returns the runtime UDS and loopback HTTP route hooks wired into `tether daemon run`.
 var DefaultDaemonHooks = func(home string) (daemon.Hooks, error) {
-	return daemon.Hooks{}, nil
+	oauthProvider := oauth.NewProvider(home, nil)
+	return daemon.Hooks{
+		RegisterUDS: func(mux *http.ServeMux) {
+			oauthProvider.RegisterUDS(mux)
+		},
+		RegisterHTTP: func(mux *http.ServeMux) {
+			oauthProvider.RegisterHTTP(mux)
+		},
+	}, nil
 }
 
 func runDaemon(args []string, jsonMode bool, stdout, stderr io.Writer, getenv func(string) string, userHomeDir func() (string, error)) int {
