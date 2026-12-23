@@ -10,6 +10,7 @@ import (
 
 	"tether/internal/config"
 	"tether/internal/daemon"
+	"tether/internal/herdr"
 	"tether/internal/mcp"
 	"tether/internal/oauth"
 	"tether/internal/tide"
@@ -31,6 +32,13 @@ var DefaultDaemonHooks = func(home string) (daemon.Hooks, error) {
 	mcpServer.RegisterTool("fs_edit", wsMgr.HandleFSEdit)
 	mcpServer.RegisterTool("term_exec", wsMgr.HandleTermExec)
 	mcpServer.RegisterTool("aquarium_load", wsMgr.HandleAquariumLoad)
+
+	herdrMgr := herdr.NewManager(home, wsMgr, nil, nil, nil)
+	mcpServer.RegisterTool("herdr_list", herdrMgr.HandleList)
+	mcpServer.RegisterTool("herdr_open", herdrMgr.HandleOpen)
+	mcpServer.RegisterTool("herdr_read", herdrMgr.HandleRead)
+	mcpServer.RegisterTool("herdr_send", herdrMgr.HandleSend)
+	mcpServer.RegisterTool("herdr_close", herdrMgr.HandleClose)
 
 	return daemon.Hooks{
 		RegisterUDS: func(mux *http.ServeMux) {
