@@ -1,0 +1,132 @@
+# Tether Roadmap
+
+This file alone owns Tether's adopted epic and task identity, ordering, dependencies, lifecycle vocabulary, and current delivery status. Linked work dossiers in [`docs/todo/`](../todo/README.md) own temporary detailed implementation scope and acceptance criteria without becoming a second status authority.
+
+## Identity Contract
+
+- Epic IDs match `EPIC-[0-9]{3,}` and task IDs match `TASK-[0-9]{3,}`.
+- Epic and task sequences are independent and monotonic in this roadmap namespace (including any future `archive/README.md`).
+- Task numbering never restarts per epic, and no number is reused after deletion, deferral, completion, archival, or cancellation.
+- IDs do not encode execution order; task tables and explicit `Depends On` fields define order.
+- `EPIC-000` is the reserved standing home for independent tasks outside numbered delivery epics.
+
+## Lifecycle
+
+| Status | Meaning |
+| --- | --- |
+| Planned | Adopted but implementation has not started |
+| In Progress | Implementation is active |
+| In Review | Implementation is complete and acceptance evidence is under review |
+| Completed | The work unit passed explicit acceptance and closeout |
+| Deferred | Adopted work is intentionally postponed with a named re-entry condition |
+| Cancelled | Adopted work is withdrawn; its ID and decision remain reserved |
+| Blocked | Progress cannot continue until a named condition changes |
+
+Epic status is independent of child task status. Completing every child task does not complete an epic without explicit epic acceptance. `EPIC-000` stays `In Progress` permanently.
+
+## Epic Summary
+
+| Epic | Title | Status |
+| --- | --- | --- |
+| EPIC-000 | Independent tasks | In Progress |
+| EPIC-001 | Establish TIDE-CLI/TIDE-1 surface, ~/.root-kernel/tether home, dual UDS/loopback daemon lifecycle, and Ginkgo/pytest harness | Planned |
+| EPIC-002 | Implement closed-by-default single-owner OAuth 2.1 (PKCE S256), Tailscale Funnel compatibility, and Streamable HTTP MCP transport | Planned |
+| EPIC-003 | Implement 2-tier workspace_roots containment, fs_read/fs_edit, login-shell term_exec, task-commit guard, and aquarium_load bridge | Planned |
+| EPIC-004 | Implement dual herdr-tui (default) and herdr-core (hc) terminal adapters with focus safety and ownership-ledger isolation | Planned |
+| EPIC-005 | Implement Rendezvous room multi-session debate broker (MCP + UDS CLI), finalize paired use-tether skill, and qualify v0.1.0 | Planned |
+
+## EPIC-000: Independent Tasks
+
+**Status:** `In Progress`
+
+`EPIC-000` groups standalone tasks with independent scope and acceptance. Its status remains `In Progress` permanently; deliver member tasks individually without epic-wide closeout.
+
+| Task | Title | Summary | Status | Depends On |
+| --- | --- | --- | --- | --- |
+| TASK-001 | Bootstrap repository environment, canonical 8-role `docs/` tree, and walking-skeleton `Makefile` | Establish root `AGENTS.md`, `TESTING.md` (`aquarium-test-contract/v1`), `.gaori/tester.yaml`, `.mulgae/config.yaml` (`security` required), `config.template.yaml`, `docs/` 8-role structure, directory `AGENTS.md` guides, paired `skills/use-tether` scaffold, and green `make test-prepare` / `make test-unit` / `make test-int` walking skeleton. | Completed | — |
+
+## EPIC-001: Establish TIDE-CLI/TIDE-1 Surface, ~/.root-kernel/tether Home, Dual UDS/Loopback Daemon Lifecycle, and Ginkgo/pytest Harness
+
+**Status:** `Planned`
+
+**Target Release:** `v0.1.0`
+
+**Depends On:** None
+
+Build the Go `1.27.5` CLI and daemon supervision foundation (`cmd/tether`, `internal/cli`, `internal/config`, `internal/daemon`, `internal/tide`) conforming to [`docs/specs/tide-and-aquarium-tobe.md`](../specs/tide-and-aquarium-tobe.md) and [`docs/specs/cli-daemon-and-config-contract.md`](../specs/cli-daemon-and-config-contract.md).
+
+**Detailed SOT:** [Tether v0.1.0 MVP execution dossier](../todo/TODO-TETHER-V010-MVP.md)
+
+| Task | Title | Summary | Status | Depends On |
+| --- | --- | --- | --- | --- |
+| TASK-002 | Implement `TIDE-CLI` `version`, `doctor` (`service_state`), `config`, and `tide-tree-sha256/v1` skill digest | Deliver bare-SemVer `version --json`, 6-surface zero-access `version --contract --json` (`surfaces.service: uds`, `0` local STDIO MCP), zero-write `doctor` (`tide.doctor/v1`), strict flat `config <show/init/reset>` (enforcing loopback-only `listen_addr`), and `< 103`-byte `~/.root-kernel/tether` validation. | Planned | TASK-001 |
+| TASK-003 | Implement `tether daemon <run/start/stop/restart/status>` and `tether clean` (`global` scope) | Build foreground/background supervision (`flock`, `AQUARIUM_CONTEXT` stripping, `0600` `run/tether.sock` `LOCAL_PEERCRED` UDS + loopback HTTP listener, graceful drain) and `global`-scope `clean` preserving `config.yaml` and `oauth/` credentials. | Planned | TASK-002 |
+| TASK-004 | Establish Ginkgo v2 + Gomega (`-race`) unit/int suites and Python `pytest` E2E harness | Pin `ginkgo/v2` and `gomega`, verify the 4 `tide-tree-sha256/v1` golden vectors, add fake `herdr`/`hc` integration seams, and pass `make test`. | Planned | TASK-002; TASK-003 |
+
+## EPIC-002: Implement Closed-by-Default Single-Owner OAuth 2.1 (PKCE S256), Tailscale Funnel Compatibility, and Streamable HTTP MCP Transport
+
+**Status:** `Planned`
+
+**Target Release:** `v0.1.0`
+
+**Depends On:** EPIC-001
+
+Implement `internal/oauth` and `internal/mcp` conforming to [`docs/specs/oauth-funnel-and-mcp-tools.md`](../specs/oauth-funnel-and-mcp-tools.md) so Gemini Web, Desktop, and Mobile Custom Connected Apps (`+ Custom`) authenticate cleanly over Tailscale Funnel (`:8443`).
+
+**Detailed SOT:** [Tether v0.1.0 MVP execution dossier](../todo/TODO-TETHER-V010-MVP.md)
+
+| Task | Title | Summary | Status | Depends On |
+| --- | --- | --- | --- | --- |
+| TASK-005 | Implement single-owner OAuth 2.1 (`PKCE S256`), 5-minute `tether oauth pair` window, and stable Refresh Tokens | Serve `/.well-known/oauth-authorization-server`, closed-by-default `/oauth/authorize` (`403` outside `<= 300s` `tether oauth pair` lease), `/oauth/token` (non-rotating Refresh Token), `tether oauth <init-client/pair/status/revoke>`, and `0600` redacted audit logging. | Planned | TASK-004 |
+| TASK-006 | Implement Streamable HTTP `POST /mcp` JSON-RPC server, Bearer auth middleware, and 12-tool dispatcher | Support MCP revisions `2025-06-18` and `2025-11-25`, strict JSON-RPC validation, Bearer token verification, and `tools/list` publishing the exact 12 tool schemas with `readOnlyHint` / `destructiveHint` annotations. | Planned | TASK-005 |
+
+## EPIC-003: Implement 2-Tier `workspace_roots` Containment, `fs_read`/`fs_edit`, Login-Shell `term_exec`, `task-commit` Guard, and `aquarium_load` Bridge
+
+**Status:** `Planned`
+
+**Target Release:** `v0.1.0`
+
+**Depends On:** EPIC-002
+
+Implement `internal/workspace` conforming to [`docs/specs/workspace-herdr-and-aquarium-bridge.md`](../specs/workspace-herdr-and-aquarium-bridge.md) for No-sandbox host file, terminal, `sorage` CLI, and Aquarium live-skill execution.
+
+**Detailed SOT:** [Tether v0.1.0 MVP execution dossier](../todo/TODO-TETHER-V010-MVP.md)
+
+| Task | Title | Summary | Status | Depends On |
+| --- | --- | --- | --- | --- |
+| TASK-007 | Implement 2-tier `workspace_roots` `realpath` containment, project alias discovery (`workspace_list`), `fs_read`, and atomic `fs_edit` | Enforce symlink-safe `realpath` containment across configured `workspace_roots`, index Git project aliases, read files/directories, and apply atomic block edits. | Planned | TASK-006 |
+| TASK-008 | Implement login-shell/`mise` `term_exec`, daemon-side Aquarium `task-commit` guard, and `aquarium_load` live skill reader | Execute bounded process-group commands inheriting host login `PATH`/`mise`, block unauthorized raw `git commit` in Aquarium roadmap repos (`COMMIT_GATE_DENIED`), and stream live `SKILL.md`/`references/*.md` from `aquarium_plugin_root`. | Planned | TASK-007 |
+
+## EPIC-004: Implement Dual `herdr-tui` (Default) and `herdr-core` (`hc`) Terminal Adapters with Focus Safety and Ownership-Ledger Isolation
+
+**Status:** `Planned`
+
+**Target Release:** `v0.1.0`
+
+**Depends On:** EPIC-003
+
+Implement `internal/herdr` conforming to [`docs/specs/workspace-herdr-and-aquarium-bridge.md`](../specs/workspace-herdr-and-aquarium-bridge.md#3-dual-herdr-tui-default-and-herdr-core-hc-runtime-contract-internalherdr).
+
+**Detailed SOT:** [Tether v0.1.0 MVP execution dossier](../todo/TODO-TETHER-V010-MVP.md)
+
+| Task | Title | Summary | Status | Depends On |
+| --- | --- | --- | --- | --- |
+| TASK-009 | Implement `herdr-tui` adapter (`--no-focus`, explicit pane targeting, `HERDR_*` scrubbing, and ownership ledger) | Wire `herdr` JSON CLI (`TETHER_HERDR_BIN` seam) for `herdr_list`, `herdr_open`, `herdr_read`, `herdr_send`, and `herdr_close`, protecting user focus and refusing non-owned mutations unless `allow_external: true` is supplied. | Planned | TASK-008 |
+| TASK-010 | Implement `herdr-core` (`hc`) adapter (`--label owner=tether`) and unified runtime selector | Wire non-starting `hc` JSON CLI (`TETHER_HC_BIN` seam) with `--bg --no-parent --no-notify --label owner=tether`, `OSC 7501` status projection, and `default_runtime` + per-call `runtime` (`"tui"` or `"core"`) routing. | Planned | TASK-009 |
+
+## EPIC-005: Implement Rendezvous `Room` Multi-Session Debate Broker (MCP + UDS CLI), Finalize Paired `use-tether` Skill, and Qualify `v0.1.0`
+
+**Status:** `Planned`
+
+**Target Release:** `v0.1.0`
+
+**Depends On:** EPIC-004
+
+Implement `internal/room` conforming to [`docs/specs/rendezvous-room-protocol.md`](../specs/rendezvous-room-protocol.md), complete `tether room` UDS CLI and `skills/use-tether`, and qualify the integrated `v0.1.0` release candidate.
+
+**Detailed SOT:** [Tether v0.1.0 MVP execution dossier](../todo/TODO-TETHER-V010-MVP.md)
+
+| Task | Title | Summary | Status | Depends On |
+| --- | --- | --- | --- | --- |
+| TASK-011 | Implement Rendezvous `room` broker (`room_turn`, `room_wait`) with 25s bounded-longpoll heartbeats and `max_rounds` | Build Go channel-backed turn sequencing, SHA-256 idempotent retry handling, `25s` `"peer_thinking"` heartbeat responses, `max_rounds` auto-conclusion, and `tether room <open/turn/wait/read/list/close>` over `0600` UDS. | Planned | TASK-010 |
+| TASK-012 | Finalize `skills/use-tether`, Gemini `tether-aquarium` router template, and `make test-deploy` `tide check` gates | Sync `skills/use-tether` (`tide-tree-sha256/v1` parity), enroll `TMPDIR=/tmp tide check ./bin/tether --cli --source-root .` and concurrent MCP ↔ UDS debate stress tests in `make test-deploy`, and reconcile bilingual READMEs / `CHANGELOG.md` for `v0.1.0`. | Planned | TASK-011 |

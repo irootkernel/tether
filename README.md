@@ -1,0 +1,49 @@
+# Tether
+
+**Tether** (`tether`) is a Mac-local Remote MCP (`Streamable HTTP`) and Unix domain socket (`UDS`) infrastructure daemon and CLI in Go (`1.27.1+`) that connects **Gemini Web, Desktop, and Mobile** directly to your live macOS host environment, **`herdr-tui` / `herdr-core` (`hc`)** terminal multiplexers, **Aquarium** workflows, and **Rendezvous `room`** multi-agent debates over **Tailscale Funnel**.
+
+Like a deep-sea ROV umbilical cable (**tether**) linking a surface vessel (Gemini) to underwater workspaces and terminal panes (`herdr`), `tether` eliminates local sandbox limitations while preserving strict single-owner OAuth 2.1 security, workspace path containment, `herdr` focus/ownership safety, and Aquarium `task-commit` governance.
+
+> Korean overview: [`README.ko.md`](README.ko.md) | Maintainer documentation index: [`docs/README.md`](docs/README.md)
+
+## Key Capabilities
+
+- **No-Sandbox Host Execution & Two-Tier Workspace Targeting:** Runs natively under your macOS user session (inheriting login `PATH` and `mise` toolchains) while confining file reads/edits (`fs_read`, `fs_edit`) and command execution (`term_exec`) to `realpath`-verified `workspace_roots` with convenient short project aliases (`workspace_list`).
+- **Dual `herdr-tui` (Default) & `herdr-core` (`hc`) Control:** Exposes `herdr_list`, `herdr_open`, `herdr_read`, `herdr_send`, and `herdr_close` across both `herdr-tui` (`--no-focus`, explicit pane targeting, `HERDR_*` env scrubbing, ownership-ledger write protection) and `herdr-core` (`hc`, `--label owner=tether`).
+- **Aquarium Hybrid Execution & `Sorage` Compatibility:** Streams live installed Aquarium `SKILL.md` and `references/*.md` files on demand (`aquarium_load`), enforces Aquarium's roadmap `git commit` gate inside `term_exec`, runs planning/diagnosis skills directly from Gemini, delegates long-running `task-handler` / `epic-handler` / `epic-squad` sessions to `herdr` panes, and lets Gemini send/read `sorage` Handoffs and Project Memos natively on the host.
+- **Rendezvous `Room` Live Debate Broker:** Connects two Gemini sessions (Gemini ↔ Gemini) or Gemini and a host-resident coding agent (`tether room ...` CLI via `$use-tether`) in multi-round debates using 25-second bounded-longpoll heartbeats, `readOnlyHint: true` turn passing, and `max_rounds` caps.
+- **Tailscale Funnel + Closed-by-Default OAuth 2.1 (`PKCE S256`):** Binds loopback `127.0.0.1:47502` behind a dedicated Tailscale Funnel port (`:8443`, avoiding `Gul` `:443` collisions), keeps `/oauth/authorize` locked (`403`) except during a 5-minute local `tether oauth pair` window, and preserves non-rotating Refresh Tokens.
+- **`tide v0.1.0` (`TIDE-CLI` / `TIDE-1`) Native Compliance (`0` Local STDIO MCP):** Implements `version`, zero-write `doctor` (`service_state: "running" | "stopped"`), `config`, `clean`, `daemon`, and `skills/use-tether` (`tide-tree-sha256/v1`) while keeping `surfaces.mcp.supported: false` so local coding hosts incur zero duplicate STDIO MCP overhead.
+
+## Planned CLI Surface (`v0.1.0`)
+
+```bash
+# TIDE-CLI & TIDE-1 introspection
+tether version [--json | --contract --json]
+tether doctor [--json | --contract --json]
+tether config <show | init | reset> [--json]
+tether clean (--older-than <Nd> | --all) [--dry-run] [--json]
+
+# Daemon & OAuth 2.1 single-owner pairing (for Tailscale Funnel + Gemini Custom MCP)
+tether daemon <run | start | stop | restart | status> [--json]
+tether oauth <init-client | pair | status | revoke> [--json]
+
+# Host-side Rendezvous Room CLI (for local coding agents via $use-tether)
+tether room <open | turn | wait | read | list | close> [--json]
+```
+
+## Local Development Quick Start
+
+Required runtimes: Go `1.27.1+`, Git `2.39+`, and Python `3.11+` (`pytest`, `ruff` — see [`mise.toml`](mise.toml)).
+
+```bash
+make test-prepare   # Read-only gofmt, go vet, and Markdown relative-link/#anchor check
+make test           # Full local test gate: prepare -> unit -> int -> e2e
+make build          # Build ./bin/tether
+```
+
+See [`TESTING.md`](TESTING.md) for the `aquarium-test-contract/v1` stage map and [`docs/README.md`](docs/README.md) for specifications, ADRs, operations runbooks, and roadmap status.
+
+## License
+
+[MIT License](LICENSE) — Copyright (c) 2026 Root Kernel.

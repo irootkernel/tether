@@ -1,0 +1,9 @@
+[tool.ruff]
+target-version = "py311"
+include = ["*.py"]
+extend-exclude = [".venv", ".podway", ".gaori", ".mulgae", ".sorage", "bin", "dist"]
+
+[tool.pytest.ini_options]
+addopts = ["-ra", "--strict-config", "--strict-markers", "--color=no", "--tb=short"]
+testpaths = ["tests/e2e"]
+norecursedirs = [".git", ".venv", ".podway", ".gaori", ".mulgae", ".sorage", "bin", "dist"]

@@ -1,0 +1,5 @@
+# Machine-local isolation workspace configuration (copy to /config.yaml; gitignored).
+# Keep transient UDS test socket roots short (< 103-byte macOS sun_path limit).
+# Zero secrets, zero workflow SOT (ADR-0008, ADR-0018).
+schema: aquarium.repo-config/v1
+isolation_dir: /absolute/path/to/isolation-root

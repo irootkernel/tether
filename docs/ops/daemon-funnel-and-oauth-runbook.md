@@ -1,0 +1,63 @@
+# Daemon, Tailscale Funnel, and OAuth Runbook
+
+## Target, Environment, and Symptoms
+
+- **Target:** `tether` local UDS (`~/.root-kernel/tether/run/tether.sock`) + loopback Streamable HTTP daemon (`127.0.0.1:47502`) behind Tailscale Funnel (`:8443`).
+- **Supported environment:** Apple Silicon macOS (`darwin/arm64`) single-user developer workstation running Tailscale and `herdr-tui` / `herdr-core` (`hc`).
+- **Owner:** Local workstation operator (`Master`).
+- **Covered workflows & symptoms:**
+  1. First-time setup and OAuth 2.1 (`PKCE S256`) pairing with Gemini Web Custom Connected Apps (`+ Custom` / `+ 맞춤`).
+  2. `403 PAIRING_WINDOW_CLOSED` during Gemini linking or `401 Unauthorized` after token revocation.
+  3. Emergency external cut-off (`tailscale funnel` disable or `tether oauth revoke`) without killing running `herdr-tui` / `hc` terminal panes.
+  4. Permission drift (`!= 0700` / `!= 0600`) or stale `tether.sock` cleanup after an unclean reboot.
+
+## Prerequisites, Authority, and Expected Impact
+
+- **Required authority:** Separate operator approval is required before starting/stopping `tether daemon`, enabling `tailscale funnel`, opening `tether oauth pair`, or revoking tokens.
+- **Expected impact:** Stopping `tether` or revoking OAuth tokens disconnects remote Gemini MCP sessions immediately while leaving 100% of `herdr-tui`, `herdr-core` (`hc`), `Gul`, and `sorage` processes running undisturbed.
+
+## Safe Read-Only Diagnosis
+
+```bash
+tether version
+tether doctor --contract --json
+tether daemon status
+tether oauth status
+tailscale funnel status
+```
+
+## Bounded Procedures
+
+### Procedure A — First-Time Gemini `+ Custom` (`+ 맞춤`) Pairing
+
+1. Initialize configuration and set `workspace_roots` and `public_base_url` (`<your-tailscale-funnel-origin-on-8443>`) in `~/.root-kernel/tether/config.yaml`:
+   ```bash
+   tether config init
+   ```
+2. Start the local daemon and bind Tailscale Funnel on `:8443` (keeping `:443` free for `Gul`):
+   ```bash
+   tether daemon start
+   tailscale funnel --bg --https=8443 47502
+   ```
+3. In Gemini Web Connectors settings, click **`+ 맞춤` (`+ Custom`)**, paste `<your-tailscale-funnel-origin-on-8443>/mcp`, expand **Additional settings**, and copy the generated Google OAuth redirect URI (`<copied-google-redirect-uri>`).
+4. Register the static single-owner OAuth client and open a 5-minute pairing window on the Mac:
+   ```bash
+   tether oauth init-client --redirect-uri "<copied-google-redirect-uri>"
+   tether oauth pair
+   ```
+5. Paste the printed `Client ID` and `Client Secret` into Gemini's dialog, click **Next**, enter the one-time pairing code shown in your Mac terminal on `/oauth/authorize`, and click **Connect**.
+
+### Procedure B — Emergency External Shutoff & Token Revocation
+
+1. Revoke all active access/refresh tokens immediately: `tether oauth revoke`.
+2. Optionally turn off external Funnel ingress on `:8443`: `tailscale funnel --https=8443 off` and/or `tether daemon stop`.
+
+### Procedure C — Stale Socket or Permission Repair
+
+1. Run `tether clean --all --dry-run` to inspect stale sockets/logs, then `tether clean --all` (which preserves `config.yaml` and `oauth/client.json`).
+2. Restore `chmod 0700 ~/.root-kernel/tether ~/.root-kernel/tether/run ~/.root-kernel/tether/oauth` and `chmod 0600 ~/.root-kernel/tether/config.yaml ~/.root-kernel/tether/oauth/client.json`, then verify `tether doctor`.
+
+## Success Verification, Rollback, and Escalation
+
+- **Success checks:** `tether doctor` reports `ready (service: running)`, `tether oauth status` shows 1 active paired client while `pairing_window` is `closed`, and `@Tether` in a regular Gemini chat lists workspaces cleanly via `workspace_list`.
+- **Escalation:** Escalate Tailscale MagicDNS/Funnel ACL enablement or `herdr` runtime upgrades directly to `Master`.
