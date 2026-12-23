@@ -163,3 +163,93 @@ func TestTUIRuntimeNoFocusEnvScrubbingScopedVisibilityAndOwnershipLedger(t *test
 	_, err = restartedMgr.HandleSend(ctx, json.RawMessage(`{"target":"pane-owned-1","input":"after close"}`))
 	assertHerdrErr(t, err, "HERDR_NOT_OWNED")
 }
+
+func TestCoreRuntimeOwnerLabelOSC7501AndUnifiedSelector(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	home := tempHerdrHome(t)
+	sandbox := t.TempDir()
+	wsRoot := filepath.Join(sandbox, "ws")
+	repoDir := filepath.Join(wsRoot, "tether")
+	outsideDir := filepath.Join(sandbox, "outside")
+	_ = os.MkdirAll(filepath.Join(repoDir, ".git"), 0o755)
+	_ = os.WriteFile(filepath.Join(repoDir, ".git", "HEAD"), []byte("ref: refs/heads/main\n"), 0o644)
+	_ = os.MkdirAll(outsideDir, 0o755)
+	realRepoDir, _ := filepath.EvalSymlinks(repoDir)
+
+	defaultRT := "core"
+	loadCfg := func() (config.Config, error) {
+		cfg := config.Default()
+		cfg.WorkspaceRoots = wsRoot
+		cfg.DefaultRuntime = defaultRT
+		return cfg, nil
+	}
+	wsMgr := workspace.NewManager(loadCfg, nil, nil)
+	wsMgr.SetDirtyProbe(func(context.Context, string) bool { return false })
+
+	var lastArgs []string
+	runner := func(_ context.Context, bin string, args []string, _ []string) ([]byte, []byte, error) {
+		lastArgs = append([]string{bin}, args...)
+		switch {
+		case slices.Contains(args, "run"):
+			return []byte(`{"id":"hc-1","name":"agent","cwd":"` + realRepoDir + `","labels":{"owner":"tether"},"osc_7501":"running"}`), nil, nil
+		case slices.Contains(args, "list"):
+			terms := []map[string]any{
+				{"id": "hc-1", "name": "agent", "cwd": realRepoDir, "labels": map[string]string{"owner": "tether"}, "osc_7501": "running"},
+				{"id": "hc-ext", "name": "ext", "cwd": realRepoDir, "labels": map[string]string{"owner": "user"}, "osc_7501": "idle"},
+				{"id": "hc-aq", "name": "aq:worker", "cwd": outsideDir, "labels": map[string]string{"subagent_pane": "1"}, "osc_7501": "busy"},
+				{"id": "hc-hidden", "name": "secret", "cwd": outsideDir, "labels": map[string]string{}, "osc_7501": "idle"},
+			}
+			raw, _ := json.Marshal(map[string]any{"terminals": terms})
+			return raw, nil, nil
+		case slices.Contains(args, "read"):
+			return []byte(`{"osc7501":"done","lines":["ok"]}`), nil, nil
+		case slices.Contains(args, "send"):
+			return []byte(`{"sent":true}`), nil, nil
+		case slices.Contains(args, "close"):
+			return []byte(`{"closed":true}`), nil, nil
+		default:
+			return []byte(`{}`), nil, nil
+		}
+	}
+
+	mgr := herdr.NewManager(home, wsMgr, func(k string) string {
+		if k == "TETHER_HC_BIN" {
+			return "/custom/hc"
+		}
+		return ""
+	}, runner, nil)
+
+	// Default runtime routes to "core" when configured, passing --bg --no-parent --no-notify --label owner=tether.
+	openOut, err := mgr.HandleOpen(ctx, json.RawMessage(`{"workspace":"tether","name":"agent","command":"make test"}`))
+	if err != nil {
+		t.Fatalf("core HandleOpen failed: %v", err)
+	}
+	if openOut.(herdr.PaneInfo).Runtime != "core" || !slices.Contains(lastArgs, "owner=tether") || !slices.Contains(lastArgs, "--no-notify") {
+		t.Fatalf("unexpected core open args/result: args=%#v out=%#v", lastArgs, openOut)
+	}
+
+	// List includes workspace, owner=tether, and aq:* subagent terminals while hiding hc-hidden.
+	listOut, err := mgr.HandleList(ctx, json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatalf("core HandleList failed: %v", err)
+	}
+	panes := listOut.(map[string]any)["panes"].([]herdr.PaneInfo)
+	if len(panes) != 3 {
+		t.Fatalf("expected 3 visible core terminals, got %#v", panes)
+	}
+
+	// Non-owned hc-ext rejects send/close without allow_external=true.
+	_, err = mgr.HandleSend(ctx, json.RawMessage(`{"target":"hc-ext","input":"ls"}`))
+	assertHerdrErr(t, err, "HERDR_NOT_OWNED")
+	if _, err := mgr.HandleSend(ctx, json.RawMessage(`{"target":"hc-ext","input":"ls","allow_external":true}`)); err != nil {
+		t.Fatalf("expected allow_external=true core send to succeed: %v", err)
+	}
+
+	// Read projects OSC 7501 status.
+	readOut, err := mgr.HandleRead(ctx, json.RawMessage(`{"target":"hc-1"}`))
+	if err != nil || readOut.(herdr.ReadResult).OSC7501 != "done" {
+		t.Fatalf("unexpected core read result: %#v (err=%v)", readOut, err)
+	}
+}

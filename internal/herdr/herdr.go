@@ -145,11 +145,13 @@ func NewManager(home string, wsMgr *workspace.Manager, getenv func(string) strin
 	}
 	ledger := NewLedger(home, clock)
 	tui := NewTUIRuntime(ledger, getenv, runner)
+	core := NewCoreRuntime(getenv, runner)
 
 	m := &Manager{
 		wsMgr: wsMgr,
 		runtimes: map[string]Runtime{
-			RuntimeTUI: tui,
+			RuntimeTUI:  tui,
+			RuntimeCore: core,
 		},
 	}
 	return m

@@ -1,0 +1,225 @@
+"""Black-box E2E tests for EPIC-004 dual herdr-tui (default) and herdr-core (hc) runtime adapters."""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import os
+import subprocess
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[override]
+        return None
+
+
+def _build_fake_herdr_bins(out_dir: Path) -> tuple[Path, Path]:
+    env = os.environ.copy()
+    env.update(GOTOOLCHAIN="local", GOPROXY="off", GOSUMDB="off")
+    fake_herdr = out_dir / "fake-herdr"
+    fake_hc = out_dir / "fake-hc"
+    for out_bin, pkg in [
+        (fake_herdr, "./tests/integration/fakebins/herdr"),
+        (fake_hc, "./tests/integration/fakebins/hc"),
+    ]:
+        proc = subprocess.run(
+            ["go", "build", "-trimpath", "-o", str(out_bin), pkg],
+            cwd=REPO_ROOT,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stderr
+    return fake_herdr, fake_hc
+
+
+def _run_cli(
+    binary: Path, args: list[str], home: Path, extra_env: dict[str, str]
+) -> subprocess.CompletedProcess[str]:
+    env = os.environ.copy()
+    env["TETHER_HOME"] = str(home)
+    env.update(extra_env)
+    return subprocess.run(
+        [str(binary), *args],
+        cwd=Path("/tmp"),
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def _pair_and_get_token(
+    binary: Path, home: Path, base: str, extra_env: dict[str, str]
+) -> str:
+    cb_uri = "http" + "://127.0.0.1:54324/cb"
+    init_res = _run_cli(
+        binary,
+        ["oauth", "init-client", "--redirect-uri", cb_uri, "--json"],
+        home,
+        extra_env,
+    )
+    client = json.loads(init_res.stdout)["data"]
+    pair_res = _run_cli(binary, ["oauth", "pair", "--json"], home, extra_env)
+    pair_code = json.loads(pair_res.stdout)["data"]["pairing_code"]
+
+    verifier = "epic004_pkce_verifier_0123456789_abcdefghijklmnopqrstuvwxyz"
+    challenge = (
+        base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest())
+        .rstrip(b"=")
+        .decode("ascii")
+    )
+    opener = urllib.request.build_opener(_NoRedirect)
+    auth_body = urllib.parse.urlencode(
+        {
+            "response_type": "code",
+            "client_id": client["client_id"],
+            "redirect_uri": cb_uri,
+            "code_challenge": challenge,
+            "code_challenge_method": "S256",
+            "pairing_code": pair_code,
+        }
+    ).encode("utf-8")
+    try:
+        opener.open(
+            urllib.request.Request(
+                f"{base}/oauth/authorize", data=auth_body, method="POST"
+            )
+        )
+        raise AssertionError("expected 302")
+    except urllib.error.HTTPError as exc:
+        loc = exc.headers["Location"]
+
+    code = urllib.parse.parse_qs(urllib.parse.urlparse(loc).query)["code"][0]
+    tok_body = urllib.parse.urlencode(
+        {
+            "grant_type": "authorization_code",
+            "code": code,
+            "redirect_uri": cb_uri,
+            "client_id": client["client_id"],
+            "client_secret": client["client_secret"],
+            "code_verifier": verifier,
+        }
+    ).encode("utf-8")
+    with urllib.request.urlopen(
+        urllib.request.Request(f"{base}/oauth/token", data=tok_body, method="POST")
+    ) as resp:
+        return json.loads(resp.read().decode("utf-8"))["access_token"]
+
+
+def _mcp_call(base: str, token: str, name: str, arguments: dict) -> dict:
+    req = urllib.request.Request(
+        f"{base}/mcp",
+        data=json.dumps(
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": name, "arguments": arguments},
+            }
+        ).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req) as resp:
+        return json.loads(resp.read().decode("utf-8"))["result"]
+
+
+def test_epic004_dual_herdr_tui_and_core_survive_daemon_restart(
+    tether_bin: Path, short_tether_home: Path, tmp_path: Path
+) -> None:
+    fake_herdr, fake_hc = _build_fake_herdr_bins(tmp_path)
+    ws_root = tmp_path / "ws"
+    repo_dir = ws_root / "tether"
+    (repo_dir / ".git").mkdir(parents=True)
+    (repo_dir / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+
+    herdr_state = tmp_path / "herdr_state.json"
+    hc_state = tmp_path / "hc_state.json"
+    extra_env = {
+        "TETHER_HERDR_BIN": str(fake_herdr),
+        "TETHER_HC_BIN": str(fake_hc),
+        "FAKE_HERDR_STATE": str(herdr_state),
+        "FAKE_HC_STATE": str(hc_state),
+        "HERDR_PANE_ID": "caller-pane-99",
+    }
+
+    _run_cli(tether_bin, ["config", "init", "--json"], short_tether_home, extra_env)
+    cfg = short_tether_home / "config.yaml"
+    cfg.write_text(
+        cfg.read_text(encoding="utf-8").replace(
+            'workspace_roots: ""', f'workspace_roots: "{ws_root}"'
+        ),
+        encoding="utf-8",
+    )
+
+    start = _run_cli(
+        tether_bin,
+        ["daemon", "start", "--listen-addr", "127.0.0.1:0", "--json"],
+        short_tether_home,
+        extra_env,
+    )
+    assert start.returncode == 0, start.stderr
+    base = "http" + f"://{json.loads(start.stdout)['data']['listen_addr']}"
+
+    try:
+        token = _pair_and_get_token(tether_bin, short_tether_home, base, extra_env)
+
+        tui_open = _mcp_call(
+            base,
+            token,
+            "herdr_open",
+            {"workspace": "tether", "name": "tui-job", "command": "make test"},
+        )
+        assert tui_open["isError"] is False
+        tui_id = tui_open["structuredContent"]["target"]
+
+        core_open = _mcp_call(
+            base,
+            token,
+            "herdr_open",
+            {
+                "runtime": "core",
+                "workspace": "tether",
+                "name": "core-job",
+                "command": "make build",
+            },
+        )
+        assert core_open["isError"] is False
+        core_id = core_open["structuredContent"]["target"]
+
+        # Restart tether daemon and confirm both panes remain alive and owned!
+        restart = _run_cli(
+            tether_bin,
+            ["daemon", "restart", "--listen-addr", "127.0.0.1:0", "--json"],
+            short_tether_home,
+            extra_env,
+        )
+        assert restart.returncode == 0, restart.stderr
+        base = "http" + f"://{json.loads(restart.stdout)['data']['listen_addr']}"
+
+        tui_list = _mcp_call(base, token, "herdr_list", {})
+        assert tui_list["structuredContent"]["panes"][0]["target"] == tui_id
+        assert tui_list["structuredContent"]["panes"][0]["owned_by_tether"] is True
+
+        core_list = _mcp_call(base, token, "herdr_list", {"runtime": "core"})
+        assert core_list["structuredContent"]["panes"][0]["target"] == core_id
+        assert core_list["structuredContent"]["panes"][0]["owned_by_tether"] is True
+
+        # Verify HERDR_PANE_ID was scrubbed before reaching fake-herdr.
+        recorded_herdr = json.loads(herdr_state.read_text(encoding="utf-8"))
+        for inv in recorded_herdr["invocations"]:
+            assert "HERDR_PANE_ID" not in inv["env"]
+    finally:
+        _run_cli(tether_bin, ["daemon", "stop", "--json"], short_tether_home, extra_env)

@@ -32,7 +32,7 @@ Epic status is independent of child task status. Completing every child task doe
 | EPIC-001 | Establish TIDE-CLI/TIDE-1 surface, ~/.root-kernel/tether home, dual UDS/loopback daemon lifecycle, and Ginkgo/pytest harness | Completed |
 | EPIC-002 | Implement closed-by-default single-owner OAuth 2.1 (PKCE S256), Tailscale Funnel compatibility, and Streamable HTTP MCP transport | Completed |
 | EPIC-003 | Implement 2-tier workspace_roots containment, fs_read/fs_edit, login-shell term_exec, task-commit guard, and aquarium_load bridge | Completed |
-| EPIC-004 | Implement dual herdr-tui (default) and herdr-core (hc) terminal adapters with focus safety and ownership-ledger isolation | In Progress |
+| EPIC-004 | Implement dual herdr-tui (default) and herdr-core (hc) terminal adapters with focus safety and ownership-ledger isolation | Completed |
 | EPIC-005 | Implement Rendezvous room multi-session debate broker (MCP + UDS CLI), finalize paired use-tether skill, and qualify v0.1.0 | Planned |
 
 ## EPIC-000: Independent Tasks
@@ -99,7 +99,7 @@ Implement `internal/workspace` conforming to [`docs/specs/workspace-herdr-and-aq
 
 ## EPIC-004: Implement Dual `herdr-tui` (Default) and `herdr-core` (`hc`) Terminal Adapters with Focus Safety and Ownership-Ledger Isolation
 
-**Status:** `In Progress`
+**Status:** `Completed`
 
 **Target Release:** `v0.1.0`
 
@@ -112,7 +112,7 @@ Implement `internal/herdr` conforming to [`docs/specs/workspace-herdr-and-aquari
 | Task | Title | Summary | Status | Depends On |
 | --- | --- | --- | --- | --- |
 | TASK-009 | Implement `herdr-tui` adapter (`--no-focus`, explicit pane targeting, `HERDR_*` scrubbing, and ownership ledger) | Wire `herdr` JSON CLI (`TETHER_HERDR_BIN` seam) for `herdr_list`, `herdr_open`, `herdr_read`, `herdr_send`, and `herdr_close`, protecting user focus and refusing non-owned mutations unless `allow_external: true` is supplied. | Completed | TASK-008 |
-| TASK-010 | Implement `herdr-core` (`hc`) adapter (`--label owner=tether`) and unified runtime selector | Wire non-starting `hc` JSON CLI (`TETHER_HC_BIN` seam) with `--bg --no-parent --no-notify --label owner=tether`, `OSC 7501` status projection, and `default_runtime` + per-call `runtime` (`"tui"` or `"core"`) routing. | Planned | TASK-009 |
+| TASK-010 | Implement `herdr-core` (`hc`) adapter (`--label owner=tether`) and unified runtime selector | Wire non-starting `hc` JSON CLI (`TETHER_HC_BIN` seam) with `--bg --no-parent --no-notify --label owner=tether`, `OSC 7501` status projection, and `default_runtime` + per-call `runtime` (`"tui"` or `"core"`) routing. | Completed | TASK-009 |
 
 ## EPIC-005: Implement Rendezvous `Room` Multi-Session Debate Broker (MCP + UDS CLI), Finalize Paired `use-tether` Skill, and Qualify `v0.1.0`
 

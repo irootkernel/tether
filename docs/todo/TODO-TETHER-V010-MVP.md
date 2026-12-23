@@ -37,7 +37,7 @@ Deliver `tether v0.1.0` (`darwin/arm64` static Go `1.27.1+` CLI & daemon + `skil
 - [x] `term_exec` inherits login `PATH`/`mise`, blocks unauthorized raw `git commit` inside Aquarium roadmap repositories (`COMMIT_GATE_DENIED`), and `aquarium_load` reads live `SKILL.md` and `references/*.md` safely.
 
 ### `EPIC-004` (`TASK-009`–`TASK-010`)
-- [ ] `herdr_list`, `herdr_open`, `herdr_read`, `herdr_send`, and `herdr_close` support `runtime: "tui"` (default, enforcing `--no-focus`, explicit pane IDs, `HERDR_*` scrubbing, and ownership-ledger write isolation) and `runtime: "core"` (`hc`, `--bg --no-parent --no-notify --label owner=tether`), leaving panes alive across `tether` restarts.
+- [x] `herdr_list`, `herdr_open`, `herdr_read`, `herdr_send`, and `herdr_close` support `runtime: "tui"` (default, enforcing `--no-focus`, explicit pane IDs, `HERDR_*` scrubbing, and ownership-ledger write isolation) and `runtime: "core"` (`hc`, `--bg --no-parent --no-notify --label owner=tether`), leaving panes alive across `tether` restarts.
 
 ### `EPIC-005` (`TASK-011`–`TASK-012`)
 - [ ] `room_turn`, `room_wait`, and UDS `tether room` CLI support multi-round Gemini ↔ Gemini and Gemini ↔ Host AI debates with SHA-256 idempotent retries, `25s` `"peer_thinking"` heartbeats, and `max_rounds` auto-conclusion.
