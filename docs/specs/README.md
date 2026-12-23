@@ -4,7 +4,7 @@ This directory owns the **AS-IS** maintainer-facing specifications for Tether's 
 
 ## Bootstrap Status Note
 
-At initial repository bootstrap (`v0.1.0 - Unreleased`), only the walking-skeleton CLI entrypoint (`cmd/tether`) and repository verification harness (`Makefile`, `scripts/check_markdown_links.py`) are executable; full daemon, OAuth 2.1, Streamable HTTP MCP, workspace/`herdr`/Aquarium adapters, and Rendezvous `room` brokers are scheduled in [`docs/roadmap/README.md`](../roadmap/README.md) (`EPIC-001`–`EPIC-005`) and frozen here as the self-contained authoritative contracts for `v0.1.0` delivery.
+All five `v0.1.0` delivery epics (`EPIC-001`–`EPIC-005` in [`docs/roadmap/README.md`](../roadmap/README.md)) are implemented and verified across `cmd/tether`, `internal/*`, and `skills/use-tether`.
 
 ## Detailed Specifications
 

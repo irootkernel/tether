@@ -33,7 +33,7 @@ Epic status is independent of child task status. Completing every child task doe
 | EPIC-002 | Implement closed-by-default single-owner OAuth 2.1 (PKCE S256), Tailscale Funnel compatibility, and Streamable HTTP MCP transport | Completed |
 | EPIC-003 | Implement 2-tier workspace_roots containment, fs_read/fs_edit, login-shell term_exec, task-commit guard, and aquarium_load bridge | Completed |
 | EPIC-004 | Implement dual herdr-tui (default) and herdr-core (hc) terminal adapters with focus safety and ownership-ledger isolation | Completed |
-| EPIC-005 | Implement Rendezvous room multi-session debate broker (MCP + UDS CLI), finalize paired use-tether skill, and qualify v0.1.0 | In Progress |
+| EPIC-005 | Implement Rendezvous room multi-session debate broker (MCP + UDS CLI), finalize paired use-tether skill, and qualify v0.1.0 | Completed |
 
 ## EPIC-000: Independent Tasks
 
@@ -116,7 +116,7 @@ Implement `internal/herdr` conforming to [`docs/specs/workspace-herdr-and-aquari
 
 ## EPIC-005: Implement Rendezvous `Room` Multi-Session Debate Broker (MCP + UDS CLI), Finalize Paired `use-tether` Skill, and Qualify `v0.1.0`
 
-**Status:** `In Progress`
+**Status:** `Completed`
 
 **Target Release:** `v0.1.0`
 
@@ -129,4 +129,4 @@ Implement `internal/room` conforming to [`docs/specs/rendezvous-room-protocol.md
 | Task | Title | Summary | Status | Depends On |
 | --- | --- | --- | --- | --- |
 | TASK-011 | Implement Rendezvous `room` broker (`room_turn`, `room_wait`) with 25s bounded-longpoll heartbeats and `max_rounds` | Build Go channel-backed turn sequencing, SHA-256 idempotent retry handling, `25s` `"peer_thinking"` heartbeat responses, `max_rounds` auto-conclusion, and `tether room <open/turn/wait/read/list/close>` over `0600` UDS. | Completed | TASK-010 |
-| TASK-012 | Finalize `skills/use-tether`, Gemini `tether-aquarium` router template, and `make test-deploy` `tide check` gates | Sync `skills/use-tether` (`tide-tree-sha256/v1` parity), enroll `TMPDIR=/tmp tide check ./bin/tether --cli --source-root .` and concurrent MCP ↔ UDS debate stress tests in `make test-deploy`, and reconcile bilingual READMEs / `CHANGELOG.md` for `v0.1.0`. | Planned | TASK-011 |
+| TASK-012 | Finalize `skills/use-tether`, Gemini `tether-aquarium` router template, and `make test-deploy` `tide check` gates | Sync `skills/use-tether` (`tide-tree-sha256/v1` parity), enroll `TMPDIR=/tmp tide check ./bin/tether --cli --source-root .` and concurrent MCP ↔ UDS debate stress tests in `make test-deploy`, and reconcile bilingual READMEs / `CHANGELOG.md` for `v0.1.0`. | Completed | TASK-011 |

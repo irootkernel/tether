@@ -1,6 +1,6 @@
 # Workspace Containment, Dual `Herdr` Runtimes, and Aquarium Bridge
 
-*(Target `v0.1.0` normative contract; implementation tracked under `EPIC-003` and `EPIC-004` in [`docs/roadmap/README.md`](../roadmap/README.md).)*
+*(Implemented `v0.1.0` normative contract across `internal/workspace` and `internal/herdr`.)*
 
 ## 1. Two-Tier Workspace Directory Resolution (`internal/workspace`)
 
@@ -38,3 +38,22 @@
    - Operators save one ~30-line User Skill in Gemini teaching two modes:
      - **Direct Mode (Planning, Design, Diagnosis, Status, Single Review):** For `status`, `version`, `new-project`, `new-feature`, `refactor`, `war-room`, `docs-setup`, `mulgae-review`, and `task-commit`, call `aquarium_load` to read the live `SKILL.md` and required `references/*.md`, then execute directly via `fs_read`, `fs_edit`, and `term_exec`.
      - **Herdr-Delegated Mode (Long-Horizon Delivery & Release):** For multi-hour, high-step handlers (`task-handler`, `epic-handler`, `epic-squad`, `epic-validator`, `release-handler`, `initiative-commander`), launch an installed coding harness (`agy`, `claude`, `codex`, `zcode`) in a dedicated `herdr-tui` (or `core`) pane via `herdr_open` / `herdr_send`, monitor checkpoints via `herdr_read` (or `room_wait`), summarize `P06` plans / `blocked` prompts / final closeout diffs to Master in Gemini chat, and relay Master's explicit decisions back to the `herdr` pane.
+
+### Canonical `tether-aquarium` Gemini User Skill Template
+
+```markdown
+---
+name: tether-aquarium
+description: Route Aquarium workflows across live host SKILL.md loading (Direct Mode) and herdr-delegated coding sessions (Herdr Mode) over Tether Remote MCP.
+---
+# Tether Aquarium Router
+
+1. Discover workspaces first with `workspace_list` and respect `workspace_roots` containment and Master's approval boundaries.
+2. **Direct Mode** (`status`, `version`, `new-project`, `new-feature`, `refactor`, `war-room`, `docs-setup`, `mulgae-review`, `task-commit`):
+   - Call `aquarium_load(skill="<skill>")` and load any referenced `references/*.md` via `aquarium_load(skill="<skill>", ref_path="references/...")`.
+   - Inspect and edit files via `fs_read` / `fs_edit` and run checks or `sorage` CLI commands via `term_exec`.
+   - Inside Aquarium roadmap repos (`docs/roadmap/README.md`), never run raw `git commit`; load `task-commit` and pass `allow_task_commit: true` with compliant `[HEADER]` + `Aquarium-Workflow:` / `Aquarium-Epic:` / `Aquarium-Task:` trailers.
+3. **Herdr-Delegated Mode** (`task-handler`, `epic-handler`, `epic-squad`, `epic-validator`, `release-handler`, `initiative-commander`):
+   - Open or reuse a `tether`-owned `herdr` pane (`herdr_open` / `herdr_send`, default `runtime: "tui"` with `--no-focus`), launch the host coding harness, and poll progress via `herdr_read` or `room_wait`.
+   - Summarize plans, blockers, and closeout diffs to Master in chat before relaying Master's explicit approvals back to the pane.
+```

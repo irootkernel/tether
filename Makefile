@@ -73,7 +73,16 @@ test-e2e:
 	fi
 
 test-deploy:
-	@echo "not applicable: tether v0.1.0 bootstrap has no system-installed tide check or live herdr/Tailscale deploy suites enrolled yet (see TESTING.md)"
+	@DEPLOY_DIR="$$(mktemp -d /tmp/tt-deploy-XXXXXX)"; \
+	trap 'rm -rf "$$DEPLOY_DIR"' EXIT; \
+	CGO_ENABLED=0 go build -trimpath -o "$$DEPLOY_DIR/tether" ./cmd/tether; \
+	(cd /tmp && HOME="$$DEPLOY_DIR/nohome" TETHER_HOME="$$DEPLOY_DIR/noth" "$$DEPLOY_DIR/tether" version --contract --json >/dev/null); \
+	(cd /tmp && TETHER_HOME="$$DEPLOY_DIR/docth" "$$DEPLOY_DIR/tether" doctor --contract --json >/dev/null); \
+	if command -v tide >/dev/null 2>&1; then \
+		TMPDIR=/tmp tide check "$$DEPLOY_DIR/tether" --cli --source-root "$$(pwd -P)"; \
+	fi; \
+	go test -race -count=1 -run TestConcurrentMCPUDSRoomDebateStress ./tests/integration/...; \
+	TETHER_TEST_INSTALLED_BINARY="$$DEPLOY_DIR/tether" $(MAKE) --no-print-directory test-e2e
 
 build:
 	mkdir -p bin

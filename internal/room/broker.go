@@ -115,6 +115,7 @@ type PollResponse struct {
 
 type roomInstance struct {
 	slug         string
+	explicitOpen bool
 	topic        string
 	state        string
 	maxRounds    int
@@ -265,6 +266,11 @@ func (b *Broker) getOrCreateLocked(slug string, maxRounds int, topic string) *ro
 		if existing.topic == "" && strings.TrimSpace(topic) != "" {
 			existing.topic = strings.TrimSpace(topic)
 		}
+		if existing.currentSeq() == 0 && !existing.explicitOpen && maxRounds > 0 {
+			rounds := clampMaxRounds(maxRounds)
+			existing.maxRounds = rounds
+			existing.maxTurns = rounds * 2
+		}
 		return existing
 	}
 	rounds := clampMaxRounds(maxRounds)
@@ -293,6 +299,12 @@ func (b *Broker) Open(req OpenRequest) (RoomSummary, error) {
 	defer b.mu.Unlock()
 
 	ri := b.getOrCreateLocked(slug, req.MaxRounds, req.Topic)
+	if ri.currentSeq() == 0 && req.MaxRounds > 0 {
+		rounds := clampMaxRounds(req.MaxRounds)
+		ri.maxRounds = rounds
+		ri.maxTurns = rounds * 2
+	}
+	ri.explicitOpen = true
 	return ri.summary(), nil
 }
 

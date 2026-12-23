@@ -1,6 +1,6 @@
 # CLI, Daemon, and Config Contract
 
-*(Target `v0.1.0` normative contract; implementation tracked under `EPIC-001`–`EPIC-005` in [`docs/roadmap/README.md`](../roadmap/README.md).)*
+*(Implemented `v0.1.0` normative contract across `internal/cli`, `internal/config`, and `internal/daemon`.)*
 
 ## 1. Home Directory, Permissions, and Socket Path Budget
 

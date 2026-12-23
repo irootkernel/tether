@@ -1,6 +1,6 @@
 # OAuth 2.1, Tailscale Funnel, and 12-Tool Streamable HTTP MCP Catalog
 
-*(Target `v0.1.0` normative contract; implementation tracked under `EPIC-002` in [`docs/roadmap/README.md`](../roadmap/README.md).)*
+*(Implemented `v0.1.0` normative contract across `internal/oauth` and `internal/mcp`.)*
 
 ## 1. Tailscale Funnel Topology and `Gul` Port Separation
 

@@ -209,3 +209,39 @@ func TestPingPongMaxRoundsIdempotentRetryAndZeroSleepHeartbeats(t *testing.T) {
 		}
 	}
 }
+
+func TestPreTurnWaitPlaceholderAdoptsOpeningTurnMaxRounds(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	timers := newFakeTimerController()
+	broker := room.NewBroker("", nil, timers.waitTimer)
+
+	waitCh := make(chan room.PollResponse, 1)
+	go func() {
+		res, err := broker.Wait(ctx, room.WaitRequest{Room: "early-wait", AfterSeq: 0})
+		if err != nil {
+			t.Errorf("early Wait failed: %v", err)
+			return
+		}
+		waitCh <- res
+	}()
+	<-timers.added
+
+	zero := 0
+	t1, err := broker.Turn(ctx, room.TurnRequest{
+		Room:      "early-wait",
+		Handle:    "gemini",
+		Body:      "opening",
+		AfterSeq:  0,
+		MaxRounds: 1,
+		WaitSec:   &zero,
+	})
+	if err != nil || t1.MaxRounds != 1 || t1.MaxTurns != 2 {
+		t.Fatalf("expected opening turn max_rounds=1 (max_turns=2) applied over early wait placeholder, got %#v (err=%v)", t1, err)
+	}
+	w1 := <-waitCh
+	if w1.CurrentSeq != 1 || w1.MaxTurns != 2 {
+		t.Fatalf("unexpected woken wait response: %#v", w1)
+	}
+}

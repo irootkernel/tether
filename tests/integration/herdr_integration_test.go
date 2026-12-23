@@ -14,15 +14,15 @@ import (
 
 func TestDualHerdrTUIAndCoreAgainstCompiledFakeBinariesAcrossRestarts(t *testing.T) {
 	home := newShortHome(t)
-	wsRoot := filepath.Join(home, "ws")
+	wsRoot := filepath.Join(filepath.Dir(home), "ws")
 	repoDir := filepath.Join(wsRoot, "tether")
 	if err := os.MkdirAll(filepath.Join(repoDir, ".git"), 0o755); err != nil {
 		t.Fatalf("mkdir repo: %v", err)
 	}
 	_ = os.WriteFile(filepath.Join(repoDir, ".git", "HEAD"), []byte("ref: refs/heads/main\n"), 0o644)
 
-	herdrState := filepath.Join(home, "fake-herdr-state.json")
-	hcState := filepath.Join(home, "fake-hc-state.json")
+	herdrState := filepath.Join(filepath.Dir(home), "fake-herdr-state.json")
+	hcState := filepath.Join(filepath.Dir(home), "fake-hc-state.json")
 	t.Setenv("FAKE_HERDR_STATE", herdrState)
 	t.Setenv("FAKE_HC_STATE", hcState)
 	t.Setenv("HERDR_PANE_ID", "must-be-scrubbed")

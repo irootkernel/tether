@@ -1,6 +1,6 @@
 # Rendezvous `Room` Multi-Session Debate Protocol
 
-*(Target `v0.1.0` normative contract; implementation tracked under `EPIC-005` in [`docs/roadmap/README.md`](../roadmap/README.md).)*
+*(Implemented `v0.1.0` normative contract across `internal/room` and `internal/cli`.)*
 
 `internal/room` provides an in-daemon Go channel-backed **Rendezvous debate broker** shared identically between Remote MCP (`room_turn`, `room_wait` for Gemini Web/Desktop/Mobile sessions) and local `0600` UDS CLI (`tether room open|turn|wait|read|list|close` for host-resident coding agents via `$use-tether`).
 

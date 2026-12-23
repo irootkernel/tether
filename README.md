@@ -15,7 +15,7 @@ Like a deep-sea ROV umbilical cable (**tether**) linking a surface vessel (Gemin
 - **Tailscale Funnel + Closed-by-Default OAuth 2.1 (`PKCE S256`):** Binds loopback `127.0.0.1:47502` behind a dedicated Tailscale Funnel port (`:8443`, avoiding `Gul` `:443` collisions), keeps `/oauth/authorize` locked (`403`) except during a 5-minute local `tether oauth pair` window, and preserves non-rotating Refresh Tokens.
 - **`tide v0.1.0` (`TIDE-CLI` / `TIDE-1`) Native Compliance (`0` Local STDIO MCP):** Implements `version`, zero-write `doctor` (`service_state: "running" | "stopped"`), `config`, `clean`, `daemon`, and `skills/use-tether` (`tide-tree-sha256/v1`) while keeping `surfaces.mcp.supported: false` so local coding hosts incur zero duplicate STDIO MCP overhead.
 
-## Planned CLI Surface (`v0.1.0`)
+## CLI Surface (`v0.1.0`)
 
 ```bash
 # TIDE-CLI & TIDE-1 introspection

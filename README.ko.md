@@ -15,7 +15,7 @@
 - **Tailscale Funnel + 평시 잠금형 OAuth 2.1 (`PKCE S256`):** 데몬은 루프백(`127.0.0.1:47502`)만 열고 앞단에 `Gul`(`:443`)과 분리된 Tailscale Funnel 포트(`:8443`)를 연결하며, 로컬 터미널에서 `tether oauth pair`를 실행한 5분 동안만 `/oauth/authorize`를 개방하고 회전 없는 고정 Refresh Token을 유지합니다.
 - **`tide v0.1.0` (`TIDE-CLI` / `TIDE-1`) 네이티브 호환 (`0` 로컬 STDIO MCP):** `version`, 무쓰기 `doctor`(`service_state: "running" | "stopped"`), `config`, `clean`, `daemon` 및 `skills/use-tether`(`tide-tree-sha256/v1`)를 제공하며, 로컬 코딩 하네스의 MCP 토큰 예산을 소모하지 않도록 `surfaces.mcp.supported: false`를 선언합니다.
 
-## 예정 CLI 명령어 (`v0.1.0`)
+## CLI 명령어 (`v0.1.0`)
 
 ```bash
 # TIDE-CLI 및 TIDE-1 인트로스펙션
