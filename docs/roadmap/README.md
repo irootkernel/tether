@@ -31,7 +31,7 @@ Epic status is independent of child task status. Completing every child task doe
 | EPIC-000 | Independent tasks | In Progress |
 | EPIC-001 | Establish TIDE-CLI/TIDE-1 surface, ~/.root-kernel/tether home, dual UDS/loopback daemon lifecycle, and Ginkgo/pytest harness | Completed |
 | EPIC-002 | Implement closed-by-default single-owner OAuth 2.1 (PKCE S256), Tailscale Funnel compatibility, and Streamable HTTP MCP transport | Completed |
-| EPIC-003 | Implement 2-tier workspace_roots containment, fs_read/fs_edit, login-shell term_exec, task-commit guard, and aquarium_load bridge | In Progress |
+| EPIC-003 | Implement 2-tier workspace_roots containment, fs_read/fs_edit, login-shell term_exec, task-commit guard, and aquarium_load bridge | Completed |
 | EPIC-004 | Implement dual herdr-tui (default) and herdr-core (hc) terminal adapters with focus safety and ownership-ledger isolation | Planned |
 | EPIC-005 | Implement Rendezvous room multi-session debate broker (MCP + UDS CLI), finalize paired use-tether skill, and qualify v0.1.0 | Planned |
 
@@ -82,7 +82,7 @@ Implement `internal/oauth` and `internal/mcp` conforming to [`docs/specs/oauth-f
 
 ## EPIC-003: Implement 2-Tier `workspace_roots` Containment, `fs_read`/`fs_edit`, Login-Shell `term_exec`, `task-commit` Guard, and `aquarium_load` Bridge
 
-**Status:** `In Progress`
+**Status:** `Completed`
 
 **Target Release:** `v0.1.0`
 
@@ -95,7 +95,7 @@ Implement `internal/workspace` conforming to [`docs/specs/workspace-herdr-and-aq
 | Task | Title | Summary | Status | Depends On |
 | --- | --- | --- | --- | --- |
 | TASK-007 | Implement 2-tier `workspace_roots` `realpath` containment, project alias discovery (`workspace_list`), `fs_read`, and atomic `fs_edit` | Enforce symlink-safe `realpath` containment across configured `workspace_roots`, index Git project aliases, read files/directories, and apply atomic block edits. | Completed | TASK-006 |
-| TASK-008 | Implement login-shell/`mise` `term_exec`, daemon-side Aquarium `task-commit` guard, and `aquarium_load` live skill reader | Execute bounded process-group commands inheriting host login `PATH`/`mise`, block unauthorized raw `git commit` in Aquarium roadmap repos (`COMMIT_GATE_DENIED`), and stream live `SKILL.md`/`references/*.md` from `aquarium_plugin_root`. | Planned | TASK-007 |
+| TASK-008 | Implement login-shell/`mise` `term_exec`, daemon-side Aquarium `task-commit` guard, and `aquarium_load` live skill reader | Execute bounded process-group commands inheriting host login `PATH`/`mise`, block unauthorized raw `git commit` in Aquarium roadmap repos (`COMMIT_GATE_DENIED`), and stream live `SKILL.md`/`references/*.md` from `aquarium_plugin_root`. | Completed | TASK-007 |
 
 ## EPIC-004: Implement Dual `herdr-tui` (Default) and `herdr-core` (`hc`) Terminal Adapters with Focus Safety and Ownership-Ledger Isolation
 

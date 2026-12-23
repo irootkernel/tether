@@ -33,8 +33,8 @@ Deliver `tether v0.1.0` (`darwin/arm64` static Go `1.27.1+` CLI & daemon + `skil
 - [x] `POST /mcp` serves Streamable HTTP JSON-RPC (`2025-06-18` / `2025-11-25`) behind Bearer auth and publishes the exact 12 tools with accurate `readOnlyHint` / `destructiveHint` flags.
 
 ### `EPIC-003` (`TASK-007`–`TASK-008`)
-- [ ] `workspace_list`, `fs_read`, `fs_edit`, and `term_exec` resolve short project aliases and enforce `realpath` containment under `workspace_roots` (rejecting `..` and symlink escapes).
-- [ ] `term_exec` inherits login `PATH`/`mise`, blocks unauthorized raw `git commit` inside Aquarium roadmap repositories (`COMMIT_GATE_DENIED`), and `aquarium_load` reads live `SKILL.md` and `references/*.md` safely.
+- [x] `workspace_list`, `fs_read`, `fs_edit`, and `term_exec` resolve short project aliases and enforce `realpath` containment under `workspace_roots` (rejecting `..` and symlink escapes).
+- [x] `term_exec` inherits login `PATH`/`mise`, blocks unauthorized raw `git commit` inside Aquarium roadmap repositories (`COMMIT_GATE_DENIED`), and `aquarium_load` reads live `SKILL.md` and `references/*.md` safely.
 
 ### `EPIC-004` (`TASK-009`–`TASK-010`)
 - [ ] `herdr_list`, `herdr_open`, `herdr_read`, `herdr_send`, and `herdr_close` support `runtime: "tui"` (default, enforcing `--no-focus`, explicit pane IDs, `HERDR_*` scrubbing, and ownership-ledger write isolation) and `runtime: "core"` (`hc`, `--bg --no-parent --no-notify --label owner=tether`), leaving panes alive across `tether` restarts.

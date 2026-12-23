@@ -61,6 +61,7 @@ type Manager struct {
 	getenv     func(string) string
 	homeDir    func() (string, error)
 	dirtyProbe DirtyProbeFunc
+	cmdRunner  CommandRunner
 }
 
 // NewManager creates a workspace Manager backed by live config loading.

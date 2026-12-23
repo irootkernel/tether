@@ -29,6 +29,8 @@ var DefaultDaemonHooks = func(home string) (daemon.Hooks, error) {
 	mcpServer.RegisterTool("workspace_list", wsMgr.HandleWorkspaceList)
 	mcpServer.RegisterTool("fs_read", wsMgr.HandleFSRead)
 	mcpServer.RegisterTool("fs_edit", wsMgr.HandleFSEdit)
+	mcpServer.RegisterTool("term_exec", wsMgr.HandleTermExec)
+	mcpServer.RegisterTool("aquarium_load", wsMgr.HandleAquariumLoad)
 
 	return daemon.Hooks{
 		RegisterUDS: func(mux *http.ServeMux) {
