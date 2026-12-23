@@ -24,9 +24,9 @@ Deliver `tether v0.1.0` (`darwin/arm64` static Go `1.27.1+` CLI & daemon + `skil
 ## 3. Epic Acceptance Checklists
 
 ### `EPIC-001` (`TASK-002`–`TASK-004`)
-- [ ] `tether version` (`tether v0.1.0`), bare-SemVer `version --json` (`"0.1.0"`), zero-access `version --contract --json` (`tide.contract/v1`), and zero-write `doctor --contract --json` (`service_state: "stopped"` exits `0`).
-- [ ] `< 103`-byte UDS path validation, loopback-only `listen_addr` check in `config <show|init|reset>`, `daemon run|start|stop|restart|status` (stripping `AQUARIUM_CONTEXT`), and `global`-scope `clean` preserving `config.yaml` and `oauth/` files.
-- [ ] Ginkgo v2 + Gomega (`-race`) unit/int (4 `tide-tree-sha256/v1` golden vectors) and `pytest` E2E suites passing `make test`.
+- [x] `tether version` (`tether v0.1.0`), bare-SemVer `version --json` (`"0.1.0"`), zero-access `version --contract --json` (`tide.contract/v1`), and zero-write `doctor --contract --json` (`service_state: "stopped"` exits `0`).
+- [x] `< 103`-byte UDS path validation, loopback-only `listen_addr` check in `config <show|init|reset>`, `daemon run|start|stop|restart|status` (stripping `AQUARIUM_CONTEXT`), and `global`-scope `clean` preserving `config.yaml` and `oauth/` files.
+- [x] Ginkgo v2 + Gomega (`-race`) unit/int (4 `tide-tree-sha256/v1` golden vectors) and `pytest` E2E suites passing `make test`.
 
 ### `EPIC-002` (`TASK-005`–`TASK-006`)
 - [ ] `/oauth/authorize` returns `403 PAIRING_WINDOW_CLOSED` by default, accepts one-time pairing codes within `<= 300s` of `tether oauth pair`, validates `PKCE S256` on `/oauth/token`, preserves Refresh Tokens across refresh grants without rotation, and revokes immediately on `tether oauth revoke`.
