@@ -8,6 +8,7 @@ Repository-wide workflow, approval, commit-attribution, and release rules remain
 
 | Path under `skills/` | Responsibility | Canonical Authorities |
 | --- | --- | --- |
+| `embed.go` | Read-only Go `embed.FS` handle over `use-tether/` for zero-filesystem `tide-tree-sha256/v1` contract reporting | [TIDE v1.0 wire reference](../docs/specs/tide-and-aquarium-tobe.md) |
 | `use-tether/SKILL.md` | Concise (`< 10,000` B) Agent Skill entrypoint teaching host coding agents how to inspect `tether` readiness and join user-requested `tether room` debates with Gemini sessions | [CLI, daemon, and config contract](../docs/specs/cli-daemon-and-config-contract.md), [Rendezvous room protocol](../docs/specs/rendezvous-room-protocol.md) |
 | `use-tether/references/commands.md` | `TIDE-CLI` subcommand reference (`version`, `doctor`, `config`, `clean`, `daemon`, `oauth`, `room`) | [CLI, daemon, and config contract](../docs/specs/cli-daemon-and-config-contract.md) |
 | `use-tether/references/room-and-security.md` | Local UDS `tether room` debate loop, untrusted-peer rules, and OAuth/workspace security boundaries | [Rendezvous room protocol](../docs/specs/rendezvous-room-protocol.md), [OAuth, Tailscale Funnel, and MCP tools](../docs/specs/oauth-funnel-and-mcp-tools.md) |

@@ -29,7 +29,7 @@ Epic status is independent of child task status. Completing every child task doe
 | Epic | Title | Status |
 | --- | --- | --- |
 | EPIC-000 | Independent tasks | In Progress |
-| EPIC-001 | Establish TIDE-CLI/TIDE-1 surface, ~/.root-kernel/tether home, dual UDS/loopback daemon lifecycle, and Ginkgo/pytest harness | Planned |
+| EPIC-001 | Establish TIDE-CLI/TIDE-1 surface, ~/.root-kernel/tether home, dual UDS/loopback daemon lifecycle, and Ginkgo/pytest harness | In Progress |
 | EPIC-002 | Implement closed-by-default single-owner OAuth 2.1 (PKCE S256), Tailscale Funnel compatibility, and Streamable HTTP MCP transport | Planned |
 | EPIC-003 | Implement 2-tier workspace_roots containment, fs_read/fs_edit, login-shell term_exec, task-commit guard, and aquarium_load bridge | Planned |
 | EPIC-004 | Implement dual herdr-tui (default) and herdr-core (hc) terminal adapters with focus safety and ownership-ledger isolation | Planned |
@@ -47,7 +47,7 @@ Epic status is independent of child task status. Completing every child task doe
 
 ## EPIC-001: Establish TIDE-CLI/TIDE-1 Surface, ~/.root-kernel/tether Home, Dual UDS/Loopback Daemon Lifecycle, and Ginkgo/pytest Harness
 
-**Status:** `Planned`
+**Status:** `In Progress`
 
 **Target Release:** `v0.1.0`
 
@@ -59,7 +59,7 @@ Build the Go `1.27.5` CLI and daemon supervision foundation (`cmd/tether`, `inte
 
 | Task | Title | Summary | Status | Depends On |
 | --- | --- | --- | --- | --- |
-| TASK-002 | Implement `TIDE-CLI` `version`, `doctor` (`service_state`), `config`, and `tide-tree-sha256/v1` skill digest | Deliver bare-SemVer `version --json`, 6-surface zero-access `version --contract --json` (`surfaces.service: uds`, `0` local STDIO MCP), zero-write `doctor` (`tide.doctor/v1`), strict flat `config <show/init/reset>` (enforcing loopback-only `listen_addr`), and `< 103`-byte `~/.root-kernel/tether` validation. | Planned | TASK-001 |
+| TASK-002 | Implement `TIDE-CLI` `version`, `doctor` (`service_state`), `config`, and `tide-tree-sha256/v1` skill digest | Deliver bare-SemVer `version --json`, 6-surface zero-access `version --contract --json` (`surfaces.service: uds`, `0` local STDIO MCP), zero-write `doctor` (`tide.doctor/v1`), strict flat `config <show/init/reset>` (enforcing loopback-only `listen_addr`), and `< 103`-byte `~/.root-kernel/tether` validation. | Completed | TASK-001 |
 | TASK-003 | Implement `tether daemon <run/start/stop/restart/status>` and `tether clean` (`global` scope) | Build foreground/background supervision (`flock`, `AQUARIUM_CONTEXT` stripping, `0600` `run/tether.sock` `LOCAL_PEERCRED` UDS + loopback HTTP listener, graceful drain) and `global`-scope `clean` preserving `config.yaml` and `oauth/` credentials. | Planned | TASK-002 |
 | TASK-004 | Establish Ginkgo v2 + Gomega (`-race`) unit/int suites and Python `pytest` E2E harness | Pin `ginkgo/v2` and `gomega`, verify the 4 `tide-tree-sha256/v1` golden vectors, add fake `herdr`/`hc` integration seams, and pass `make test`. | Planned | TASK-002; TASK-003 |
 
