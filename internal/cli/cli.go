@@ -114,6 +114,8 @@ func RunWithEnv(args []string, stdout, stderr io.Writer, getenv func(string) str
 		return runDaemon(subArgs, jsonRequested, stdout, stderr, getenv, userHomeDir)
 	case "oauth":
 		return runOAuth(subArgs, jsonRequested, stdout, stderr, getenv, userHomeDir)
+	case "room":
+		return runRoom(subArgs, jsonRequested, stdout, stderr, getenv, userHomeDir)
 	default:
 		return usageError(stdout, stderr, jsonRequested, fmt.Sprintf("unknown or unimplemented subcommand %q", subcmd))
 	}

@@ -13,6 +13,7 @@ import (
 	"tether/internal/herdr"
 	"tether/internal/mcp"
 	"tether/internal/oauth"
+	"tether/internal/room"
 	"tether/internal/tide"
 	"tether/internal/workspace"
 )
@@ -40,9 +41,14 @@ var DefaultDaemonHooks = func(home string) (daemon.Hooks, error) {
 	mcpServer.RegisterTool("herdr_send", herdrMgr.HandleSend)
 	mcpServer.RegisterTool("herdr_close", herdrMgr.HandleClose)
 
+	roomBroker := room.NewBroker(home, nil, nil)
+	mcpServer.RegisterTool("room_turn", roomBroker.HandleMCPTurn)
+	mcpServer.RegisterTool("room_wait", roomBroker.HandleMCPWait)
+
 	return daemon.Hooks{
 		RegisterUDS: func(mux *http.ServeMux) {
 			oauthProvider.RegisterUDS(mux)
+			roomBroker.RegisterUDS(mux)
 		},
 		RegisterHTTP: func(mux *http.ServeMux) {
 			oauthProvider.RegisterHTTP(mux)

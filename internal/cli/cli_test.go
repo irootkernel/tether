@@ -329,3 +329,44 @@ func TestOAuthStoppedStatusInitAndRevokeCLI(t *testing.T) {
 		t.Fatalf("oauth revoke failed: code=%d out=%q err=%q", code, out.String(), errBuf.String())
 	}
 }
+
+func TestRoomCLIUsageAndStoppedZeroWrite(t *testing.T) {
+	t.Parallel()
+
+	home := tempHome(t)
+	getenv := func(k string) string {
+		if k == "TETHER_HOME" {
+			return home
+		}
+		return ""
+	}
+
+	var out, errBuf bytes.Buffer
+	for _, bad := range [][]string{
+		{"room", "--json"},
+		{"room", "open", "--json"},
+		{"room", "turn", "--room", "r1", "--handle", "h1", "--json"},
+		{"room", "wait", "--room", "r1", "--json"},
+	} {
+		out.Reset()
+		errBuf.Reset()
+		if code := cli.RunWithEnv(bad, &out, &errBuf, getenv, nil); code != 2 {
+			t.Fatalf("%v expected exit 2, got %d (%s)", bad, code, out.String())
+		}
+	}
+
+	// Stopped daemon returns exit 1 DAEMON_NOT_RUNNING with zero filesystem writes.
+	for _, stoppedCmd := range [][]string{
+		{"room", "list", "--json"},
+		{"room", "read", "--room", "r1", "--json"},
+	} {
+		out.Reset()
+		errBuf.Reset()
+		if code := cli.RunWithEnv(stoppedCmd, &out, &errBuf, getenv, nil); code != 1 {
+			t.Fatalf("%v expected exit 1 when daemon stopped, got %d", stoppedCmd, code)
+		}
+		if _, statErr := os.Lstat(home); !errors.Is(statErr, os.ErrNotExist) {
+			t.Fatalf("%v must not create home directory when stopped", stoppedCmd)
+		}
+	}
+}
