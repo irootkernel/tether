@@ -36,31 +36,28 @@ func RunWithEnv(args []string, stdout, stderr io.Writer, getenv func(string) str
 		return 0
 	}
 
-	// Extract leading global flags (`--json`, `--contract`, `-h`, `--help`, `--version`) while supporting flags anywhere.
-	var positionals []string
-	var flagTokens []string
-	afterDoubleDash := false
-	for _, tok := range args {
-		if afterDoubleDash {
-			positionals = append(positionals, tok)
-			continue
-		}
+	// Collect leading flags before the subcommand token while leaving subcommand arguments ordered intact.
+	var leadingFlags []string
+	subIdx := -1
+	for i, tok := range args {
 		if tok == "--" {
-			afterDoubleDash = true
-			continue
+			if i+1 < len(args) {
+				subIdx = i + 1
+			}
+			break
 		}
 		if strings.HasPrefix(tok, "-") && tok != "-" {
-			flagTokens = append(flagTokens, tok)
-		} else {
-			positionals = append(positionals, tok)
+			leadingFlags = append(leadingFlags, tok)
+			continue
 		}
+		subIdx = i
+		break
 	}
 
-	// Handle `--version` when no subcommand is specified.
-	if len(positionals) == 0 {
+	if subIdx < 0 {
 		hasHelp := false
 		hasVersion := false
-		for _, f := range flagTokens {
+		for _, f := range leadingFlags {
 			switch f {
 			case "-h", "--help":
 				hasHelp = true
@@ -69,50 +66,52 @@ func RunWithEnv(args []string, stdout, stderr io.Writer, getenv func(string) str
 			}
 		}
 		if hasHelp && !hasVersion {
-			if len(flagTokens) > 1 {
-				// Reject extraneous unknown flags combined with --help if invalid.
-				for _, f := range flagTokens {
-					if f != "-h" && f != "--help" {
-						return usageError(stdout, stderr, jsonRequested, fmt.Sprintf("unsupported flag %q with --help", f))
-					}
+			for _, f := range leadingFlags {
+				if f != "-h" && f != "--help" {
+					return usageError(stdout, stderr, jsonRequested, fmt.Sprintf("unsupported flag %q with --help", f))
 				}
 			}
 			printRootHelp(stdout)
 			return 0
 		}
 		if hasVersion {
-			rest := make([]string, 0, len(flagTokens)-1)
-			for _, f := range flagTokens {
+			rest := make([]string, 0, len(leadingFlags)-1)
+			for _, f := range leadingFlags {
 				if f != "--version" {
 					rest = append(rest, f)
 				}
 			}
-			return runVersion(rest, nil, stdout, stderr)
+			return runVersion(rest, stdout, stderr)
 		}
-		return usageError(stdout, stderr, jsonRequested, fmt.Sprintf("unknown flag %q", flagTokens[0]))
+		return usageError(stdout, stderr, jsonRequested, fmt.Sprintf("unknown flag %q", leadingFlags[0]))
 	}
 
-	subcmd := positionals[0]
-	subPos := positionals[1:]
+	subcmd := args[subIdx]
+	subArgs := make([]string, 0, len(leadingFlags)+len(args)-subIdx-1)
+	subArgs = append(subArgs, leadingFlags...)
+	subArgs = append(subArgs, args[subIdx+1:]...)
 
-	// Subcommand `--help` / `-h` handling when no conflicting flags exist.
 	if subcmd == "help" {
-		if len(flagTokens) > 0 {
-			return usageError(stdout, stderr, jsonRequested, fmt.Sprintf("unsupported flag %q for help", flagTokens[0]))
+		if len(leadingFlags) > 0 {
+			return usageError(stdout, stderr, jsonRequested, fmt.Sprintf("unsupported flag %q for help", leadingFlags[0]))
 		}
-		return runHelpTopic(subPos, stdout, stderr, jsonRequested)
+		return runHelpTopic(args[subIdx+1:], stdout, stderr, jsonRequested)
 	}
-	if containsHelpFlag(flagTokens) {
+	if containsHelpFlag(subArgs) {
 		return printSubcommandHelp(subcmd, stdout, stderr, jsonRequested)
 	}
 
 	switch subcmd {
 	case "version":
-		return runVersion(flagTokens, subPos, stdout, stderr)
+		return runVersion(subArgs, stdout, stderr)
 	case "doctor":
-		return runDoctor(flagTokens, subPos, stdout, stderr, getenv, userHomeDir)
+		return runDoctor(subArgs, stdout, stderr, getenv, userHomeDir)
 	case "config":
-		return runConfig(flagTokens, subPos, stdout, stderr, getenv, userHomeDir)
+		return runConfig(subArgs, stdout, stderr, getenv, userHomeDir)
+	case "clean":
+		return runClean(subArgs, jsonRequested, stdout, stderr, getenv, userHomeDir)
+	case "daemon":
+		return runDaemon(subArgs, jsonRequested, stdout, stderr, getenv, userHomeDir)
 	default:
 		return usageError(stdout, stderr, jsonRequested, fmt.Sprintf("unknown or unimplemented subcommand %q", subcmd))
 	}
@@ -130,9 +129,12 @@ func hasJSONFlag(args []string) bool {
 	return false
 }
 
-func containsHelpFlag(flags []string) bool {
-	for _, f := range flags {
-		if f == "-h" || f == "--help" {
+func containsHelpFlag(args []string) bool {
+	for _, a := range args {
+		if a == "--" {
+			break
+		}
+		if a == "-h" || a == "--help" {
 			return true
 		}
 	}
@@ -157,26 +159,20 @@ func runtimeError(stdout, stderr io.Writer, jsonMode bool, code, msg string) int
 	return 1
 }
 
-func runVersion(flags, positionals []string, stdout, stderr io.Writer) int {
-	jsonMode := false
+func runVersion(args []string, stdout, stderr io.Writer) int {
+	jsonMode := hasJSONFlag(args)
 	contractMode := false
-	for _, f := range flags {
-		switch f {
-		case "--json":
+	for _, tok := range args {
+		switch {
+		case tok == "--json":
 			jsonMode = true
-		case "--contract":
+		case tok == "--contract":
 			contractMode = true
+		case strings.HasPrefix(tok, "-"):
+			return usageError(stdout, stderr, jsonMode, fmt.Sprintf("unsupported flag %q for version", tok))
 		default:
-			if hasJSONFlag(flags) {
-				_ = tide.WriteError(stdout, Version, tide.ErrInvalidUsage, fmt.Sprintf("unsupported flag %q for version", f), false)
-				return 2
-			}
-			_, _ = fmt.Fprintf(stderr, "tether: unsupported flag %q for version\n", f)
-			return 2
+			return usageError(stdout, stderr, jsonMode, fmt.Sprintf("unexpected argument %q for version", tok))
 		}
-	}
-	if len(positionals) > 0 {
-		return usageError(stdout, stderr, jsonMode, fmt.Sprintf("unexpected argument %q for version", positionals[0]))
 	}
 	if contractMode && !jsonMode {
 		_, _ = io.WriteString(stderr, "tether: --contract requires --json\n")
@@ -197,23 +193,22 @@ func runVersion(flags, positionals []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-func runDoctor(flags, positionals []string, stdout, stderr io.Writer, getenv func(string) string, userHomeDir func() (string, error)) int {
-	jsonMode := hasJSONFlag(flags)
+func runDoctor(args []string, stdout, stderr io.Writer, getenv func(string) string, userHomeDir func() (string, error)) int {
+	jsonMode := hasJSONFlag(args)
 	contractMode := false
-	for _, f := range flags {
+	for _, tok := range args {
 		switch {
-		case f == "--json":
+		case tok == "--json":
 			jsonMode = true
-		case f == "--contract":
+		case tok == "--contract":
 			contractMode = true
-		case f == "-C" || strings.HasPrefix(f, "-C=") || f == "--target" || strings.HasPrefix(f, "--target="):
+		case tok == "-C" || strings.HasPrefix(tok, "-C=") || tok == "--target" || strings.HasPrefix(tok, "--target="):
 			return usageError(stdout, stderr, jsonMode, "doctor operates at global scope only (target_kind: none) and rejects -C/--target")
+		case strings.HasPrefix(tok, "-"):
+			return usageError(stdout, stderr, jsonMode, fmt.Sprintf("unsupported flag %q for doctor", tok))
 		default:
-			return usageError(stdout, stderr, jsonMode, fmt.Sprintf("unsupported flag %q for doctor", f))
+			return usageError(stdout, stderr, jsonMode, fmt.Sprintf("unexpected argument %q for doctor", tok))
 		}
-	}
-	if len(positionals) > 0 {
-		return usageError(stdout, stderr, jsonMode, fmt.Sprintf("unexpected argument %q for doctor", positionals[0]))
 	}
 	if contractMode && !jsonMode {
 		_, _ = io.WriteString(stderr, "tether: --contract requires --json\n")
@@ -241,13 +236,18 @@ func runDoctor(flags, positionals []string, stdout, stderr io.Writer, getenv fun
 	return 1
 }
 
-func runConfig(flags, positionals []string, stdout, stderr io.Writer, getenv func(string) string, userHomeDir func() (string, error)) int {
-	jsonMode := hasJSONFlag(flags)
-	for _, f := range flags {
-		if f == "--json" {
-			continue
+func runConfig(args []string, stdout, stderr io.Writer, getenv func(string) string, userHomeDir func() (string, error)) int {
+	jsonMode := hasJSONFlag(args)
+	var positionals []string
+	for _, tok := range args {
+		switch {
+		case tok == "--json":
+			jsonMode = true
+		case strings.HasPrefix(tok, "-"):
+			return usageError(stdout, stderr, jsonMode, fmt.Sprintf("unsupported flag %q for config", tok))
+		default:
+			positionals = append(positionals, tok)
 		}
-		return usageError(stdout, stderr, jsonMode, fmt.Sprintf("unsupported flag %q for config", f))
 	}
 	if len(positionals) != 1 {
 		return usageError(stdout, stderr, jsonMode, "expected exactly one config action: show, init, or reset")

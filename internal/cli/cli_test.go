@@ -237,3 +237,54 @@ func TestConfigCLIShowInitAndReset(t *testing.T) {
 		t.Fatalf("doctor after config reset failed: code=%d out=%q", code, out.String())
 	}
 }
+
+func TestCleanAndDaemonStoppedCLI(t *testing.T) {
+	t.Parallel()
+
+	home := tempHome(t)
+	getenv := func(k string) string {
+		if k == "TETHER_HOME" {
+			return home
+		}
+		return ""
+	}
+
+	var out, errBuf bytes.Buffer
+
+	// Reject -C / --target and conflicting or missing clean scope flags with tide.error/v1 INVALID_USAGE.
+	for _, bad := range [][]string{
+		{"clean", "-C", "/tmp", "--all", "--json"},
+		{"clean", "--target=/tmp", "--all", "--json"},
+		{"clean", "--json"},
+		{"clean", "--all", "--older-than", "7d", "--json"},
+		{"clean", "--older-than", "0d", "--json"},
+	} {
+		out.Reset()
+		errBuf.Reset()
+		if code := cli.RunWithEnv(bad, &out, &errBuf, getenv, nil); code != 2 || errBuf.Len() != 0 {
+			t.Fatalf("%v expected exit 2 + empty stderr, got code=%d stderr=%q", bad, code, errBuf.String())
+		}
+		var errRep tide.ErrorReport
+		if err := json.Unmarshal(out.Bytes(), &errRep); err != nil || errRep.Error.Code != "INVALID_USAGE" {
+			t.Fatalf("%v expected tide.error/v1 INVALID_USAGE, got %q", bad, out.String())
+		}
+	}
+
+	// daemon status, daemon stop, and clean --dry-run on empty stopped home exit 0 with zero filesystem writes.
+	for _, argv := range [][]string{
+		{"daemon", "status", "--json"},
+		{"daemon", "stop", "--json"},
+		{"clean", "--all", "--dry-run", "--json"},
+		{"clean", "--older-than", "14d", "--dry-run", "--json"},
+		{"--json", "clean", "--older-than=14d", "--dry-run"},
+	} {
+		out.Reset()
+		errBuf.Reset()
+		if code := cli.RunWithEnv(argv, &out, &errBuf, getenv, nil); code != 0 || errBuf.Len() != 0 {
+			t.Fatalf("%v expected exit 0, got code=%d out=%q stderr=%q", argv, code, out.String(), errBuf.String())
+		}
+		if _, statErr := os.Lstat(home); !errors.Is(statErr, os.ErrNotExist) {
+			t.Fatalf("%v must not create home directory when stopped; statErr=%v", argv, statErr)
+		}
+	}
+}
