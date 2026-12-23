@@ -10,6 +10,7 @@ import (
 
 	"tether/internal/config"
 	"tether/internal/daemon"
+	"tether/internal/mcp"
 	"tether/internal/oauth"
 	"tether/internal/tide"
 )
@@ -17,12 +18,15 @@ import (
 // DefaultDaemonHooks returns the runtime UDS and loopback HTTP route hooks wired into `tether daemon run`.
 var DefaultDaemonHooks = func(home string) (daemon.Hooks, error) {
 	oauthProvider := oauth.NewProvider(home, nil)
+	audit := oauth.NewAuditLogger(home, nil)
+	mcpServer := mcp.NewServer(Version, oauthProvider.VerifyBearerToken, audit.Log)
 	return daemon.Hooks{
 		RegisterUDS: func(mux *http.ServeMux) {
 			oauthProvider.RegisterUDS(mux)
 		},
 		RegisterHTTP: func(mux *http.ServeMux) {
 			oauthProvider.RegisterHTTP(mux)
+			mcpServer.RegisterHTTP(mux)
 		},
 	}, nil
 }

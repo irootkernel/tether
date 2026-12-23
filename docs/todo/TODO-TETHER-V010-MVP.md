@@ -29,8 +29,8 @@ Deliver `tether v0.1.0` (`darwin/arm64` static Go `1.27.1+` CLI & daemon + `skil
 - [x] Ginkgo v2 + Gomega (`-race`) unit/int (4 `tide-tree-sha256/v1` golden vectors) and `pytest` E2E suites passing `make test`.
 
 ### `EPIC-002` (`TASK-005`–`TASK-006`)
-- [ ] `/oauth/authorize` returns `403 PAIRING_WINDOW_CLOSED` by default, accepts one-time pairing codes within `<= 300s` of `tether oauth pair`, validates `PKCE S256` on `/oauth/token`, preserves Refresh Tokens across refresh grants without rotation, and revokes immediately on `tether oauth revoke`.
-- [ ] `POST /mcp` serves Streamable HTTP JSON-RPC (`2025-06-18` / `2025-11-25`) behind Bearer auth and publishes the exact 12 tools with accurate `readOnlyHint` / `destructiveHint` flags.
+- [x] `/oauth/authorize` returns `403 PAIRING_WINDOW_CLOSED` by default, accepts one-time pairing codes within `<= 300s` of `tether oauth pair`, validates `PKCE S256` on `/oauth/token`, preserves Refresh Tokens across refresh grants without rotation, and revokes immediately on `tether oauth revoke`.
+- [x] `POST /mcp` serves Streamable HTTP JSON-RPC (`2025-06-18` / `2025-11-25`) behind Bearer auth and publishes the exact 12 tools with accurate `readOnlyHint` / `destructiveHint` flags.
 
 ### `EPIC-003` (`TASK-007`–`TASK-008`)
 - [ ] `workspace_list`, `fs_read`, `fs_edit`, and `term_exec` resolve short project aliases and enforce `realpath` containment under `workspace_roots` (rejecting `..` and symlink escapes).
