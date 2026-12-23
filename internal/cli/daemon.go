@@ -13,6 +13,7 @@ import (
 	"tether/internal/mcp"
 	"tether/internal/oauth"
 	"tether/internal/tide"
+	"tether/internal/workspace"
 )
 
 // DefaultDaemonHooks returns the runtime UDS and loopback HTTP route hooks wired into `tether daemon run`.
@@ -20,6 +21,15 @@ var DefaultDaemonHooks = func(home string) (daemon.Hooks, error) {
 	oauthProvider := oauth.NewProvider(home, nil)
 	audit := oauth.NewAuditLogger(home, nil)
 	mcpServer := mcp.NewServer(Version, oauthProvider.VerifyBearerToken, audit.Log)
+
+	wsMgr := workspace.NewManager(func() (config.Config, error) {
+		cfg, _, err := config.Show(home)
+		return cfg, err
+	}, nil, nil)
+	mcpServer.RegisterTool("workspace_list", wsMgr.HandleWorkspaceList)
+	mcpServer.RegisterTool("fs_read", wsMgr.HandleFSRead)
+	mcpServer.RegisterTool("fs_edit", wsMgr.HandleFSEdit)
+
 	return daemon.Hooks{
 		RegisterUDS: func(mux *http.ServeMux) {
 			oauthProvider.RegisterUDS(mux)
