@@ -35,7 +35,7 @@ Epic status is independent of child task status. Completing every child task doe
 | EPIC-004 | Implement dual herdr-tui (default) and herdr-core (hc) terminal adapters with focus safety and ownership-ledger isolation | Completed |
 | EPIC-005 | Implement Rendezvous room multi-session debate broker (MCP + UDS CLI), finalize paired use-tether skill, and qualify v0.1.0 | Completed |
 | EPIC-006 | Align multi-session herdr-tui (0.9.5+) and Herdr Desktop herdr-core (hc 0.1.20+) runtime adapters | Completed |
-| EPIC-007 | Implement interactive tether init (Tab path completion), macOS launchd auto-start, and managed Tailscale Funnel port switching | In Progress |
+| EPIC-007 | Implement interactive tether init (Tab path completion), macOS launchd auto-start, and managed Tailscale Funnel port switching | Completed |
 
 ## EPIC-000: Independent Tasks
 
@@ -157,7 +157,7 @@ Align `internal/herdr` and the five `herdr_*` MCP schemas with live upstream `he
 
 ## EPIC-007: Implement Interactive `tether init` (Tab Path Completion), macOS `launchd` Auto-Start, and Managed Tailscale Funnel Port Switching
 
-**Status:** `In Progress`
+**Status:** `Completed`
 
 **Depends On:** EPIC-001; EPIC-002; EPIC-006
 
