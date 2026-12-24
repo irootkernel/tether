@@ -1,4 +1,4 @@
-// Package cli implements TIDE-CLI argument parsing, daemon/OAuth/room subcommand routing, and output rendering for tether.
+// Package cli implements TIDE-CLI argument parsing, interactive init, daemon/OAuth/room subcommand routing, and output rendering for tether.
 package cli
 
 import (
@@ -17,16 +17,21 @@ const Version = "0.1.0"
 
 // Run executes a tether CLI invocation against injected streams and returns a TIDE-CLI exit code (0, 1, or 2).
 func Run(args []string, stdout, stderr io.Writer) int {
-	return RunWithEnv(args, stdout, stderr, os.Getenv, os.UserHomeDir)
+	return RunWithIO(args, os.Stdin, stdout, stderr, os.Getenv, os.UserHomeDir, nil)
 }
 
 // RunWithEnv executes a tether CLI invocation with injected environment and home resolvers.
 func RunWithEnv(args []string, stdout, stderr io.Writer, getenv func(string) string, userHomeDir func() (string, error)) int {
-	return RunWithHooks(args, stdout, stderr, getenv, userHomeDir, nil)
+	return RunWithIO(args, os.Stdin, stdout, stderr, getenv, userHomeDir, nil)
 }
 
 // RunWithHooks executes a tether CLI invocation with injected environment resolvers and daemon composition hooks.
 func RunWithHooks(args []string, stdout, stderr io.Writer, getenv func(string) string, userHomeDir func() (string, error), buildHooks DaemonHooksBuilder) int {
+	return RunWithIO(args, os.Stdin, stdout, stderr, getenv, userHomeDir, buildHooks)
+}
+
+// RunWithIO executes a tether CLI invocation with injected stdin/stdout/stderr streams, environment resolvers, and daemon hooks.
+func RunWithIO(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(string) string, userHomeDir func() (string, error), buildHooks DaemonHooksBuilder) int {
 	if getenv == nil {
 		getenv = os.Getenv
 	}
@@ -107,6 +112,8 @@ func RunWithHooks(args []string, stdout, stderr io.Writer, getenv func(string) s
 	}
 
 	switch subcmd {
+	case "init":
+		return runInit(subArgs, stdin, stdout, stderr, getenv, userHomeDir)
 	case "version":
 		return runVersion(subArgs, stdout, stderr)
 	case "doctor":
@@ -381,6 +388,7 @@ func printRootHelp(stdout io.Writer) {
 	_, _ = fmt.Fprintf(stdout, `tether v%s — Mac-local Remote MCP, Herdr, Aquarium, and Room host bridge
 
 Usage:
+  tether init [--restart] [--no-launchd] [--no-funnel]
   tether version [--json | --contract --json]
   tether doctor [--json | --contract --json]
   tether config <show | init | reset [--dry-run | --yes]> [--json]
@@ -393,6 +401,8 @@ Usage:
 
 func printSubcommandHelp(topic string, stdout, stderr io.Writer, jsonMode bool) int {
 	switch topic {
+	case "init":
+		_, _ = io.WriteString(stdout, "Usage: tether init [--restart] [--no-launchd] [--no-funnel]\n")
 	case "version":
 		_, _ = io.WriteString(stdout, "Usage: tether version [--json | --contract --json]\n")
 	case "doctor":

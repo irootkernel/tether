@@ -1,0 +1,189 @@
+package cli_test
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"tether/internal/cli"
+	"tether/internal/config"
+)
+
+func TestRawTabDirectoryCompletionAndEditingKeys(t *testing.T) {
+	t.Parallel()
+
+	sandbox := t.TempDir()
+	userHome := filepath.Join(sandbox, "userhome")
+	projAlpha := filepath.Join(userHome, "Projects", "alpha-workspace")
+	projArchA := filepath.Join(userHome, "Projects", "arch-core")
+	projArchB := filepath.Join(userHome, "Projects", "arch-tools")
+	plainFile := filepath.Join(userHome, "Projects", "alpha-file.txt")
+
+	for _, d := range []string{projAlpha, projArchA, projArchB} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", d, err)
+		}
+	}
+	_ = os.WriteFile(plainFile, []byte("not a dir"), 0o644)
+
+	// 1. Single match ignores non-directory alpha-file.txt and appends trailing "/".
+	comp1, cands1 := cli.CompleteDirectoryInput("~/Projects/alp", userHome)
+	if comp1 != projAlpha+"/" || len(cands1) != 0 {
+		t.Fatalf("expected unique dir completion %q, got %q (cands=%v)", projAlpha+"/", comp1, cands1)
+	}
+
+	// 2. Ambiguous prefix completes Longest Common Prefix ("arch-") and returns directory candidates.
+	comp2, cands2 := cli.CompleteDirectoryInput("~/Projects/ar", userHome)
+	wantLCP := filepath.Join(userHome, "Projects", "arch-")
+	if comp2 != wantLCP || len(cands2) != 2 || cands2[0] != "arch-core/" || cands2[1] != "arch-tools/" {
+		t.Fatalf("expected LCP %q and 2 candidates, got comp=%q cands=%v", wantLCP, comp2, cands2)
+	}
+
+	// 3. Comma-separated multi-directory completion completes the segment after the comma!
+	comp3, _ := cli.CompleteDirectoryInput(projAlpha+", ~/Projects/arch-t", userHome)
+	wantMulti := projAlpha + ", " + projArchB + "/"
+	if comp3 != wantMulti {
+		t.Fatalf("expected multi-dir completion %q, got %q", wantMulti, comp3)
+	}
+
+	// 4. Raw-mode InteractiveEditor processes Tab, Backspace, and Enter end-to-end.
+	var termOut bytes.Buffer
+	ed := cli.NewInteractiveEditor(bytes.NewBufferString("~/Projects/alx\x7fp\t\r"), &termOut, true, userHome)
+	line, err := ed.ReadLine("Dir: ", true)
+	if err != nil || line != projAlpha+"/" {
+		t.Fatalf("raw editor Tab+Backspace failed: line=%q err=%v", line, err)
+	}
+
+	// 5. Ctrl+C aborts cleanly with ErrInitAborted.
+	edAbort := cli.NewInteractiveEditor(bytes.NewBufferString("~/Proj\x03"), &termOut, true, userHome)
+	if _, err := edAbort.ReadLine("Dir: ", true); err != cli.ErrInitAborted {
+		t.Fatalf("expected ErrInitAborted on Ctrl+C, got %v", err)
+	}
+}
+
+func TestInteractiveInitMultiDirectoryGuardrailsAndReRunKeepOrChange(t *testing.T) {
+	t.Parallel()
+
+	home := tempHome(t)
+	sandbox := t.TempDir()
+	userHome := filepath.Join(sandbox, "uh")
+	wsA := filepath.Join(sandbox, "roots", "ws-aquarium")
+	wsB := filepath.Join(sandbox, "roots", "ws-product")
+	aqPlugin := filepath.Join(wsA, "aquarium", "plugins", "aquarium")
+	_ = os.MkdirAll(filepath.Join(userHome, ".ssh"), 0o700)
+	_ = os.MkdirAll(filepath.Join(wsA, "tether", ".git"), 0o755)
+	_ = os.MkdirAll(filepath.Join(wsB, "app", ".git"), 0o755)
+	_ = os.MkdirAll(filepath.Join(aqPlugin, "skills"), 0o755)
+	realWSA, _ := filepath.EvalSymlinks(wsA)
+	realWSB, _ := filepath.EvalSymlinks(wsB)
+	realAqPlugin, _ := filepath.EvalSymlinks(aqPlugin)
+
+	// 1. Non-TTY `tether init` fails fast with exit 2 without touching <TETHER_HOME>.
+	var out, errBuf bytes.Buffer
+	code := cli.RunWithIO(
+		[]string{"init"},
+		strings.NewReader(""),
+		&out,
+		&errBuf,
+		func(k string) string {
+			if k == "TETHER_HOME" {
+				return home
+			}
+			return ""
+		},
+		func() (string, error) { return userHome, nil },
+		nil,
+	)
+	if code != 2 || !strings.Contains(errBuf.String(), "tether config init") {
+		t.Fatalf("expected exit 2 non-TTY hint on piped `tether init`, got code=%d stderr=%q", code, errBuf.String())
+	}
+
+	// 2. First-run raw-mode `tether init --no-launchd --no-funnel`:
+	//    - Rejects raw $HOME ("~") as workspace root!
+	//    - Autocompletes wsA via <Tab>, adds wsB as second directory, finishes on empty Enter,
+	//      configures port 8443 + public_base_url, auto-detects aquarium_plugin_root, and declines daemon start ("n").
+	httpsPrefix := "https" + "://"
+	origin8443 := httpsPrefix + "localhost:8443"
+	origin10000 := httpsPrefix + "localhost:10000"
+
+	wsAPrefix := filepath.Join(filepath.Dir(realWSA), "ws-aq")
+	wsBPrefix := filepath.Join(filepath.Dir(realWSB), "ws-pr")
+	firstInputs := strings.Join([]string{
+		"~",              // rejected ($HOME root guard!)
+		wsAPrefix + "\t", // Directory #1 autocompleted via Tab!
+		wsBPrefix + "\t", // Directory #2 autocompleted via Tab!
+		"",               // finish directory loop
+		"8443",           // Funnel port
+		origin8443,       // Public base URL
+		"",               // default_runtime [tui]
+		"",               // tui_session [multi-session empty]
+		"",               // accept auto-detected aquarium_plugin_root
+		"y",              // Write configuration?
+		"n",              // Start tether daemon now?
+	}, "\r") + "\r"
+
+	getenvRaw := func(k string) string {
+		switch k {
+		case "TETHER_HOME":
+			return home
+		case "TETHER_INIT_RAW_MODE":
+			return "1"
+		case "TETHER_TAILSCALE_BIN":
+			return "/nonexistent/tailscale"
+		default:
+			return ""
+		}
+	}
+
+	out.Reset()
+	errBuf.Reset()
+	code = cli.RunWithIO([]string{"init", "--no-launchd", "--no-funnel"}, strings.NewReader(firstInputs), &out, &errBuf, getenvRaw, func() (string, error) {
+		return userHome, nil
+	}, nil)
+	if code != 0 {
+		t.Fatalf("first-time tether init failed: code=%d out=%s stderr=%s", code, out.String(), errBuf.String())
+	}
+	if !strings.Contains(out.String(), "refusing home root") {
+		t.Fatalf("expected raw $HOME rejection message in init output: %s", out.String())
+	}
+
+	saved1, exists, err := config.Show(home)
+	if err != nil || !exists {
+		t.Fatalf("config.Show after init failed: exists=%v err=%v", exists, err)
+	}
+	wantRoots := realWSA + ", " + realWSB
+	if saved1.WorkspaceRoots != wantRoots || saved1.FunnelPort != 8443 || saved1.PublicBaseURL != origin8443 || saved1.AquariumPluginRoot != realAqPlugin {
+		t.Fatalf("unexpected saved config after first init: %#v", saved1)
+	}
+
+	// 3. Re-running `tether init`: shows existing values, keeps workspace_roots ("n" to Change?), changes Funnel port to 10000 (auto-updating public_base_url to :10000!), and keeps Herdr & Aquarium defaults!
+	rerunInputs := strings.Join([]string{
+		"n",     // Change workspace_roots? [y/N] -> keep existing 2 roots!
+		"y",     // Change Funnel port or public_base_url? [y/N] -> yes!
+		"10000", // New Funnel port
+		"",      // Accept rewritten :10000 URL!
+		"n",     // Change Herdr runtime defaults? [y/N]
+		"n",     // Change aquarium_plugin_root? [y/N]
+		"y",     // Write configuration?
+		"n",     // Start tether daemon now?
+	}, "\r") + "\r"
+
+	out.Reset()
+	errBuf.Reset()
+	code = cli.RunWithIO([]string{"init", "--no-launchd", "--no-funnel"}, strings.NewReader(rerunInputs), &out, &errBuf, getenvRaw, func() (string, error) {
+		return userHome, nil
+	}, nil)
+	if code != 0 {
+		t.Fatalf("re-run tether init failed: code=%d out=%s stderr=%s", code, out.String(), errBuf.String())
+	}
+
+	saved2, _, err := config.Show(home)
+	if err != nil {
+		t.Fatalf("config.Show after re-run failed: %v", err)
+	}
+	if saved2.WorkspaceRoots != wantRoots || saved2.FunnelPort != 10000 || saved2.PublicBaseURL != origin10000 {
+		t.Fatalf("unexpected saved config after re-run port switch: %#v", saved2)
+	}
+}
