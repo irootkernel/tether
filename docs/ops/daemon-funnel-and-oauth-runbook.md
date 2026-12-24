@@ -57,6 +57,15 @@ tailscale funnel status
 1. Run `tether clean --all --dry-run` to inspect stale sockets/logs, then `tether clean --all` (which preserves `config.yaml` and `oauth/client.json`).
 2. Restore `chmod 0700 ~/.root-kernel/tether ~/.root-kernel/tether/run ~/.root-kernel/tether/oauth` and `chmod 0600 ~/.root-kernel/tether/config.yaml ~/.root-kernel/tether/oauth/client.json`, then verify `tether doctor`.
 
+### Procedure D — Bootstrapping the Dedicated `architect` Sorage Project
+
+1. Create a Git-initialized `architect` folder inside `workspace_roots` so `workspace_list` discovers short alias `"architect"`, and register it in `sorage`:
+   ```bash
+   mkdir -p <workspace_roots>/architect && git -C <workspace_roots>/architect init
+   sorage project add --name "Architect" --slug architect --dir <workspace_roots>/architect
+   ```
+2. Verify `workspace_list` from Gemini includes `"architect"` and `term_exec(workspace="architect", command="sorage inbox --json")` returns `ok: true`.
+
 ## Success Verification, Rollback, and Escalation
 
 - **Success checks:** `tether doctor` reports `ready (service: running)`, `tether oauth status` shows 1 active paired client while `pairing_window` is `closed`, and `@Tether` in a regular Gemini chat lists workspaces cleanly via `workspace_list`.

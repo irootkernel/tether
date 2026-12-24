@@ -10,7 +10,7 @@ Deliver `tether v0.1.0` (`darwin/arm64` static Go `1.27.1+` CLI & daemon + `skil
 
 1. **`tide v0.1.0` (`TIDE-CLI` / `TIDE-1`) & Dual Local Transport (`ADR-0001`):** `${TETHER_HOME:-${ROOT_KERNEL_HOME:-~/.root-kernel}/tether}` (`0700`), `run/tether.sock` (`0600` UDS, `<= 103` B, `LOCAL_PEERCRED` same-UID check), loopback HTTP `127.0.0.1:47502` behind Tailscale Funnel (`:8443`), zero-write `doctor` (`service_state: "running" | "stopped"`), and `0` local STDIO MCP (`surfaces.mcp.supported: false`).
 2. **Tailscale Funnel + Closed-by-Default Single-Owner OAuth 2.1 (`PKCE S256`, `ADR-0002`):** `/.well-known/oauth-authorization-server`, closed `/oauth/authorize` (`403` except during a `<= 300s` local `tether oauth pair` window), persistent non-rotating Refresh Tokens, and Streamable HTTP `POST /mcp` exposing the exact 12-tool catalog.
-3. **Two-Tier Workspace Containment & No-Sandbox Host Execution:** `realpath`-verified `workspace_roots` + short project alias resolution (`workspace_list`), `fs_read`, atomic `fs_edit`, and login-`PATH`/`mise` `term_exec` (enabling native host `make test`, `tide check`, and `sorage` Handoff/Memo CLI commands).
+3. **Two-Tier Workspace Containment & No-Sandbox Host Execution:** `realpath`-verified `workspace_roots` + short project alias resolution (`workspace_list`), `fs_read`, atomic `fs_edit`, and login-`PATH`/`mise` `term_exec` (enabling native host `make test`, `tide check`, and `sorage` Handoff/Memo CLI collaboration from a dedicated registered `architect` Project workspace).
 4. **Dual `herdr-tui` (Default) & `herdr-core` (`hc`) Control:** Unified `herdr_*` tools defaulting to `herdr-tui` (`--no-focus`, explicit `pane_id`/`workspace_id`, `HERDR_*` scrubbing, ownership-ledger write protection) with per-call selection of `herdr-core` (`hc`, `--label owner=tether`).
 5. **Aquarium Hybrid Bridge:** `aquarium_load` (`readOnlyHint: true`) live `SKILL.md`/`references/*.md` loading + daemon-side `task-commit` guard inside `term_exec` + `herdr`-delegated execution for long-running handlers (`task-handler`, `epic-handler`, `epic-squad`).
 6. **Rendezvous `Room` Multi-Session Debate Broker (`ADR-0003`):** `room_turn` and `room_wait` (`readOnlyHint: true`, 25-second bounded-longpoll `"peer_thinking"` heartbeat, `max_rounds` cap) + local UDS `tether room` CLI (`$use-tether`) bridging Gemini ↔ Gemini and Gemini ↔ Host AI debates.
@@ -19,7 +19,7 @@ Deliver `tether v0.1.0` (`darwin/arm64` static Go `1.27.1+` CLI & daemon + `skil
 
 - Binding non-loopback network interfaces (`0.0.0.0` / `::`) or enabling open OAuth Dynamic Client Registration (`DCR`).
 - Exposing a local STDIO `tether mcp` server to local coding harnesses (`surfaces.mcp.supported` remains `false`).
-- Hardcoding `sorage_*` MCP wrappers inside `tether` (asynchronous `sorage` Handoffs and Project Memos run natively via `term_exec` + a lightweight Gemini User Skill).
+- Hardcoding `sorage_*` MCP wrappers inside `tether` (asynchronous `sorage` Handoffs and Project Memos run natively via `term_exec` from `workspace: "architect"` + the `tether-aquarium` Gemini User Skill).
 
 ## 3. Epic Acceptance Checklists
 
