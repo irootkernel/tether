@@ -375,3 +375,169 @@ func TestTUIRuntime095MultiSessionWorkspacePlacementMultilineAndFastPath(t *test
 	_, err = restartedMgr.SendPane(ctx, herdr.SendPaneInput{Runtime: "tui", Session: "rk-aquarium", Target: "w3:p1", Input: "echo after"})
 	assertHerdrErr(t, err, "HERDR_NOT_OWNED")
 }
+
+func TestCoreRuntime0120PositionalCLIHCSessionBlockedGuardAndCrossRuntimeAmbiguity(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	home := tempHerdrHome(t)
+	wsRoot, realRepoDir, _, outsideDir := setupTestWorkspace(t)
+
+	loadCfg := func() (config.Config, error) {
+		cfg := config.Default()
+		cfg.WorkspaceRoots = wsRoot
+		return cfg, nil
+	}
+	wsMgr := workspace.NewManager(loadCfg, nil, nil)
+	wsMgr.SetDirtyProbe(func(context.Context, string) bool { return false })
+
+	type hcCall struct {
+		bin  string
+		args []string
+		env  []string
+	}
+	var calls []hcCall
+	blockedState := false
+
+	runner := func(_ context.Context, bin string, args []string, env []string) ([]byte, []byte, error) {
+		calls = append(calls, hcCall{bin: bin, args: append([]string{}, args...), env: append([]string{}, env...)})
+		if bin == "/custom/herdr" {
+			// Simulate 1 running herdr-tui session alongside live herdr-core (Herdr Desktop)!
+			if len(args) >= 2 && args[0] == "session" && args[1] == "list" {
+				return []byte(`{"sessions":[{"name":"rk-aquarium","default":false,"running":true}]}`), nil, nil
+			}
+			return []byte(`{"id":"1","result":{"type":"pane_list","panes":[{"pane_id":"w1:p1","workspace_id":"w1","tab_id":"w1:t1","label":"tui-pane","cwd":"` + realRepoDir + `","agent_status":"idle"}]}}`), nil, nil
+		}
+
+		// Ensure deprecated v0.1.0 verbs/flags are never emitted!
+		for _, bad := range []string{"list", "close", "--target", "--input", "--command", "--force"} {
+			if slices.Contains(args, bad) {
+				return nil, []byte("deprecated flag/verb: " + bad), errors.New("exit 2")
+			}
+		}
+
+		switch args[0] {
+		case "ls":
+			terms := []map[string]any{
+				{"address": "t3", "name": "core-agent", "state": "live", "cwd": realRepoDir, "labels": map[string]string{"owner": "tether"}, "status": map[string]any{"state": "working"}},
+				{"address": "t4", "name": "desktop-user", "state": "live", "cwd": realRepoDir, "labels": map[string]string{"owner": "user"}, "status": map[string]any{"state": "idle"}},
+				{"address": "t5", "name": "aq:helper", "state": "live", "cwd": outsideDir, "labels": map[string]string{"subagent_pane": "1"}, "status": map[string]any{"state": "done"}},
+				{"address": "t6", "name": "done-old", "state": "finished", "cwd": realRepoDir, "labels": map[string]string{"owner": "tether"}},
+				{"address": "t7", "name": "secret", "state": "live", "cwd": outsideDir, "labels": map[string]string{}},
+			}
+			raw, _ := json.Marshal(terms)
+			return raw, nil, nil
+
+		case "run":
+			return []byte(`{"address":"t8","name":"core-job","state":"live","cwd":"` + realRepoDir + `","labels":{"owner":"tether"},"status":{"state":"idle"}}`), nil, nil
+
+		case "get":
+			target := args[len(args)-1]
+			switch target {
+			case "t3", "t8":
+				st := map[string]any{"state": "idle"}
+				if blockedState {
+					st = map[string]any{"state": "blocked", "kind": "permission"}
+				}
+				raw, _ := json.Marshal(map[string]any{
+					"address": target, "name": "core-agent", "state": "live", "cwd": realRepoDir,
+					"labels": map[string]string{"owner": "tether"}, "status": st,
+				})
+				return raw, nil, nil
+			case "t4":
+				raw, _ := json.Marshal(map[string]any{
+					"address": "t4", "name": "desktop-user", "state": "live", "cwd": realRepoDir,
+					"labels": map[string]string{"owner": "user"}, "status": map[string]any{"state": "idle"},
+				})
+				return raw, nil, nil
+			default:
+				return nil, []byte("not found"), errors.New("exit 1")
+			}
+
+		case "read":
+			return []byte(`{"address":"t3","status":{"state":"done"},"text":"Selected: gemini\nready\n"}`), nil, nil
+
+		case "send", "kill", "rm":
+			return []byte(`{"ok":true}`), nil, nil
+
+		default:
+			return nil, []byte("unknown hc verb " + args[0]), errors.New("exit 2")
+		}
+	}
+
+	mgr := herdr.NewManager(home, wsMgr, func(k string) string {
+		switch k {
+		case "TETHER_HERDR_BIN":
+			return "/custom/herdr"
+		case "TETHER_HC_BIN":
+			return "/custom/hc"
+		default:
+			return ""
+		}
+	}, runner, nil)
+
+	// 1. Cross-runtime ambiguity: both `tui:rk-aquarium` and `core:default` are live, so omitted runtime+session on OpenPane fails closed!
+	crossAmbig := assertHerdrErr(t, func() error {
+		_, e := mgr.OpenPane(ctx, herdr.OpenPaneInput{Workspace: "tether"})
+		return e
+	}(), "HERDR_SESSION_REQUIRED")
+	cands, _ := crossAmbig.Details["candidates"].([]string)
+	if !slices.Contains(cands, "tui:rk-aquarium") || !slices.Contains(cands, "core:default") {
+		t.Fatalf("expected both tui:rk-aquarium and core:default in candidates, got %#v", crossAmbig.Details)
+	}
+
+	// 2. Unified ListPanes (`runtime` omitted -> "all") returns panes from BOTH `tui:rk-aquarium` and `core:default` (skipping finished t6 and outside t7)!
+	allList, err := mgr.ListPanes(ctx, herdr.ListPanesInput{})
+	if err != nil {
+		t.Fatalf("unified ListPanes failed: %v", err)
+	}
+	if len(allList.Sessions) != 2 || len(allList.Panes) != 4 {
+		t.Fatalf("expected 2 sessions and 4 panes (1 tui + 3 live scoped core), got sessions=%#v panes=%#v", allList.Sessions, allList.Panes)
+	}
+
+	// 3. Invalid core `--name` slug rejected before spawning hc; valid `core-job` passes `-- /bin/zsh -lc <cmd>` and forwards HC_SESSION.
+	_, err = mgr.OpenPane(ctx, herdr.OpenPaneInput{Runtime: "core", Workspace: "tether", Name: "Bad Name!"})
+	assertHerdrErr(t, err, "INVALID_ARGUMENTS")
+
+	opened, err := mgr.OpenPane(ctx, herdr.OpenPaneInput{
+		Runtime:   "core",
+		Session:   "desktop-alt",
+		Workspace: "tether",
+		Name:      "core-job",
+		Command:   "make build",
+	})
+	if err != nil {
+		t.Fatalf("core OpenPane failed: %v", err)
+	}
+	if opened.Target != "t8" || opened.Session != "desktop-alt" || !opened.OwnedByTether {
+		t.Fatalf("unexpected opened core terminal: %#v", opened)
+	}
+	openCall := calls[len(calls)-1]
+	if !slices.Contains(openCall.args, "--") || !slices.Contains(openCall.args, "/bin/zsh") || !slices.Contains(openCall.env, "HC_SESSION=desktop-alt") {
+		t.Fatalf("expected `-- /bin/zsh -lc make build` and HC_SESSION=desktop-alt, got args=%#v env=%#v", openCall.args, openCall.env)
+	}
+
+	// 4. Non-owned `t4` requires allow_external=true; owned `t3` safely passes `--` before leading-dash inputs!
+	_, err = mgr.SendPane(ctx, herdr.SendPaneInput{Runtime: "core", Target: "t4", Input: "ls"})
+	assertHerdrErr(t, err, "HERDR_NOT_OWNED")
+
+	if _, err := mgr.SendPane(ctx, herdr.SendPaneInput{Runtime: "core", Target: "t3", Input: "--help", Wait: true}); err != nil {
+		t.Fatalf("core SendPane with leading-dash input failed: %v", err)
+	}
+
+	// 5. Blocked terminal refuses `hc send` with HERDR_PANE_BLOCKED (never passing `--force`)!
+	blockedState = true
+	_, err = mgr.SendPane(ctx, herdr.SendPaneInput{Runtime: "core", Target: "t3", Input: "y"})
+	assertHerdrErr(t, err, "HERDR_PANE_BLOCKED")
+	blockedState = false
+
+	// 6. Close invokes `hc kill --json t3` followed by best-effort `hc rm --json t3`.
+	beforeClose := len(calls)
+	if _, err := mgr.ClosePane(ctx, herdr.ClosePaneInput{Runtime: "core", Target: "t3"}); err != nil {
+		t.Fatalf("core ClosePane failed: %v", err)
+	}
+	closeCalls := calls[beforeClose:]
+	if len(closeCalls) != 3 || closeCalls[0].args[0] != "get" || closeCalls[1].args[0] != "kill" || closeCalls[2].args[0] != "rm" {
+		t.Fatalf("expected get -> kill -> rm sequence on core ClosePane, got %#v", closeCalls)
+	}
+}
