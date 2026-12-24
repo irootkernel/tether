@@ -9,14 +9,16 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"tether/internal/config"
-	"tether/internal/mcp"
+	"tether/internal/domain"
 )
 
 const (
-	MaxDiscoveryDepth = 3
+	MaxDiscoveryDepth    = 3
+	DefaultAliasCacheTTL = 2 * time.Second
 )
 
 var skippedDiscoveryDirs = map[string]struct{}{
@@ -32,6 +34,15 @@ var skippedDiscoveryDirs = map[string]struct{}{
 	".mulgae":      {},
 	".sorage":      {},
 	".ruff_cache":  {},
+}
+
+// ProjectLocation holds lightweight structural repository coordinates without running git status subprocesses.
+type ProjectLocation struct {
+	Slug      string
+	RelPath   string
+	Path      string
+	Root      string
+	Ambiguous bool
 }
 
 // ProjectInfo describes a Git repository discovered beneath configured workspace_roots.
@@ -55,16 +66,27 @@ type DirEntryInfo struct {
 // DirtyProbeFunc optionally checks whether a Git worktree has uncommitted modifications.
 type DirtyProbeFunc func(ctx context.Context, repoPath string) bool
 
-// Manager enforces 2-tier workspace_roots realpath containment, alias resolution, file operations, term_exec, and aquarium_load.
-type Manager struct {
-	loadConfig func() (config.Config, error)
-	getenv     func(string) string
-	homeDir    func() (string, error)
-	dirtyProbe DirtyProbeFunc
-	cmdRunner  CommandRunner
+type aliasCacheSnapshot struct {
+	rootsKey  string
+	expiresAt time.Time
+	locations []ProjectLocation
 }
 
-// NewManager creates a workspace Manager backed by live config loading.
+// Manager enforces 2-tier workspace_roots realpath containment, alias resolution, file operations, term_exec, and aquarium_load.
+type Manager struct {
+	loadConfig    func() (config.Config, error)
+	getenv        func(string) string
+	homeDir       func() (string, error)
+	clock         func() time.Time
+	dirtyProbe    DirtyProbeFunc
+	cmdRunner     CommandRunner
+	aliasCacheTTL time.Duration
+
+	cacheMu    sync.Mutex
+	aliasCache *aliasCacheSnapshot
+}
+
+// NewManager creates a transport-independent workspace domain service.
 func NewManager(loadConfig func() (config.Config, error), getenv func(string) string, homeDir func() (string, error)) *Manager {
 	if getenv == nil {
 		getenv = os.Getenv
@@ -73,11 +95,35 @@ func NewManager(loadConfig func() (config.Config, error), getenv func(string) st
 		homeDir = os.UserHomeDir
 	}
 	return &Manager{
-		loadConfig: loadConfig,
-		getenv:     getenv,
-		homeDir:    homeDir,
-		dirtyProbe: defaultGitDirtyProbe,
+		loadConfig:    loadConfig,
+		getenv:        getenv,
+		homeDir:       homeDir,
+		clock:         time.Now,
+		dirtyProbe:    defaultGitDirtyProbe,
+		aliasCacheTTL: DefaultAliasCacheTTL,
 	}
+}
+
+// SetClock overrides the wall-clock source used for alias cache TTL evaluation.
+func (m *Manager) SetClock(clock func() time.Time) {
+	if clock != nil {
+		m.clock = clock
+	}
+}
+
+// SetAliasCacheTTL configures how long discovered repository paths are cached in memory (0 disables caching).
+func (m *Manager) SetAliasCacheTTL(ttl time.Duration) {
+	m.cacheMu.Lock()
+	defer m.cacheMu.Unlock()
+	m.aliasCacheTTL = ttl
+	m.aliasCache = nil
+}
+
+// InvalidateAliasCache clears cached repository alias mappings immediately.
+func (m *Manager) InvalidateAliasCache() {
+	m.cacheMu.Lock()
+	defer m.cacheMu.Unlock()
+	m.aliasCache = nil
 }
 
 // SetDirtyProbe overrides the Git worktree dirty probe (used by pure in-memory unit tests to avoid spawning git subprocesses).
@@ -99,30 +145,18 @@ func defaultGitDirtyProbe(ctx context.Context, repoPath string) bool {
 // CanonicalRoots loads and realpath-resolves all configured workspace_roots, failing closed if empty.
 func (m *Manager) CanonicalRoots() ([]string, config.Config, error) {
 	if m.loadConfig == nil {
-		return nil, config.Config{}, &mcp.ToolError{
-			Code:    "WORKSPACE_NOT_CONFIGURED",
-			Message: "workspace configuration loader is unavailable",
-		}
+		return nil, config.Config{}, domain.NewError("WORKSPACE_NOT_CONFIGURED", "workspace configuration loader is unavailable")
 	}
 	cfg, err := m.loadConfig()
 	if err != nil {
-		return nil, config.Config{}, &mcp.ToolError{
-			Code:    "CONFIG_INVALID",
-			Message: err.Error(),
-		}
+		return nil, config.Config{}, domain.NewError("CONFIG_INVALID", err.Error())
 	}
 	rawRoots, err := cfg.SplitWorkspaceRoots()
 	if err != nil {
-		return nil, cfg, &mcp.ToolError{
-			Code:    "CONFIG_INVALID",
-			Message: err.Error(),
-		}
+		return nil, cfg, domain.NewError("CONFIG_INVALID", err.Error())
 	}
 	if len(rawRoots) == 0 {
-		return nil, cfg, &mcp.ToolError{
-			Code:    "WORKSPACE_NOT_CONFIGURED",
-			Message: "workspace_roots is empty in config.yaml; configure at least one canonical directory first",
-		}
+		return nil, cfg, domain.NewError("WORKSPACE_NOT_CONFIGURED", "workspace_roots is empty in config.yaml; configure at least one canonical directory first")
 	}
 
 	seen := make(map[string]struct{}, len(rawRoots))
@@ -130,17 +164,11 @@ func (m *Manager) CanonicalRoots() ([]string, config.Config, error) {
 	for _, r := range rawRoots {
 		real, evalErr := filepath.EvalSymlinks(r)
 		if evalErr != nil {
-			return nil, cfg, &mcp.ToolError{
-				Code:    "WORKSPACE_ROOT_INVALID",
-				Message: fmt.Sprintf("cannot resolve workspace_root %q: %v", r, evalErr),
-			}
+			return nil, cfg, domain.NewError("WORKSPACE_ROOT_INVALID", fmt.Sprintf("cannot resolve workspace_root %q: %v", r, evalErr))
 		}
 		fi, statErr := os.Stat(real)
 		if statErr != nil || !fi.IsDir() {
-			return nil, cfg, &mcp.ToolError{
-				Code:    "WORKSPACE_ROOT_INVALID",
-				Message: fmt.Sprintf("workspace_root %q is not an accessible directory", r),
-			}
+			return nil, cfg, domain.NewError("WORKSPACE_ROOT_INVALID", fmt.Sprintf("workspace_root %q is not an accessible directory", r))
 		}
 		real = filepath.Clean(real)
 		if _, dup := seen[real]; !dup {
@@ -170,9 +198,21 @@ func IsWithinRoots(realTarget string, canonicalRoots []string) bool {
 	return false
 }
 
-// DiscoverProjects scans canonicalRoots up to depth 3 without following directory symlinks and indexes Git repositories.
-func (m *Manager) DiscoverProjects(ctx context.Context, canonicalRoots []string) ([]ProjectInfo, error) {
-	var projects []ProjectInfo
+// DiscoverProjectPaths scans canonicalRoots up to depth 3 without spawning git subprocesses, serving from TTL cache when warm.
+func (m *Manager) DiscoverProjectPaths(canonicalRoots []string) ([]ProjectLocation, error) {
+	rootsKey := strings.Join(canonicalRoots, "\x00")
+	now := m.clock()
+
+	m.cacheMu.Lock()
+	if m.aliasCacheTTL > 0 && m.aliasCache != nil && m.aliasCache.rootsKey == rootsKey && now.Before(m.aliasCache.expiresAt) {
+		cached := make([]ProjectLocation, len(m.aliasCache.locations))
+		copy(cached, m.aliasCache.locations)
+		m.cacheMu.Unlock()
+		return cached, nil
+	}
+	m.cacheMu.Unlock()
+
+	var locations []ProjectLocation
 	slugCounts := make(map[string]int)
 
 	for _, root := range canonicalRoots {
@@ -185,17 +225,11 @@ func (m *Manager) DiscoverProjects(ctx context.Context, canonicalRoots []string)
 				}
 				slug := filepath.Base(dir)
 				slugCounts[slug]++
-				dirty := false
-				if m.dirtyProbe != nil {
-					dirty = m.dirtyProbe(ctx, dir)
-				}
-				projects = append(projects, ProjectInfo{
+				locations = append(locations, ProjectLocation{
 					Slug:    slug,
 					RelPath: filepath.ToSlash(rel),
 					Path:    dir,
 					Root:    root,
-					Branch:  readGitHeadBranch(dir),
-					Dirty:   dirty,
 				})
 			}
 			if depth >= MaxDiscoveryDepth {
@@ -226,16 +260,54 @@ func (m *Manager) DiscoverProjects(ctx context.Context, canonicalRoots []string)
 		}
 	}
 
-	sort.Slice(projects, func(i, j int) bool {
-		if projects[i].Slug != projects[j].Slug {
-			return projects[i].Slug < projects[j].Slug
+	sort.Slice(locations, func(i, j int) bool {
+		if locations[i].Slug != locations[j].Slug {
+			return locations[i].Slug < locations[j].Slug
 		}
-		return projects[i].Path < projects[j].Path
+		return locations[i].Path < locations[j].Path
 	})
-	for i := range projects {
-		if slugCounts[projects[i].Slug] > 1 {
-			projects[i].Ambiguous = true
+	for i := range locations {
+		if slugCounts[locations[i].Slug] > 1 {
+			locations[i].Ambiguous = true
 		}
+	}
+
+	m.cacheMu.Lock()
+	if m.aliasCacheTTL > 0 {
+		copied := make([]ProjectLocation, len(locations))
+		copy(copied, locations)
+		m.aliasCache = &aliasCacheSnapshot{
+			rootsKey:  rootsKey,
+			expiresAt: now.Add(m.aliasCacheTTL),
+			locations: copied,
+		}
+	}
+	m.cacheMu.Unlock()
+
+	return locations, nil
+}
+
+// DiscoverProjects enriches discovered repositories with branch and worktree dirty metadata for workspace_list.
+func (m *Manager) DiscoverProjects(ctx context.Context, canonicalRoots []string) ([]ProjectInfo, error) {
+	locations, err := m.DiscoverProjectPaths(canonicalRoots)
+	if err != nil {
+		return nil, err
+	}
+	projects := make([]ProjectInfo, 0, len(locations))
+	for _, loc := range locations {
+		dirty := false
+		if m.dirtyProbe != nil {
+			dirty = m.dirtyProbe(ctx, loc.Path)
+		}
+		projects = append(projects, ProjectInfo{
+			Slug:      loc.Slug,
+			RelPath:   loc.RelPath,
+			Path:      loc.Path,
+			Root:      loc.Root,
+			Branch:    readGitHeadBranch(loc.Path),
+			Dirty:     dirty,
+			Ambiguous: loc.Ambiguous,
+		})
 	}
 	return projects, nil
 }
@@ -282,18 +354,15 @@ func readGitHeadBranch(repoDir string) string {
 	return head
 }
 
-// ResolveWorkspace resolves a short project alias, root-relative directory, or canonical path inside workspace_roots.
-func (m *Manager) ResolveWorkspace(ctx context.Context, selector string) (string, []string, config.Config, error) {
+// ResolveWorkspace resolves a short project alias, root-relative directory, or canonical path inside workspace_roots with zero git subprocesses.
+func (m *Manager) ResolveWorkspace(_ context.Context, selector string) (string, []string, config.Config, error) {
 	roots, cfg, err := m.CanonicalRoots()
 	if err != nil {
 		return "", nil, cfg, err
 	}
 	sel := strings.TrimSpace(selector)
 	if sel == "" {
-		return "", roots, cfg, &mcp.ToolError{
-			Code:    "WORKSPACE_REQUIRED",
-			Message: "workspace parameter must not be empty",
-		}
+		return "", roots, cfg, domain.NewError("WORKSPACE_REQUIRED", "workspace parameter must not be empty")
 	}
 
 	// Tier 1: Direct absolute path check.
@@ -301,66 +370,54 @@ func (m *Manager) ResolveWorkspace(ctx context.Context, selector string) (string
 		real, evalErr := filepath.EvalSymlinks(sel)
 		if evalErr != nil {
 			if errors.Is(evalErr, os.ErrNotExist) {
-				return "", roots, cfg, &mcp.ToolError{
-					Code:    "WORKSPACE_NOT_FOUND",
-					Message: fmt.Sprintf("workspace path %q does not exist", sel),
-				}
+				return "", roots, cfg, domain.NewError("WORKSPACE_NOT_FOUND", fmt.Sprintf("workspace path %q does not exist", sel))
 			}
-			return "", roots, cfg, &mcp.ToolError{
-				Code:    "WORKSPACE_OUTSIDE_ROOTS",
-				Message: fmt.Sprintf("cannot resolve workspace %q: %v", sel, evalErr),
-			}
+			return "", roots, cfg, domain.NewError("WORKSPACE_OUTSIDE_ROOTS", fmt.Sprintf("cannot resolve workspace %q: %v", sel, evalErr))
 		}
 		if !IsWithinRoots(real, roots) {
-			return "", roots, cfg, &mcp.ToolError{
-				Code:    "WORKSPACE_OUTSIDE_ROOTS",
-				Message: fmt.Sprintf("workspace %q resolves outside configured workspace_roots", sel),
-			}
+			return "", roots, cfg, domain.NewError("WORKSPACE_OUTSIDE_ROOTS", fmt.Sprintf("workspace %q resolves outside configured workspace_roots", sel))
 		}
 		fi, statErr := os.Stat(real)
 		if statErr != nil || !fi.IsDir() {
-			return "", roots, cfg, &mcp.ToolError{
-				Code:    "WORKSPACE_NOT_DIRECTORY",
-				Message: fmt.Sprintf("workspace %q is not a directory", sel),
-			}
+			return "", roots, cfg, domain.NewError("WORKSPACE_NOT_DIRECTORY", fmt.Sprintf("workspace %q is not a directory", sel))
 		}
 		return real, roots, cfg, nil
 	}
 
-	// Reject relative traversal selectors starting with or containing `..` segments that escape roots.
 	cleanedRel := filepath.Clean(filepath.FromSlash(sel))
 	if cleanedRel == ".." || strings.HasPrefix(cleanedRel, ".."+string(filepath.Separator)) {
-		return "", roots, cfg, &mcp.ToolError{
-			Code:    "WORKSPACE_OUTSIDE_ROOTS",
-			Message: fmt.Sprintf("relative traversal %q outside workspace_roots is forbidden", sel),
-		}
+		return "", roots, cfg, domain.NewError("WORKSPACE_OUTSIDE_ROOTS", fmt.Sprintf("relative traversal %q outside workspace_roots is forbidden", sel))
 	}
 
-	// Tier 2a: Short Git repository alias discovery match (when selector has no path separator).
-	projects, err := m.DiscoverProjects(ctx, roots)
-	if err != nil {
-		return "", roots, cfg, err
-	}
+	// Tier 2a: Fast cached Git repository alias lookup (zero git status subprocesses).
 	if !strings.Contains(sel, "/") && !strings.Contains(sel, "\\") && sel != "." {
-		var aliasMatches []ProjectInfo
-		for _, p := range projects {
-			if p.Slug == sel {
-				aliasMatches = append(aliasMatches, p)
+		locations, err := m.DiscoverProjectPaths(roots)
+		if err != nil {
+			return "", roots, cfg, err
+		}
+		var aliasMatches []ProjectLocation
+		for _, loc := range locations {
+			if loc.Slug == sel {
+				aliasMatches = append(aliasMatches, loc)
 			}
 		}
 		if len(aliasMatches) > 1 {
 			rels := make([]string, 0, len(aliasMatches))
-			for _, m := range aliasMatches {
-				rels = append(rels, m.RelPath)
+			for _, match := range aliasMatches {
+				rels = append(rels, match.RelPath)
 			}
-			return "", roots, cfg, &mcp.ToolError{
-				Code:    "WORKSPACE_ALIAS_AMBIGUOUS",
-				Message: fmt.Sprintf("workspace alias %q is ambiguous across %s; specify the root-relative path", sel, strings.Join(rels, ", ")),
-				Details: map[string]any{"candidates": rels},
-			}
+			return "", roots, cfg, domain.NewErrorWithDetails(
+				"WORKSPACE_ALIAS_AMBIGUOUS",
+				fmt.Sprintf("workspace alias %q is ambiguous across %s; specify the root-relative path", sel, strings.Join(rels, ", ")),
+				map[string]any{"candidates": rels},
+			)
 		}
 		if len(aliasMatches) == 1 {
-			return aliasMatches[0].Path, roots, cfg, nil
+			// Verify cached directory still exists on disk; invalidate cache once on stale miss.
+			if fi, statErr := os.Stat(aliasMatches[0].Path); statErr == nil && fi.IsDir() {
+				return aliasMatches[0].Path, roots, cfg, nil
+			}
+			m.InvalidateAliasCache()
 		}
 	}
 
@@ -373,29 +430,20 @@ func (m *Manager) ResolveWorkspace(ctx context.Context, selector string) (string
 			continue
 		}
 		if !IsWithinRoots(real, roots) {
-			return "", roots, cfg, &mcp.ToolError{
-				Code:    "WORKSPACE_OUTSIDE_ROOTS",
-				Message: fmt.Sprintf("workspace %q escapes configured workspace_roots via symlink", sel),
-			}
+			return "", roots, cfg, domain.NewError("WORKSPACE_OUTSIDE_ROOTS", fmt.Sprintf("workspace %q escapes configured workspace_roots via symlink", sel))
 		}
 		if fi, statErr := os.Stat(real); statErr == nil && fi.IsDir() {
 			dirMatches = append(dirMatches, real)
 		}
 	}
 	if len(dirMatches) > 1 {
-		return "", roots, cfg, &mcp.ToolError{
-			Code:    "WORKSPACE_ALIAS_AMBIGUOUS",
-			Message: fmt.Sprintf("relative workspace %q matched multiple workspace_roots: %s", sel, strings.Join(dirMatches, ", ")),
-		}
+		return "", roots, cfg, domain.NewError("WORKSPACE_ALIAS_AMBIGUOUS", fmt.Sprintf("relative workspace %q matched multiple workspace_roots: %s", sel, strings.Join(dirMatches, ", ")))
 	}
 	if len(dirMatches) == 1 {
 		return dirMatches[0], roots, cfg, nil
 	}
 
-	return "", roots, cfg, &mcp.ToolError{
-		Code:    "WORKSPACE_NOT_FOUND",
-		Message: fmt.Sprintf("workspace %q did not match any discovered Git alias or directory inside workspace_roots", sel),
-	}
+	return "", roots, cfg, domain.NewError("WORKSPACE_NOT_FOUND", fmt.Sprintf("workspace %q did not match any discovered Git alias or directory inside workspace_roots", sel))
 }
 
 // ResolveExistingTarget resolves an existing file or directory inside a workspace while blocking `..` and symlink escapes.
@@ -409,36 +457,21 @@ func (m *Manager) ResolveExistingTarget(ctx context.Context, workspaceSel, relPa
 		return wsDir, wsDir, nil
 	}
 	if filepath.IsAbs(rel) {
-		return "", "", &mcp.ToolError{
-			Code:    "WORKSPACE_OUTSIDE_ROOTS",
-			Message: "rel_path must be relative to the selected workspace",
-		}
+		return "", "", domain.NewError("WORKSPACE_OUTSIDE_ROOTS", "rel_path must be relative to the selected workspace")
 	}
 	joined := filepath.Join(wsDir, filepath.FromSlash(rel))
 	if !IsWithinRoots(joined, roots) {
-		return "", "", &mcp.ToolError{
-			Code:    "WORKSPACE_OUTSIDE_ROOTS",
-			Message: fmt.Sprintf("rel_path %q escapes configured workspace_roots", relPath),
-		}
+		return "", "", domain.NewError("WORKSPACE_OUTSIDE_ROOTS", fmt.Sprintf("rel_path %q escapes configured workspace_roots", relPath))
 	}
 	real, evalErr := filepath.EvalSymlinks(joined)
 	if evalErr != nil {
 		if errors.Is(evalErr, os.ErrNotExist) {
-			return "", "", &mcp.ToolError{
-				Code:    "FS_NOT_FOUND",
-				Message: fmt.Sprintf("path %q does not exist in workspace", relPath),
-			}
+			return "", "", domain.NewError("FS_NOT_FOUND", fmt.Sprintf("path %q does not exist in workspace", relPath))
 		}
-		return "", "", &mcp.ToolError{
-			Code:    "WORKSPACE_OUTSIDE_ROOTS",
-			Message: fmt.Sprintf("cannot resolve %q: %v", relPath, evalErr),
-		}
+		return "", "", domain.NewError("WORKSPACE_OUTSIDE_ROOTS", fmt.Sprintf("cannot resolve %q: %v", relPath, evalErr))
 	}
 	if !IsWithinRoots(real, roots) {
-		return "", "", &mcp.ToolError{
-			Code:    "WORKSPACE_OUTSIDE_ROOTS",
-			Message: fmt.Sprintf("path %q escapes configured workspace_roots", relPath),
-		}
+		return "", "", domain.NewError("WORKSPACE_OUTSIDE_ROOTS", fmt.Sprintf("path %q escapes configured workspace_roots", relPath))
 	}
 	return real, wsDir, nil
 }
@@ -451,28 +484,18 @@ func (m *Manager) ResolveEditTarget(ctx context.Context, workspaceSel, relPath s
 	}
 	rel := strings.TrimSpace(relPath)
 	if rel == "" || rel == "." || filepath.IsAbs(rel) {
-		return "", "", &mcp.ToolError{
-			Code:    "FS_INVALID_PATH",
-			Message: "rel_path must name a relative file inside the workspace",
-		}
+		return "", "", domain.NewError("FS_INVALID_PATH", "rel_path must name a relative file inside the workspace")
 	}
 	cleanRel := filepath.Clean(filepath.FromSlash(rel))
 	if cleanRel == "." || cleanRel == ".." || strings.HasPrefix(cleanRel, ".."+string(filepath.Separator)) {
-		return "", "", &mcp.ToolError{
-			Code:    "WORKSPACE_OUTSIDE_ROOTS",
-			Message: fmt.Sprintf("rel_path %q escapes workspace boundary", relPath),
-		}
+		return "", "", domain.NewError("WORKSPACE_OUTSIDE_ROOTS", fmt.Sprintf("rel_path %q escapes workspace boundary", relPath))
 	}
 
 	target := filepath.Join(wsDir, cleanRel)
 	if !IsWithinRoots(target, roots) {
-		return "", "", &mcp.ToolError{
-			Code:    "WORKSPACE_OUTSIDE_ROOTS",
-			Message: fmt.Sprintf("rel_path %q escapes workspace_roots", relPath),
-		}
+		return "", "", domain.NewError("WORKSPACE_OUTSIDE_ROOTS", fmt.Sprintf("rel_path %q escapes workspace_roots", relPath))
 	}
 
-	// Verify every existing segment beneath wsDir via Lstat is NOT a symlink, and realpath-check deepest existing ancestor.
 	cur := wsDir
 	for _, seg := range strings.Split(cleanRel, string(filepath.Separator)) {
 		cur = filepath.Join(cur, seg)
@@ -484,10 +507,7 @@ func (m *Manager) ResolveEditTarget(ctx context.Context, workspaceSel, relPath s
 			return "", "", lerr
 		}
 		if fi.Mode()&os.ModeSymlink != 0 {
-			return "", "", &mcp.ToolError{
-				Code:    "WORKSPACE_OUTSIDE_ROOTS",
-				Message: fmt.Sprintf("refusing symlinked path segment %q in fs_edit", relPath),
-			}
+			return "", "", domain.NewError("WORKSPACE_OUTSIDE_ROOTS", fmt.Sprintf("refusing symlinked path segment %q in fs_edit", relPath))
 		}
 	}
 
@@ -504,10 +524,7 @@ func (m *Manager) ResolveEditTarget(ctx context.Context, workspaceSel, relPath s
 	}
 	realAnc, evalErr := filepath.EvalSymlinks(ancestor)
 	if evalErr != nil || !IsWithinRoots(realAnc, roots) {
-		return "", "", &mcp.ToolError{
-			Code:    "WORKSPACE_OUTSIDE_ROOTS",
-			Message: fmt.Sprintf("ancestor of %q resolves outside workspace_roots", relPath),
-		}
+		return "", "", domain.NewError("WORKSPACE_OUTSIDE_ROOTS", fmt.Sprintf("ancestor of %q resolves outside workspace_roots", relPath))
 	}
 
 	return target, wsDir, nil

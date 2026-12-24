@@ -9,7 +9,9 @@ import (
 	"strings"
 	"testing"
 
+	"tether/internal/config"
 	"tether/internal/mcp"
+	"tether/internal/workspace"
 )
 
 func TestBearerAuthInitializeRevisionsAndExact12ToolCatalog(t *testing.T) {
@@ -128,5 +130,24 @@ func TestBearerAuthInitializeRevisionsAndExact12ToolCatalog(t *testing.T) {
 	srv.ServeHTTP(badToolRec, badToolReq)
 	if !strings.Contains(badToolRec.Body.String(), `"-32602"`) && !strings.Contains(badToolRec.Body.String(), `-32602`) {
 		t.Fatalf("expected -32602 for unknown tool, got %s", badToolRec.Body.String())
+	}
+}
+
+func TestRegisterDomainToolsSerializesDomainErrorsIntoMCPStructuredContent(t *testing.T) {
+	t.Parallel()
+
+	srv := mcp.NewServer("0.1.0", func(h string) bool { return h == "Bearer ok" }, nil)
+	ws := workspace.NewManager(func() (config.Config, error) { return config.Default(), nil }, nil, nil)
+	mcp.RegisterDomainTools(srv, ws, nil, nil)
+
+	req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":99,"method":"tools/call","params":{"name":"workspace_list","arguments":{}}}`))
+	req.Header.Set("Authorization", "Bearer ok")
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected HTTP 200 JSON-RPC tool error envelope, got %d", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), `"isError":true`) || !strings.Contains(rec.Body.String(), `"WORKSPACE_NOT_CONFIGURED"`) {
+		t.Fatalf("expected domain.Error serialized into structuredContent, got %s", rec.Body.String())
 	}
 }

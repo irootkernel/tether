@@ -5,59 +5,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"strings"
 
 	"tether/internal/config"
 	"tether/internal/daemon"
-	"tether/internal/herdr"
-	"tether/internal/mcp"
-	"tether/internal/oauth"
-	"tether/internal/room"
 	"tether/internal/tide"
-	"tether/internal/workspace"
 )
 
-// DefaultDaemonHooks returns the runtime UDS and loopback HTTP route hooks wired into `tether daemon run`.
-var DefaultDaemonHooks = func(home string) (daemon.Hooks, error) {
-	oauthProvider := oauth.NewProvider(home, nil)
-	audit := oauth.NewAuditLogger(home, nil)
-	mcpServer := mcp.NewServer(Version, oauthProvider.VerifyBearerToken, audit.Log)
+// DaemonHooksBuilder constructs UDS and HTTP route hooks for `tether daemon run` (injected from internal/app).
+type DaemonHooksBuilder func(home string) (daemon.Hooks, error)
 
-	wsMgr := workspace.NewManager(func() (config.Config, error) {
-		cfg, _, err := config.Show(home)
-		return cfg, err
-	}, nil, nil)
-	mcpServer.RegisterTool("workspace_list", wsMgr.HandleWorkspaceList)
-	mcpServer.RegisterTool("fs_read", wsMgr.HandleFSRead)
-	mcpServer.RegisterTool("fs_edit", wsMgr.HandleFSEdit)
-	mcpServer.RegisterTool("term_exec", wsMgr.HandleTermExec)
-	mcpServer.RegisterTool("aquarium_load", wsMgr.HandleAquariumLoad)
-
-	herdrMgr := herdr.NewManager(home, wsMgr, nil, nil, nil)
-	mcpServer.RegisterTool("herdr_list", herdrMgr.HandleList)
-	mcpServer.RegisterTool("herdr_open", herdrMgr.HandleOpen)
-	mcpServer.RegisterTool("herdr_read", herdrMgr.HandleRead)
-	mcpServer.RegisterTool("herdr_send", herdrMgr.HandleSend)
-	mcpServer.RegisterTool("herdr_close", herdrMgr.HandleClose)
-
-	roomBroker := room.NewBroker(home, nil, nil)
-	mcpServer.RegisterTool("room_turn", roomBroker.HandleMCPTurn)
-	mcpServer.RegisterTool("room_wait", roomBroker.HandleMCPWait)
-
-	return daemon.Hooks{
-		RegisterUDS: func(mux *http.ServeMux) {
-			oauthProvider.RegisterUDS(mux)
-			roomBroker.RegisterUDS(mux)
-		},
-		RegisterHTTP: func(mux *http.ServeMux) {
-			oauthProvider.RegisterHTTP(mux)
-			mcpServer.RegisterHTTP(mux)
-		},
-	}, nil
-}
-
-func runDaemon(args []string, jsonMode bool, stdout, stderr io.Writer, getenv func(string) string, userHomeDir func() (string, error)) int {
+func runDaemon(args []string, jsonMode bool, stdout, stderr io.Writer, getenv func(string) string, userHomeDir func() (string, error), buildHooks DaemonHooksBuilder) int {
 	var (
 		action         string
 		listenOverride string
@@ -122,7 +80,10 @@ func runDaemon(args []string, jsonMode bool, stdout, stderr io.Writer, getenv fu
 		return 0
 
 	case "run":
-		hooks, err := DefaultDaemonHooks(home)
+		if buildHooks == nil {
+			return runtimeError(stdout, stderr, jsonMode, "DAEMON_INIT_FAILED", "daemon hooks builder is not configured")
+		}
+		hooks, err := buildHooks(home)
 		if err != nil {
 			return runtimeError(stdout, stderr, jsonMode, "DAEMON_INIT_FAILED", err.Error())
 		}

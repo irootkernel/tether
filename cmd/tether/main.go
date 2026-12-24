@@ -3,9 +3,9 @@ package main
 import (
 	"os"
 
-	"tether/internal/cli"
+	"tether/internal/app"
 )
 
 func main() {
-	os.Exit(cli.Run(os.Args[1:], os.Stdout, os.Stderr))
+	os.Exit(app.Run(os.Args[1:], os.Stdout, os.Stderr))
 }

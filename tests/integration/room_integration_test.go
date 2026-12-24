@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"tether/internal/app"
 	"tether/internal/cli"
 	"tether/internal/daemon"
 	"tether/internal/oauth"
@@ -31,9 +32,9 @@ func startPairedTestDaemon(t *testing.T) (string, string, func(string) string, f
 		return ""
 	}
 
-	hooks, err := cli.DefaultDaemonHooks(home)
+	hooks, err := app.BuildDaemonHooks(home, cli.Version)
 	if err != nil {
-		t.Fatalf("DefaultDaemonHooks: %v", err)
+		t.Fatalf("BuildDaemonHooks: %v", err)
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())

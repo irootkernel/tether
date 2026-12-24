@@ -2,12 +2,15 @@ package room_test
 
 import (
 	"context"
-	"errors"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	"tether/internal/mcp"
+	"tether/internal/config"
+	"tether/internal/domain"
 	"tether/internal/room"
 )
 
@@ -48,13 +51,13 @@ func (f *fakeTimerController) fireNext(t *testing.T) {
 func assertRoomErr(t *testing.T, err error, want string) map[string]any {
 	t.Helper()
 	if err == nil {
-		t.Fatalf("expected ToolError %q, got nil", want)
+		t.Fatalf("expected domain.Error %q, got nil", want)
 	}
-	var te *mcp.ToolError
-	if !errors.As(err, &te) || te.Code != want {
-		t.Fatalf("expected ToolError %q, got %v", want, err)
+	de, ok := domain.AsError(err)
+	if !ok || de.Code != want {
+		t.Fatalf("expected domain.Error %q, got %v", want, err)
 	}
-	return te.Details
+	return de.Details
 }
 
 func TestPingPongMaxRoundsIdempotentRetryAndZeroSleepHeartbeats(t *testing.T) {
@@ -130,7 +133,6 @@ func TestPingPongMaxRoundsIdempotentRetryAndZeroSleepHeartbeats(t *testing.T) {
 		res, err := broker.Wait(ctx, room.WaitRequest{Room: "arch-debate", AfterSeq: 1})
 		wait1Ch <- turnOut{res, err}
 	}()
-	// Ensure wait1 registered its timer before critic posts seq=2.
 	<-timers.added
 
 	c1Ch := make(chan turnOut, 1)
@@ -148,7 +150,6 @@ func TestPingPongMaxRoundsIdempotentRetryAndZeroSleepHeartbeats(t *testing.T) {
 	if w1.err != nil || w1.res.Status != "turn_received" || w1.res.CurrentSeq != 2 || len(w1.res.NewEntries) != 1 {
 		t.Fatalf("expected Proposer to wake with seq=2 turn_received, got %#v (err=%v)", w1.res, w1.err)
 	}
-	// Drain Critic's pending timer registration slot, then Proposer posts seq=3 waking Critic!
 	<-timers.added
 
 	p2Ch := make(chan turnOut, 1)
@@ -243,5 +244,60 @@ func TestPreTurnWaitPlaceholderAdoptsOpeningTurnMaxRounds(t *testing.T) {
 	w1 := <-waitCh
 	if w1.CurrentSeq != 1 || w1.MaxTurns != 2 {
 		t.Fatalf("unexpected woken wait response: %#v", w1)
+	}
+}
+
+func TestBoundedConcludedRoomEvictionAndOutOfLockJSONLPersistence(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	base, err := os.MkdirTemp("/tmp", "tt-rm-*")
+	if err != nil {
+		t.Fatalf("MkdirTemp: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(base) })
+	home := filepath.Join(base, "th")
+	broker := room.NewBroker(home, nil, nil)
+	broker.SetMaxConcludedRooms(2)
+
+	// Keep one live un-concluded room; it must NEVER be evicted when concluded rooms rotate.
+	if _, err := broker.Open(room.OpenRequest{Room: "active-keep"}); err != nil {
+		t.Fatalf("Open active-keep: %v", err)
+	}
+
+	zero := 0
+	for _, slug := range []string{"done-1", "done-2", "done-3"} {
+		res, err := broker.Turn(ctx, room.TurnRequest{
+			Room:     slug,
+			Handle:   "gemini",
+			Body:     "concluding message for " + slug,
+			AfterSeq: 0,
+			WaitSec:  &zero,
+			Conclude: true,
+		})
+		if err != nil || res.State != room.StateConcluded {
+			t.Fatalf("conclude %s failed: res=%#v err=%v", slug, res, err)
+		}
+	}
+
+	// Only active-keep, done-2, and done-3 should remain in memory (done-1 evicted FIFO).
+	retained := broker.List()
+	var names []string
+	for _, r := range retained {
+		names = append(names, r.Room)
+	}
+	if strings.Join(names, ",") != "active-keep,done-2,done-3" {
+		t.Fatalf("expected active-keep,done-2,done-3 retained after FIFO concluded eviction, got %v", names)
+	}
+
+	// Even after in-memory eviction, done-1's 0600 JSONL audit log remains durably written on disk.
+	done1Log := filepath.Join(config.RoomsLogDir(home), "done-1.jsonl")
+	fi, err := os.Lstat(done1Log)
+	if err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("expected 0600 JSONL transcript for done-1 on disk, got %v (err=%v)", fi, err)
+	}
+	raw, err := os.ReadFile(done1Log)
+	if err != nil || !strings.Contains(string(raw), "concluding message for done-1") {
+		t.Fatalf("unexpected done-1.jsonl content: %q (err=%v)", string(raw), err)
 	}
 }

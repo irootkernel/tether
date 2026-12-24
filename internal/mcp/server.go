@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"strings"
 
+	"tether/internal/domain"
 	"tether/internal/tide"
 )
 
@@ -31,7 +32,7 @@ func (e *ToolError) Error() string {
 	return fmt.Sprintf("%s: %s", e.Code, e.Message)
 }
 
-// ToolHandler executes one named MCP tool call and returns a JSON-serializable structured payload or *ToolError.
+// ToolHandler executes one named MCP tool call and returns a JSON-serializable structured payload or *ToolError / *domain.Error.
 type ToolHandler func(ctx context.Context, args json.RawMessage) (any, error)
 
 // AuditFunc records redacted MCP tool dispatch events without logging tokens or full file contents.
@@ -296,6 +297,20 @@ func (s *Server) handleToolsCall(ctx context.Context, w http.ResponseWriter, req
 	payload, err := handler(ctx, args)
 	if err != nil {
 		s.recordAudit(params.Name, "error")
+		if derr, ok := domain.AsError(err); ok {
+			errObj := map[string]any{
+				"code":    derr.Code,
+				"message": derr.Message,
+			}
+			for k, v := range derr.Details {
+				errObj[k] = v
+			}
+			writeToolOutcome(w, req.ID, map[string]any{
+				"ok":    false,
+				"error": errObj,
+			}, true)
+			return
+		}
 		var toolErr *ToolError
 		if errors.As(err, &toolErr) {
 			errObj := map[string]any{

@@ -34,14 +34,16 @@ Tether is a standalone Mac-local infrastructure daemon and CLI (`tether`, Go `1.
 
 | Package / Directory | Responsibility |
 | --- | --- |
-| [`cmd/tether/`](../../cmd/tether/) | Thin `main` composition root wiring CLI args, stdio streams, and `0`/`1`/`2` exit status into `internal/cli` |
+| [`cmd/tether/`](../../cmd/tether/) | Thin `main` entrypoint binding `os.Args`, stdio streams, and `0`/`1`/`2` exit status into `internal/app` |
+| [`internal/app/`](../../internal/app/) | Clean Architecture composition root wiring domain services (`workspace`, `herdr`, `room`, `oauth`) into MCP, UDS (`/v1/room/*`, `/v1/oauth/*`), loopback HTTP, and `internal/cli` |
+| [`internal/domain/`](../../internal/domain/) | Transport-neutral core errors (`*domain.Error`), inward ports (`WorkspacePort`), and process environment scrubbing |
 | [`internal/cli/`](../../internal/cli/) | `TIDE-CLI` parser and human/JSON formatters for `version`, `doctor`, `config`, `clean`, `daemon`, `oauth`, and `room` |
 | [`internal/config/`](../../internal/config/) | `TETHER_HOME` / `ROOT_KERNEL_HOME` resolution, `< 103`-byte `sun_path` validation, and strict flat `config.yaml` helper |
 | [`internal/daemon/`](../../internal/daemon/) | Foreground/background supervision, `flock` lock/PID hygiene, `AQUARIUM_CONTEXT` stripping, and dual UDS + loopback HTTP lifecycles |
-| [`internal/oauth/`](../../internal/oauth/) | Closed-by-default single-owner OAuth 2.1 (`PKCE S256`), 5-minute local pairing leases, non-rotating Refresh Tokens, and `0600` audit logs |
-| [`internal/mcp/`](../../internal/mcp/) | Streamable HTTP (`POST /mcp`) JSON-RPC server, Bearer middleware, and the 12-tool schema/annotation catalog |
-| [`internal/workspace/`](../../internal/workspace/) | Two-tier `workspace_roots` + alias resolution, atomic `fs_edit`, login-PATH `term_exec`, `task-commit` guard, and `aquarium_load` |
-| [`internal/herdr/`](../../internal/herdr/) | Dual `herdr-tui` (`default`) and `herdr-core` (`hc`) runtime adapters with `--no-focus` and ownership-ledger write isolation |
-| [`internal/room/`](../../internal/room/) | Go channel-backed Rendezvous debate broker (`25s` bounded-longpoll, `max_rounds`, sequence fencing) across MCP and UDS CLI |
+| [`internal/oauth/`](../../internal/oauth/) | Closed-by-default single-owner OAuth 2.1 (`PKCE S256`) split across stat-cached `store.go`, pure `service.go`, `http_adapter.go`, and `0600` `audit.go` |
+| [`internal/mcp/`](../../internal/mcp/) | Streamable HTTP (`POST /mcp`) JSON-RPC server, Bearer middleware, 12-tool schema/annotation catalog, and `tools_adapter.go` |
+| [`internal/workspace/`](../../internal/workspace/) | Transport-free 2-tier `workspace_roots` + TTL-cached zero-subprocess alias resolution, atomic `fs_edit`, login-PATH `term_exec`, `task-commit` guard, and `aquarium_load` |
+| [`internal/herdr/`](../../internal/herdr/) | Transport-free dual `herdr-tui` (`default`, stat-cached ledger + 1-subprocess owned fast-path) and `herdr-core` (`hc`) runtime adapters |
+| [`internal/room/`](../../internal/room/) | Transport-free Rendezvous debate broker (`model.go`, out-of-lock `store.go`, `broker.go` with bounded concluded-room eviction) |
 | [`internal/tide/`](../../internal/tide/) | `tide.contract/v1`, `tide.doctor/v1`, `tide.error/v1`, and build-embedded `tide-tree-sha256/v1` skill digest |
 | [`skills/use-tether/`](../../skills/use-tether/) | Distributed Agent Skill (`SKILL.md` + `references/`) bound by `tide-tree-sha256/v1` |

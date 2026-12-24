@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"tether/internal/app"
 	"tether/internal/cli"
 	"tether/internal/daemon"
 	"tether/internal/mcp"
@@ -27,9 +28,9 @@ func TestOAuth21PKCEAndStreamableHTTPMCPEndToEndOverLoopbackAndUDS(t *testing.T)
 		return ""
 	}
 
-	hooks, err := cli.DefaultDaemonHooks(home)
+	hooks, err := app.BuildDaemonHooks(home, cli.Version)
 	if err != nil {
-		t.Fatalf("DefaultDaemonHooks: %v", err)
+		t.Fatalf("BuildDaemonHooks: %v", err)
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())

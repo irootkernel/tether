@@ -251,3 +251,70 @@ func TestClosedByDefaultPairingLeasePKCES256StableRefreshAndRevoke(t *testing.T)
 		}
 	}
 }
+
+func TestClientStoreStatCacheAndOfflineRevokeInvalidation(t *testing.T) {
+	t.Parallel()
+
+	home := shortOAuthHome(t)
+	now := time.Date(2026, 12, 24, 7, 0, 0, 0, time.UTC)
+	prov := oauth.NewProvider(home, func() time.Time { return now })
+	mux := http.NewServeMux()
+	prov.RegisterHTTP(mux)
+
+	cbURI := "http" + "://127.0.0.1:55124/cb"
+	initRes, err := prov.InitClient(cbURI)
+	if err != nil {
+		t.Fatalf("InitClient: %v", err)
+	}
+	pair, err := prov.OpenPairingWindow(300)
+	if err != nil {
+		t.Fatalf("OpenPairingWindow: %v", err)
+	}
+	verifier := "stat_cache_pkce_verifier_0123456789_abcdefghijklmnopqrstuvwxyz"
+	authForm := url.Values{
+		"response_type":         {"code"},
+		"client_id":             {initRes.ClientID},
+		"redirect_uri":          {cbURI},
+		"code_challenge":        {pkceChallenge(verifier)},
+		"code_challenge_method": {"S256"},
+		"pairing_code":          {pair.PairingCode},
+	}
+	authReq := httptest.NewRequest(http.MethodPost, "/oauth/authorize", strings.NewReader(authForm.Encode()))
+	authReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	authRec := httptest.NewRecorder()
+	mux.ServeHTTP(authRec, authReq)
+	loc, _ := url.Parse(authRec.Header().Get("Location"))
+
+	tokForm := url.Values{
+		"grant_type":    {"authorization_code"},
+		"code":          {loc.Query().Get("code")},
+		"redirect_uri":  {cbURI},
+		"client_id":     {initRes.ClientID},
+		"client_secret": {initRes.ClientSecret},
+		"code_verifier": {verifier},
+	}
+	tokReq := httptest.NewRequest(http.MethodPost, "/oauth/token", strings.NewReader(tokForm.Encode()))
+	tokReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	tokRec := httptest.NewRecorder()
+	mux.ServeHTTP(tokRec, tokReq)
+
+	var tok struct {
+		AccessToken string `json:"access_token"`
+	}
+	_ = json.Unmarshal(tokRec.Body.Bytes(), &tok)
+
+	// Repeated hot-path verifications hit ClientStore's stat-validated in-memory cache.
+	for i := 0; i < 8; i++ {
+		if !prov.VerifyBearerToken("Bearer " + tok.AccessToken) {
+			t.Fatalf("VerifyBearerToken iteration %d failed", i)
+		}
+	}
+
+	// External disk-level revocation alters client.json size/mtime and invalidates the cached snapshot on next check.
+	if _, err := oauth.RevokeTokensFile(home, now.Add(time.Second)); err != nil {
+		t.Fatalf("RevokeTokensFile: %v", err)
+	}
+	if prov.VerifyBearerToken("Bearer " + tok.AccessToken) {
+		t.Fatalf("expected stat-cached ClientStore to detect external RevokeTokensFile update immediately")
+	}
+}

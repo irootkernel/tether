@@ -6,7 +6,7 @@ This directory guide covers the process composition root under `cmd/tether/`. Re
 
 | Path under `cmd/` | Responsibility | Canonical Authorities |
 | --- | --- | --- |
-| `tether/main.go` | Thin CLI and daemon process composition root binding `os.Args`, `os.Stdout`, `os.Stderr`, and exit status (`0`/`1`/`2`) to `internal/cli` | [CLI, daemon, and config contract](../docs/specs/cli-daemon-and-config-contract.md), [Architecture](../docs/architecture/README.md#package-responsibilities) |
+| `tether/main.go` | Thin CLI and daemon process entrypoint binding `os.Args`, `os.Stdout`, `os.Stderr`, and exit status (`0`/`1`/`2`) to `internal/app` | [CLI, daemon, and config contract](../docs/specs/cli-daemon-and-config-contract.md), [Architecture](../docs/architecture/README.md#package-responsibilities) |
 
 ## Local Working Rules
 

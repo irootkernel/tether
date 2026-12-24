@@ -3,7 +3,6 @@ package herdr_test
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,8 +10,8 @@ import (
 	"testing"
 
 	"tether/internal/config"
+	"tether/internal/domain"
 	"tether/internal/herdr"
-	"tether/internal/mcp"
 	"tether/internal/workspace"
 )
 
@@ -29,15 +28,15 @@ func tempHerdrHome(t *testing.T) string {
 func assertHerdrErr(t *testing.T, err error, code string) {
 	t.Helper()
 	if err == nil {
-		t.Fatalf("expected ToolError %q, got nil", code)
+		t.Fatalf("expected domain.Error %q, got nil", code)
 	}
-	var te *mcp.ToolError
-	if !errors.As(err, &te) || te.Code != code {
-		t.Fatalf("expected ToolError %q, got %v", code, err)
+	de, ok := domain.AsError(err)
+	if !ok || de.Code != code {
+		t.Fatalf("expected domain.Error %q, got %v", code, err)
 	}
 }
 
-func TestTUIRuntimeNoFocusEnvScrubbingScopedVisibilityAndOwnershipLedger(t *testing.T) {
+func TestTUIRuntimeNoFocusOwnedFastPathAndOwnershipLedger(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 
@@ -101,11 +100,15 @@ func TestTUIRuntimeNoFocusEnvScrubbingScopedVisibilityAndOwnershipLedger(t *test
 	}, runner, nil)
 
 	// 1. Open records ownership in 0600 ledger, enforces --session, --no-focus, explicit --workspace-id, and scrubs HERDR_* env.
-	openOut, err := mgr.HandleOpen(ctx, json.RawMessage(`{"workspace":"tether","workspace_id":"ws-a","name":"build","command":"make test"}`))
+	opened, err := mgr.OpenPane(ctx, herdr.OpenPaneInput{
+		Workspace:   "tether",
+		WorkspaceID: "ws-a",
+		Name:        "build",
+		Command:     "make test",
+	})
 	if err != nil {
-		t.Fatalf("HandleOpen failed: %v", err)
+		t.Fatalf("OpenPane failed: %v", err)
 	}
-	opened := openOut.(herdr.PaneInfo)
 	if !opened.OwnedByTether || opened.Target != "pane-owned-1" {
 		t.Fatalf("unexpected opened pane: %#v", opened)
 	}
@@ -120,47 +123,63 @@ func TestTUIRuntimeNoFocusEnvScrubbingScopedVisibilityAndOwnershipLedger(t *test
 	}
 
 	// 2. List exposes only workspace-scoped or owned panes (hiding pane-outside) and marks owned_by_tether accurately.
-	listOut, err := mgr.HandleList(ctx, json.RawMessage(`{}`))
+	listRes, err := mgr.ListPanes(ctx, herdr.ListPanesInput{})
 	if err != nil {
-		t.Fatalf("HandleList failed: %v", err)
+		t.Fatalf("ListPanes failed: %v", err)
 	}
-	panes := listOut.(map[string]any)["panes"].([]herdr.PaneInfo)
-	if len(panes) != 2 {
-		t.Fatalf("expected 2 workspace-scoped panes (pane-outside hidden), got %#v", panes)
+	if len(listRes.Panes) != 2 {
+		t.Fatalf("expected 2 workspace-scoped panes (pane-outside hidden), got %#v", listRes.Panes)
 	}
 
 	// 3. Ownership isolation: mutating non-owned `pane-user-ws` fails with HERDR_NOT_OWNED unless allow_external=true.
-	_, err = mgr.HandleSend(ctx, json.RawMessage(`{"target":"pane-user-ws","input":"echo hi"}`))
+	_, err = mgr.SendPane(ctx, herdr.SendPaneInput{Target: "pane-user-ws", Input: "echo hi"})
 	assertHerdrErr(t, err, "HERDR_NOT_OWNED")
 
-	_, err = mgr.HandleClose(ctx, json.RawMessage(`{"target":"pane-user-ws"}`))
+	_, err = mgr.ClosePane(ctx, herdr.ClosePaneInput{Target: "pane-user-ws"})
 	assertHerdrErr(t, err, "HERDR_NOT_OWNED")
 
 	// Even with allow_external=true, mutating `pane-outside` outside workspace_roots fails closed!
-	_, err = mgr.HandleSend(ctx, json.RawMessage(`{"target":"pane-outside","input":"echo no","allow_external":true}`))
+	_, err = mgr.SendPane(ctx, herdr.SendPaneInput{Target: "pane-outside", Input: "echo no", AllowExternal: true})
 	assertHerdrErr(t, err, "HERDR_PANE_NOT_FOUND")
 
-	// Owned pane accepts herdr_send (with wait=true scrollback) and survives simulated daemon restart via persistent ledger!
+	// 4. Verify 1-subprocess owned fast-path on ReadPane, SendPane(Wait:false), and ClosePane after simulated daemon restart!
 	restartedMgr := herdr.NewManager(home, wsMgr, nil, runner, nil)
-	sendOut, err := restartedMgr.HandleSend(ctx, json.RawMessage(`{"target":"pane-owned-1","input":"make build","wait":true}`))
-	if err != nil {
-		t.Fatalf("HandleSend on owned pane after restart failed: %v", err)
+
+	beforeFastSend := len(calls)
+	if _, err := restartedMgr.SendPane(ctx, herdr.SendPaneInput{Target: "pane-owned-1", Input: "echo fast", Wait: false}); err != nil {
+		t.Fatalf("fast-path SendPane failed: %v", err)
 	}
-	sendRes := sendOut.(herdr.SendResult)
+	if gotCalls := len(calls) - beforeFastSend; gotCalls != 1 {
+		t.Fatalf("expected 1 subprocess call on owned fast-path SendPane (no redundant list), got %d", gotCalls)
+	}
+
+	// Wait=true performs 1 send + 1 read (2 subprocesses, zero list subprocesses).
+	beforeWaitSend := len(calls)
+	sendRes, err := restartedMgr.SendPane(ctx, herdr.SendPaneInput{Target: "pane-owned-1", Input: "make build", Wait: true})
+	if err != nil {
+		t.Fatalf("SendPane(wait=true) on owned pane failed: %v", err)
+	}
 	if !sendRes.Sent || sendRes.Scrollback == nil || len(sendRes.Scrollback.Lines) != 2 {
 		t.Fatalf("unexpected send result: %#v", sendRes)
 	}
+	if gotCalls := len(calls) - beforeWaitSend; gotCalls != 2 {
+		t.Fatalf("expected 2 subprocess calls (send + read, zero list) on owned SendPane(wait=true), got %d", gotCalls)
+	}
 
-	// Authorized external send inside workspace succeeds with --no-focus.
-	if _, err := restartedMgr.HandleSend(ctx, json.RawMessage(`{"target":"pane-user-ws","input":"status","allow_external":true}`)); err != nil {
+	// Authorized external send inside workspace verifies visibility via list + send.
+	if _, err := restartedMgr.SendPane(ctx, herdr.SendPaneInput{Target: "pane-user-ws", Input: "status", AllowExternal: true}); err != nil {
 		t.Fatalf("allow_external=true send inside workspace failed: %v", err)
 	}
 
-	// Close owned pane removes it from ownership ledger.
-	if _, err := restartedMgr.HandleClose(ctx, json.RawMessage(`{"target":"pane-owned-1"}`)); err != nil {
-		t.Fatalf("HandleClose on owned pane failed: %v", err)
+	// Close owned pane takes 1 subprocess and removes it from ownership ledger.
+	beforeClose := len(calls)
+	if _, err := restartedMgr.ClosePane(ctx, herdr.ClosePaneInput{Target: "pane-owned-1"}); err != nil {
+		t.Fatalf("ClosePane on owned pane failed: %v", err)
 	}
-	_, err = restartedMgr.HandleSend(ctx, json.RawMessage(`{"target":"pane-owned-1","input":"after close"}`))
+	if gotCalls := len(calls) - beforeClose; gotCalls != 1 {
+		t.Fatalf("expected 1 subprocess call on owned ClosePane, got %d", gotCalls)
+	}
+	_, err = restartedMgr.SendPane(ctx, herdr.SendPaneInput{Target: "pane-owned-1", Input: "after close"})
 	assertHerdrErr(t, err, "HERDR_NOT_OWNED")
 }
 
@@ -222,34 +241,33 @@ func TestCoreRuntimeOwnerLabelOSC7501AndUnifiedSelector(t *testing.T) {
 	}, runner, nil)
 
 	// Default runtime routes to "core" when configured, passing --bg --no-parent --no-notify --label owner=tether.
-	openOut, err := mgr.HandleOpen(ctx, json.RawMessage(`{"workspace":"tether","name":"agent","command":"make test"}`))
+	openOut, err := mgr.OpenPane(ctx, herdr.OpenPaneInput{Workspace: "tether", Name: "agent", Command: "make test"})
 	if err != nil {
-		t.Fatalf("core HandleOpen failed: %v", err)
+		t.Fatalf("core OpenPane failed: %v", err)
 	}
-	if openOut.(herdr.PaneInfo).Runtime != "core" || !slices.Contains(lastArgs, "owner=tether") || !slices.Contains(lastArgs, "--no-notify") {
+	if openOut.Runtime != "core" || !slices.Contains(lastArgs, "owner=tether") || !slices.Contains(lastArgs, "--no-notify") {
 		t.Fatalf("unexpected core open args/result: args=%#v out=%#v", lastArgs, openOut)
 	}
 
 	// List includes workspace, owner=tether, and aq:* subagent terminals while hiding hc-hidden.
-	listOut, err := mgr.HandleList(ctx, json.RawMessage(`{}`))
+	listOut, err := mgr.ListPanes(ctx, herdr.ListPanesInput{})
 	if err != nil {
-		t.Fatalf("core HandleList failed: %v", err)
+		t.Fatalf("core ListPanes failed: %v", err)
 	}
-	panes := listOut.(map[string]any)["panes"].([]herdr.PaneInfo)
-	if len(panes) != 3 {
-		t.Fatalf("expected 3 visible core terminals, got %#v", panes)
+	if len(listOut.Panes) != 3 {
+		t.Fatalf("expected 3 visible core terminals, got %#v", listOut.Panes)
 	}
 
 	// Non-owned hc-ext rejects send/close without allow_external=true.
-	_, err = mgr.HandleSend(ctx, json.RawMessage(`{"target":"hc-ext","input":"ls"}`))
+	_, err = mgr.SendPane(ctx, herdr.SendPaneInput{Target: "hc-ext", Input: "ls"})
 	assertHerdrErr(t, err, "HERDR_NOT_OWNED")
-	if _, err := mgr.HandleSend(ctx, json.RawMessage(`{"target":"hc-ext","input":"ls","allow_external":true}`)); err != nil {
+	if _, err := mgr.SendPane(ctx, herdr.SendPaneInput{Target: "hc-ext", Input: "ls", AllowExternal: true}); err != nil {
 		t.Fatalf("expected allow_external=true core send to succeed: %v", err)
 	}
 
 	// Read projects OSC 7501 status.
-	readOut, err := mgr.HandleRead(ctx, json.RawMessage(`{"target":"hc-1"}`))
-	if err != nil || readOut.(herdr.ReadResult).OSC7501 != "done" {
+	readOut, err := mgr.ReadPane(ctx, herdr.ReadPaneInput{Target: "hc-1"})
+	if err != nil || readOut.OSC7501 != "done" {
 		t.Fatalf("unexpected core read result: %#v (err=%v)", readOut, err)
 	}
 }

@@ -22,6 +22,11 @@ func Run(args []string, stdout, stderr io.Writer) int {
 
 // RunWithEnv executes a tether CLI invocation with injected environment and home resolvers.
 func RunWithEnv(args []string, stdout, stderr io.Writer, getenv func(string) string, userHomeDir func() (string, error)) int {
+	return RunWithHooks(args, stdout, stderr, getenv, userHomeDir, nil)
+}
+
+// RunWithHooks executes a tether CLI invocation with injected environment resolvers and daemon composition hooks.
+func RunWithHooks(args []string, stdout, stderr io.Writer, getenv func(string) string, userHomeDir func() (string, error), buildHooks DaemonHooksBuilder) int {
 	if getenv == nil {
 		getenv = os.Getenv
 	}
@@ -111,7 +116,7 @@ func RunWithEnv(args []string, stdout, stderr io.Writer, getenv func(string) str
 	case "clean":
 		return runClean(subArgs, jsonRequested, stdout, stderr, getenv, userHomeDir)
 	case "daemon":
-		return runDaemon(subArgs, jsonRequested, stdout, stderr, getenv, userHomeDir)
+		return runDaemon(subArgs, jsonRequested, stdout, stderr, getenv, userHomeDir, buildHooks)
 	case "oauth":
 		return runOAuth(subArgs, jsonRequested, stdout, stderr, getenv, userHomeDir)
 	case "room":

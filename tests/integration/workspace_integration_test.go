@@ -2,7 +2,6 @@ package integration_test
 
 import (
 	"context"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -29,28 +28,26 @@ func TestWorkspaceRealSubprocessTermExecAndProcessGroupTimeout(t *testing.T) {
 
 	// Verify real /bin/zsh -lc subprocess execution and environment scrubbing.
 	t.Setenv("AQUARIUM_CONTEXT", "should-be-scrubbed")
-	out, err := mgr.HandleTermExec(context.Background(), json.RawMessage(`{
-		"workspace": "demo-proj",
-		"command": "printf 'cwd=%s aq=%s' \"$(pwd -P)\" \"${AQUARIUM_CONTEXT:-empty}\""
-	}`))
+	res, err := mgr.TermExec(context.Background(), workspace.TermExecInput{
+		Workspace: "demo-proj",
+		Command:   `printf 'cwd=%s aq=%s' "$(pwd -P)" "${AQUARIUM_CONTEXT:-empty}"`,
+	})
 	if err != nil {
-		t.Fatalf("HandleTermExec real subprocess failed: %v", err)
+		t.Fatalf("TermExec real subprocess failed: %v", err)
 	}
-	res := out.(workspace.ExecResult)
 	if res.ExitCode != 0 || !strings.Contains(res.Stdout, "aq=empty") {
 		t.Fatalf("unexpected term_exec result: %#v", res)
 	}
 
 	// Verify timeout kills background child process group cleanly.
-	timeoutOut, err := mgr.HandleTermExec(context.Background(), json.RawMessage(`{
-		"workspace": "demo-proj",
-		"command": "sleep 10",
-		"timeout_sec": 1
-	}`))
+	timeoutRes, err := mgr.TermExec(context.Background(), workspace.TermExecInput{
+		Workspace:  "demo-proj",
+		Command:    "sleep 10",
+		TimeoutSec: 1,
+	})
 	if err != nil {
-		t.Fatalf("HandleTermExec timeout returned error instead of TimedOut result: %v", err)
+		t.Fatalf("TermExec timeout returned error instead of TimedOut result: %v", err)
 	}
-	timeoutRes := timeoutOut.(workspace.ExecResult)
 	if !timeoutRes.TimedOut {
 		t.Fatalf("expected TimedOut=true, got %#v", timeoutRes)
 	}

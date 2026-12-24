@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"tether/internal/config"
-	"tether/internal/mcp"
+	"tether/internal/domain"
 )
 
 // TUIRuntime implements Runtime against `herdr` (`TETHER_HERDR_BIN` seam) with `--no-focus`, explicit IDs, and ownership-ledger isolation.
@@ -58,10 +58,7 @@ func (r *TUIRuntime) execJSON(ctx context.Context, cfg config.Config, subArgs ..
 		if msg == "" {
 			msg = err.Error()
 		}
-		return nil, &mcp.ToolError{
-			Code:    "HERDR_TUI_EXEC_FAILED",
-			Message: fmt.Sprintf("herdr %s failed: %s", subArgs[0], msg),
-		}
+		return nil, domain.NewError("HERDR_TUI_EXEC_FAILED", fmt.Sprintf("herdr %s failed: %s", subArgs[0], msg))
 	}
 	return stdout, nil
 }
@@ -106,7 +103,6 @@ func (r *TUIRuntime) List(ctx context.Context, roots []string, cfg config.Config
 		Panes []rawTUIPane `json:"panes"`
 	}
 	if err := json.Unmarshal(stdout, &envelope); err != nil {
-		// Support top-level array fallback as well.
 		if arrErr := json.Unmarshal(stdout, &envelope.Panes); arrErr != nil {
 			return nil, fmt.Errorf("decode herdr list json: %w", err)
 		}
@@ -163,10 +159,7 @@ func (r *TUIRuntime) Open(ctx context.Context, req OpenRequest, _ []string, cfg 
 
 	var created rawTUIPane
 	if err := json.Unmarshal(stdout, &created); err != nil || created.PaneID == "" {
-		return PaneInfo{}, &mcp.ToolError{
-			Code:    "HERDR_TUI_PROTOCOL_ERROR",
-			Message: "herdr open did not return a valid pane_id",
-		}
+		return PaneInfo{}, domain.NewError("HERDR_TUI_PROTOCOL_ERROR", "herdr open did not return a valid pane_id")
 	}
 
 	if err := r.ledger.Record(created.PaneID, req.WorkspaceDir); err != nil {
@@ -195,17 +188,20 @@ func (r *TUIRuntime) verifyVisiblePane(ctx context.Context, target string, roots
 			return p, nil
 		}
 	}
-	return PaneInfo{}, &mcp.ToolError{
-		Code:    "HERDR_PANE_NOT_FOUND",
-		Message: fmt.Sprintf("herdr-tui pane %q was not found inside configured workspace_roots", target),
-	}
+	return PaneInfo{}, domain.NewError("HERDR_PANE_NOT_FOUND", fmt.Sprintf("herdr-tui pane %q was not found inside configured workspace_roots", target))
 }
 
-// Read returns bounded scrollback from a workspace-scoped or tether-owned herdr-tui pane.
+// Read returns bounded scrollback from a workspace-scoped or tether-owned herdr-tui pane (fast-pathing ledger-owned panes in 1 subprocess).
 func (r *TUIRuntime) Read(ctx context.Context, req ReadRequest, roots []string, cfg config.Config) (ReadResult, error) {
-	pane, err := r.verifyVisiblePane(ctx, req.Target, roots, cfg)
-	if err != nil {
+	var oscStatus string
+	if entry, owned, err := r.ledger.Lookup(req.Target); err != nil {
 		return ReadResult{}, err
+	} else if !owned || !pathWithinRoots(entry.Workspace, roots) {
+		pane, visErr := r.verifyVisiblePane(ctx, req.Target, roots, cfg)
+		if visErr != nil {
+			return ReadResult{}, visErr
+		}
+		oscStatus = pane.OSC7501
 	}
 
 	stdout, err := r.execJSON(ctx, cfg,
@@ -218,8 +214,9 @@ func (r *TUIRuntime) Read(ctx context.Context, req ReadRequest, roots []string, 
 	}
 
 	var parsed struct {
-		Lines []string `json:"lines"`
-		Text  string   `json:"text"`
+		OSC7501 string   `json:"osc_7501"`
+		Lines   []string `json:"lines"`
+		Text    string   `json:"text"`
 	}
 	if err := json.Unmarshal(stdout, &parsed); err != nil {
 		return ReadResult{}, fmt.Errorf("decode herdr read json: %w", err)
@@ -234,30 +231,33 @@ func (r *TUIRuntime) Read(ctx context.Context, req ReadRequest, roots []string, 
 	if parsed.Text == "" && len(parsed.Lines) > 0 {
 		parsed.Text = strings.Join(parsed.Lines, "\n")
 	}
+	if parsed.OSC7501 != "" {
+		oscStatus = parsed.OSC7501
+	}
 
 	return ReadResult{
 		Target:  req.Target,
 		Runtime: RuntimeTUI,
-		OSC7501: pane.OSC7501,
+		OSC7501: oscStatus,
 		Lines:   parsed.Lines,
 		Text:    parsed.Text,
 	}, nil
 }
 
-// Send writes input to a tether-owned (or allow_external: true) herdr-tui pane using `--no-focus` and explicit `--pane-id`.
+// Send writes input to a tether-owned (or allow_external: true) herdr-tui pane using `--no-focus` (1-subprocess fast-path when owned).
 func (r *TUIRuntime) Send(ctx context.Context, req SendRequest, roots []string, cfg config.Config) (SendResult, error) {
-	owned, err := r.ledger.IsOwned(req.Target)
+	entry, owned, err := r.ledger.Lookup(req.Target)
 	if err != nil {
 		return SendResult{}, err
 	}
 	if !owned && !req.AllowExternal {
-		return SendResult{}, &mcp.ToolError{
-			Code:    "HERDR_NOT_OWNED",
-			Message: fmt.Sprintf("herdr-tui pane %q is not owned by tether; pass allow_external=true to authorize mutating a non-owned pane", req.Target),
-		}
+		return SendResult{}, domain.NewError("HERDR_NOT_OWNED", fmt.Sprintf("herdr-tui pane %q is not owned by tether; pass allow_external=true to authorize mutating a non-owned pane", req.Target))
 	}
-	if _, err := r.verifyVisiblePane(ctx, req.Target, roots, cfg); err != nil {
-		return SendResult{}, err
+	// Fast-path: ledger-owned panes whose recorded workspace lies inside roots skip the redundant `herdr list` subprocess.
+	if !owned || !pathWithinRoots(entry.Workspace, roots) {
+		if _, err := r.verifyVisiblePane(ctx, req.Target, roots, cfg); err != nil {
+			return SendResult{}, err
+		}
 	}
 
 	_, err = r.execJSON(ctx, cfg,
@@ -284,20 +284,19 @@ func (r *TUIRuntime) Send(ctx context.Context, req SendRequest, roots []string, 
 	return res, nil
 }
 
-// Close closes a tether-owned (or allow_external: true) herdr-tui pane using `--no-focus` and explicit `--pane-id`.
+// Close closes a tether-owned (or allow_external: true) herdr-tui pane using `--no-focus` (1-subprocess fast-path when owned).
 func (r *TUIRuntime) Close(ctx context.Context, req CloseRequest, roots []string, cfg config.Config) (CloseResult, error) {
-	owned, err := r.ledger.IsOwned(req.Target)
+	entry, owned, err := r.ledger.Lookup(req.Target)
 	if err != nil {
 		return CloseResult{}, err
 	}
 	if !owned && !req.AllowExternal {
-		return CloseResult{}, &mcp.ToolError{
-			Code:    "HERDR_NOT_OWNED",
-			Message: fmt.Sprintf("herdr-tui pane %q is not owned by tether; pass allow_external=true to authorize closing a non-owned pane", req.Target),
-		}
+		return CloseResult{}, domain.NewError("HERDR_NOT_OWNED", fmt.Sprintf("herdr-tui pane %q is not owned by tether; pass allow_external=true to authorize closing a non-owned pane", req.Target))
 	}
-	if _, err := r.verifyVisiblePane(ctx, req.Target, roots, cfg); err != nil {
-		return CloseResult{}, err
+	if !owned || !pathWithinRoots(entry.Workspace, roots) {
+		if _, err := r.verifyVisiblePane(ctx, req.Target, roots, cfg); err != nil {
+			return CloseResult{}, err
+		}
 	}
 
 	if _, err := r.execJSON(ctx, cfg,

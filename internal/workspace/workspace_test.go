@@ -2,26 +2,25 @@ package workspace_test
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"tether/internal/config"
-	"tether/internal/mcp"
+	"tether/internal/domain"
 	"tether/internal/workspace"
 )
 
-func assertToolErrCode(t *testing.T, err error, wantCode string) {
+func assertDomainErrCode(t *testing.T, err error, wantCode string) {
 	t.Helper()
 	if err == nil {
-		t.Fatalf("expected ToolError %q, got nil", wantCode)
+		t.Fatalf("expected domain.Error %q, got nil", wantCode)
 	}
-	var te *mcp.ToolError
-	if !errors.As(err, &te) || te.Code != wantCode {
-		t.Fatalf("expected ToolError %q, got %v", wantCode, err)
+	de, ok := domain.AsError(err)
+	if !ok || de.Code != wantCode {
+		t.Fatalf("expected domain.Error %q, got %v", wantCode, err)
 	}
 }
 
@@ -36,7 +35,7 @@ func makeFakeGitRepo(t *testing.T, dir, branch string) {
 	}
 }
 
-func TestTwoTierContainmentAliasesSymlinkEscapeAndAtomicFSEdit(t *testing.T) {
+func TestTwoTierContainmentAliasesSymlinkEscapeHotPathZeroDirtyProbeAndTTLCache(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 
@@ -45,8 +44,8 @@ func TestTwoTierContainmentAliasesSymlinkEscapeAndAtomicFSEdit(t *testing.T) {
 		return config.Default(), nil
 	}, nil, nil)
 	emptyMgr.SetDirtyProbe(func(context.Context, string) bool { return false })
-	_, err := emptyMgr.HandleWorkspaceList(ctx, json.RawMessage(`{}`))
-	assertToolErrCode(t, err, "WORKSPACE_NOT_CONFIGURED")
+	_, err := emptyMgr.ListWorkspaces(ctx, workspace.ListWorkspacesInput{})
+	assertDomainErrCode(t, err, "WORKSPACE_NOT_CONFIGURED")
 
 	// Set up workspace root and an outside directory to test symlink escapes.
 	sandbox := t.TempDir()
@@ -67,95 +66,121 @@ func TestTwoTierContainmentAliasesSymlinkEscapeAndAtomicFSEdit(t *testing.T) {
 	makeFakeGitRepo(t, repoDupA, "feat/a")
 	makeFakeGitRepo(t, repoDupB, "feat/b")
 
+	now := time.Date(2026, 12, 24, 6, 0, 0, 0, time.UTC)
+	dirtyProbeCount := 0
 	mgr := workspace.NewManager(func() (config.Config, error) {
 		cfg := config.Default()
 		cfg.WorkspaceRoots = wsRoot
 		return cfg, nil
 	}, nil, nil)
-	mgr.SetDirtyProbe(func(context.Context, string) bool { return false })
-
-	// 1. workspace_list discovers unique and duplicate Git repositories without subprocesses.
-	listOut, err := mgr.HandleWorkspaceList(ctx, json.RawMessage(`{}`))
-	if err != nil {
-		t.Fatalf("HandleWorkspaceList failed: %v", err)
-	}
-	listMap := listOut.(map[string]any)
-	projects := listMap["projects"].([]workspace.ProjectInfo)
-	if len(projects) != 3 {
-		t.Fatalf("expected 3 discovered projects, got %#v", projects)
-	}
+	mgr.SetClock(func() time.Time { return now })
+	mgr.SetDirtyProbe(func(context.Context, string) bool {
+		dirtyProbeCount++
+		return false
+	})
 
 	// Ambiguous duplicate short alias returns WORKSPACE_ALIAS_AMBIGUOUS, while root-relative path resolves cleanly.
-	_, err = mgr.HandleFSRead(ctx, json.RawMessage(`{"workspace":"shared"}`))
-	assertToolErrCode(t, err, "WORKSPACE_ALIAS_AMBIGUOUS")
+	_, err = mgr.FSRead(ctx, workspace.FSReadInput{Workspace: "shared"})
+	assertDomainErrCode(t, err, "WORKSPACE_ALIAS_AMBIGUOUS")
 
-	if _, err := mgr.HandleFSRead(ctx, json.RawMessage(`{"workspace":"team-a/shared"}`)); err != nil {
+	if _, err := mgr.FSRead(ctx, workspace.FSReadInput{Workspace: "team-a/shared"}); err != nil {
 		t.Fatalf("root-relative workspace resolution failed: %v", err)
 	}
 
-	// 2. fs_edit create + atomic block edit + ambiguous/missing block refusals via short alias "tether".
-	_, err = mgr.HandleFSEdit(ctx, json.RawMessage(`{
-		"workspace": "tether",
-		"rel_path": "pkg/hello.go",
-		"replacement": "package pkg\n\nfunc Greet() string {\n\treturn \"v1\"\n}\n",
-		"create": true
-	}`))
+	// fs_edit create + atomic block edit via short alias "tether" MUST trigger 0 dirtyProbe calls!
+	_, err = mgr.FSEdit(ctx, workspace.FSEditInput{
+		Workspace:   "tether",
+		RelPath:     "pkg/hello.go",
+		Replacement: "package pkg\n\nfunc Greet() string {\n\treturn \"v1\"\n}\n",
+		Create:      true,
+	})
 	if err != nil {
 		t.Fatalf("fs_edit create failed: %v", err)
 	}
+	if dirtyProbeCount != 0 {
+		t.Fatalf("expected 0 dirtyProbe calls across FSRead/FSEdit alias resolution, got %d", dirtyProbeCount)
+	}
 
 	// Duplicate create fails closed.
-	_, err = mgr.HandleFSEdit(ctx, json.RawMessage(`{
-		"workspace": "tether",
-		"rel_path": "pkg/hello.go",
-		"replacement": "overwrite",
-		"create": true
-	}`))
-	assertToolErrCode(t, err, "FS_ALREADY_EXISTS")
+	_, err = mgr.FSEdit(ctx, workspace.FSEditInput{
+		Workspace:   "tether",
+		RelPath:     "pkg/hello.go",
+		Replacement: "overwrite",
+		Create:      true,
+	})
+	assertDomainErrCode(t, err, "FS_ALREADY_EXISTS")
 
 	// Atomic single-block edit succeeds.
-	_, err = mgr.HandleFSEdit(ctx, json.RawMessage(`{
-		"workspace": "tether",
-		"rel_path": "pkg/hello.go",
-		"target": "return \"v1\"",
-		"replacement": "return \"v2\""
-	}`))
+	_, err = mgr.FSEdit(ctx, workspace.FSEditInput{
+		Workspace:   "tether",
+		RelPath:     "pkg/hello.go",
+		Target:      "return \"v1\"",
+		Replacement: "return \"v2\"",
+	})
 	if err != nil {
 		t.Fatalf("fs_edit block replacement failed: %v", err)
 	}
 
-	readOut, err := mgr.HandleFSRead(ctx, json.RawMessage(`{
-		"workspace": "tether",
-		"rel_path": "pkg/hello.go",
-		"start_line": 3,
-		"end_line": 5
-	}`))
+	readOut, err := mgr.FSRead(ctx, workspace.FSReadInput{
+		Workspace: "tether",
+		RelPath:   "pkg/hello.go",
+		StartLine: 3,
+		EndLine:   5,
+	})
 	if err != nil {
 		t.Fatalf("fs_read line range failed: %v", err)
 	}
-	readMap := readOut.(map[string]any)
-	if got := readMap["content"].(string); got != "func Greet() string {\n\treturn \"v2\"\n}\n" {
-		t.Fatalf("unexpected sliced content: %q", got)
+	if readOut.Content != "func Greet() string {\n\treturn \"v2\"\n}\n" {
+		t.Fatalf("unexpected sliced content: %q", readOut.Content)
+	}
+	if dirtyProbeCount != 0 {
+		t.Fatalf("expected 0 dirtyProbe calls before ListWorkspaces, got %d", dirtyProbeCount)
 	}
 
-	// 3. `..` traversal and symlink escape attempts fail closed with WORKSPACE_OUTSIDE_ROOTS.
-	_, err = mgr.HandleFSRead(ctx, json.RawMessage(`{"workspace":"tether","rel_path":"../../../outside/secret.txt"}`))
-	assertToolErrCode(t, err, "WORKSPACE_OUTSIDE_ROOTS")
+	// ListWorkspaces enriches all 3 repositories with dirtyProbe.
+	listOut, err := mgr.ListWorkspaces(ctx, workspace.ListWorkspacesInput{})
+	if err != nil {
+		t.Fatalf("ListWorkspaces failed: %v", err)
+	}
+	if len(listOut.Projects) != 3 || dirtyProbeCount != 3 {
+		t.Fatalf("expected 3 discovered projects and 3 dirtyProbe calls, got len=%d probes=%d", len(listOut.Projects), dirtyProbeCount)
+	}
+
+	// Verify 2s TTL alias cache: creating a new repo while cache is warm keeps cached snapshot until TTL expires.
+	repoNew := filepath.Join(wsRoot, "aquarium-tools", "seachart")
+	makeFakeGitRepo(t, repoNew, "main")
+	roots, _, err := mgr.CanonicalRoots()
+	if err != nil {
+		t.Fatalf("CanonicalRoots: %v", err)
+	}
+	warmLocs, err := mgr.DiscoverProjectPaths(roots)
+	if err != nil || len(warmLocs) != 3 {
+		t.Fatalf("expected warm TTL cache to return 3 cached locations, got %d (err=%v)", len(warmLocs), err)
+	}
+	now = now.Add(3 * time.Second)
+	refreshedLocs, err := mgr.DiscoverProjectPaths(roots)
+	if err != nil || len(refreshedLocs) != 4 {
+		t.Fatalf("expected expired TTL cache to discover 4 locations, got %d (err=%v)", len(refreshedLocs), err)
+	}
+
+	// `..` traversal and symlink escape attempts fail closed with WORKSPACE_OUTSIDE_ROOTS.
+	_, err = mgr.FSRead(ctx, workspace.FSReadInput{Workspace: "tether", RelPath: "../../../outside/secret.txt"})
+	assertDomainErrCode(t, err, "WORKSPACE_OUTSIDE_ROOTS")
 
 	escapeLink := filepath.Join(repoTether, "escape.txt")
 	if err := os.Symlink(outsideSecret, escapeLink); err != nil {
 		t.Fatalf("create symlink: %v", err)
 	}
-	_, err = mgr.HandleFSRead(ctx, json.RawMessage(`{"workspace":"tether","rel_path":"escape.txt"}`))
-	assertToolErrCode(t, err, "WORKSPACE_OUTSIDE_ROOTS")
+	_, err = mgr.FSRead(ctx, workspace.FSReadInput{Workspace: "tether", RelPath: "escape.txt"})
+	assertDomainErrCode(t, err, "WORKSPACE_OUTSIDE_ROOTS")
 
-	_, err = mgr.HandleFSEdit(ctx, json.RawMessage(`{
-		"workspace": "tether",
-		"rel_path": "escape.txt",
-		"target": "top-secret",
-		"replacement": "pwned"
-	}`))
-	assertToolErrCode(t, err, "WORKSPACE_OUTSIDE_ROOTS")
+	_, err = mgr.FSEdit(ctx, workspace.FSEditInput{
+		Workspace:   "tether",
+		RelPath:     "escape.txt",
+		Target:      "top-secret",
+		Replacement: "pwned",
+	})
+	assertDomainErrCode(t, err, "WORKSPACE_OUTSIDE_ROOTS")
 }
 
 func TestTermExecCommitGateAndAquariumLoadInMemory(t *testing.T) {
@@ -176,7 +201,6 @@ func TestTermExecCommitGateAndAquariumLoadInMemory(t *testing.T) {
 		t.Fatalf("write roadmap README: %v", err)
 	}
 
-	// Set up mock Aquarium plugin directory.
 	aqRoot := filepath.Join(sandbox, "plugins", "aquarium")
 	taskCommitDir := filepath.Join(aqRoot, "skills", "task-commit", "references")
 	sharedRefDir := filepath.Join(aqRoot, "references")
@@ -205,7 +229,10 @@ func TestTermExecCommitGateAndAquariumLoadInMemory(t *testing.T) {
 		cfg.AquariumPluginRoot = aqRoot
 		return cfg, nil
 	}, nil, func() (string, error) { return "/Users/tester", nil })
-	mgr.SetDirtyProbe(func(context.Context, string) bool { return false })
+	mgr.SetDirtyProbe(func(context.Context, string) bool {
+		t.Fatalf("dirtyProbe must not execute during TermExec or AquariumLoad")
+		return false
+	})
 
 	var lastReq workspace.ExecRequest
 	mgr.SetCommandRunner(func(_ context.Context, req workspace.ExecRequest) (workspace.ExecResult, error) {
@@ -214,7 +241,7 @@ func TestTermExecCommitGateAndAquariumLoadInMemory(t *testing.T) {
 	})
 
 	// 1. Quoted mention of "git commit" in echo is NOT blocked.
-	if _, err := mgr.HandleTermExec(ctx, json.RawMessage(`{"workspace":"roadmap-app","command":"echo \"git commit test\""}`)); err != nil {
+	if _, err := mgr.TermExec(ctx, workspace.TermExecInput{Workspace: "roadmap-app", Command: `echo "git commit test"`}); err != nil {
 		t.Fatalf("echo mentioning git commit should succeed: %v", err)
 	}
 	envJoined := strings.Join(lastReq.Env, "\n")
@@ -228,31 +255,28 @@ func TestTermExecCommitGateAndAquariumLoadInMemory(t *testing.T) {
 		`git -C . --no-pager commit -am "[FEAT] Missing trailers"`,
 		`make test && git commit -m "[FEAT] Missing allow_task_commit"`,
 	} {
-		payload, _ := json.Marshal(map[string]any{
-			"workspace": "roadmap-app",
-			"command":   blockedCmd,
+		_, err := mgr.TermExec(ctx, workspace.TermExecInput{
+			Workspace: "roadmap-app",
+			Command:   blockedCmd,
 		})
-		_, err := mgr.HandleTermExec(ctx, payload)
-		assertToolErrCode(t, err, "COMMIT_GATE_DENIED")
+		assertDomainErrCode(t, err, "COMMIT_GATE_DENIED")
 	}
 
 	// 3. Even with allow_task_commit=true, missing Aquarium trailers or primary IDs in subject fail closed.
-	badTrailers, _ := json.Marshal(map[string]any{
-		"workspace":         "roadmap-app",
-		"allow_task_commit": true,
-		"command":           `git commit -m "[FEAT] TASK-008 bad subject"`,
+	_, err := mgr.TermExec(ctx, workspace.TermExecInput{
+		Workspace:       "roadmap-app",
+		AllowTaskCommit: true,
+		Command:         `git commit -m "[FEAT] TASK-008 bad subject"`,
 	})
-	_, err := mgr.HandleTermExec(ctx, badTrailers)
-	assertToolErrCode(t, err, "COMMIT_GATE_DENIED")
+	assertDomainErrCode(t, err, "COMMIT_GATE_DENIED")
 
 	// 4. Compliant allow_task_commit=true with [HEADER] + ordered Aquarium-* trailers succeeds and sets AQUARIUM_COMMIT_GATE.
 	compliantCmd := "git commit -F - << 'EOF'\n[FEAT] Add compliant roadmap feature\n\nAquarium-Workflow: aquarium:task-commit\nAquarium-Epic: EPIC-003\nAquarium-Task: TASK-008\nEOF"
-	goodCommit, _ := json.Marshal(map[string]any{
-		"workspace":         "roadmap-app",
-		"allow_task_commit": true,
-		"command":           compliantCmd,
-	})
-	if _, err := mgr.HandleTermExec(ctx, goodCommit); err != nil {
+	if _, err := mgr.TermExec(ctx, workspace.TermExecInput{
+		Workspace:       "roadmap-app",
+		AllowTaskCommit: true,
+		Command:         compliantCmd,
+	}); err != nil {
 		t.Fatalf("compliant task-commit failed unexpectedly: %v", err)
 	}
 	if !strings.Contains(strings.Join(lastReq.Env, "\n"), "AQUARIUM_COMMIT_GATE=task-commit-v1") {
@@ -260,30 +284,33 @@ func TestTermExecCommitGateAndAquariumLoadInMemory(t *testing.T) {
 	}
 
 	// 5. Non-roadmap repository permits ordinary git commit without allow_task_commit.
-	if _, err := mgr.HandleTermExec(ctx, json.RawMessage(`{"workspace":"plain-app","command":"git commit -m \"chore: normal repo\""}`)); err != nil {
+	if _, err := mgr.TermExec(ctx, workspace.TermExecInput{
+		Workspace: "plain-app",
+		Command:   `git commit -m "chore: normal repo"`,
+	}); err != nil {
 		t.Fatalf("non-roadmap repo git commit should be permitted: %v", err)
 	}
 
 	// 6. aquarium_load reads SKILL.md, skill-local references/*.md, and shared references/*.md while blocking symlinks and escapes.
-	skillRes, err := mgr.HandleAquariumLoad(ctx, json.RawMessage(`{"skill":"task-commit"}`))
-	if err != nil || !strings.Contains(skillRes.(map[string]any)["content"].(string), "# Task Commit Skill") {
+	skillRes, err := mgr.AquariumLoad(ctx, workspace.AquariumLoadInput{Skill: "task-commit"})
+	if err != nil || !strings.Contains(skillRes.Content, "# Task Commit Skill") {
 		t.Fatalf("aquarium_load SKILL.md failed: res=%#v err=%v", skillRes, err)
 	}
-	refRes, err := mgr.HandleAquariumLoad(ctx, json.RawMessage(`{"skill":"task-commit","ref_path":"references/trailers.md"}`))
-	if err != nil || !strings.Contains(refRes.(map[string]any)["content"].(string), "# Trailers Ref") {
+	refRes, err := mgr.AquariumLoad(ctx, workspace.AquariumLoadInput{Skill: "task-commit", RefPath: "references/trailers.md"})
+	if err != nil || !strings.Contains(refRes.Content, "# Trailers Ref") {
 		t.Fatalf("aquarium_load skill ref failed: res=%#v err=%v", refRes, err)
 	}
-	sharedRes, err := mgr.HandleAquariumLoad(ctx, json.RawMessage(`{"skill":"task-commit","ref_path":"references/shared-rules.md"}`))
-	if err != nil || !strings.Contains(sharedRes.(map[string]any)["content"].(string), "# Shared Rules") {
+	sharedRes, err := mgr.AquariumLoad(ctx, workspace.AquariumLoadInput{Skill: "task-commit", RefPath: "references/shared-rules.md"})
+	if err != nil || !strings.Contains(sharedRes.Content, "# Shared Rules") {
 		t.Fatalf("aquarium_load shared ref failed: res=%#v err=%v", sharedRes, err)
 	}
 
-	_, err = mgr.HandleAquariumLoad(ctx, json.RawMessage(`{"skill":"../escape"}`))
-	assertToolErrCode(t, err, "AQUARIUM_INVALID_SKILL")
+	_, err = mgr.AquariumLoad(ctx, workspace.AquariumLoadInput{Skill: "../escape"})
+	assertDomainErrCode(t, err, "AQUARIUM_INVALID_SKILL")
 
-	_, err = mgr.HandleAquariumLoad(ctx, json.RawMessage(`{"skill":"task-commit","ref_path":"references/../SKILL.md"}`))
-	assertToolErrCode(t, err, "AQUARIUM_INVALID_REF_PATH")
+	_, err = mgr.AquariumLoad(ctx, workspace.AquariumLoadInput{Skill: "task-commit", RefPath: "references/../SKILL.md"})
+	assertDomainErrCode(t, err, "AQUARIUM_INVALID_REF_PATH")
 
-	_, err = mgr.HandleAquariumLoad(ctx, json.RawMessage(`{"skill":"task-commit","ref_path":"references/escape.md"}`))
-	assertToolErrCode(t, err, "AQUARIUM_UNSAFE_PATH")
+	_, err = mgr.AquariumLoad(ctx, workspace.AquariumLoadInput{Skill: "task-commit", RefPath: "references/escape.md"})
+	assertDomainErrCode(t, err, "AQUARIUM_UNSAFE_PATH")
 }

@@ -3,7 +3,6 @@ package workspace
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -13,8 +12,7 @@ import (
 	"syscall"
 	"time"
 
-	"tether/internal/daemon"
-	"tether/internal/mcp"
+	"tether/internal/domain"
 )
 
 const (
@@ -22,6 +20,14 @@ const (
 	MaxTermExecTimeoutSec     = 300
 	MaxTermExecOutputBytes    = 256 * 1024
 )
+
+// TermExecInput describes typed domain parameters for a bounded host command run.
+type TermExecInput struct {
+	Workspace       string `json:"workspace"`
+	Command         string `json:"command"`
+	TimeoutSec      int    `json:"timeout_sec"`
+	AllowTaskCommit bool   `json:"allow_task_commit"`
+}
 
 // ExecRequest describes a bounded host command execution inside a resolved workspace directory.
 type ExecRequest struct {
@@ -55,7 +61,7 @@ func (m *Manager) SetCommandRunner(fn CommandRunner) {
 
 // BuildLoginEnv prepares a scrubbed host environment enriched with login/mise PATH entries.
 func (m *Manager) BuildLoginEnv(authorizeCommit bool) []string {
-	scrubbed := daemon.ScrubEnv(os.Environ())
+	scrubbed := domain.ScrubProcessEnv(os.Environ())
 	home, _ := m.homeDir()
 
 	var pathVal string
@@ -71,7 +77,7 @@ func (m *Manager) BuildLoginEnv(authorizeCommit bool) []string {
 		filtered = append(filtered, kv)
 	}
 
-	preferred := []string{}
+	var preferred []string
 	if home != "" {
 		preferred = append(preferred,
 			filepath.Join(home, ".local", "share", "mise", "shims"),
@@ -102,22 +108,13 @@ func (m *Manager) BuildLoginEnv(authorizeCommit bool) []string {
 	return filtered
 }
 
-// HandleTermExec implements the `term_exec` MCP tool (`readOnlyHint: false`, `destructiveHint: true`).
-func (m *Manager) HandleTermExec(ctx context.Context, rawArgs json.RawMessage) (any, error) {
-	var args struct {
-		Workspace       string `json:"workspace"`
-		Command         string `json:"command"`
-		TimeoutSec      int    `json:"timeout_sec"`
-		AllowTaskCommit bool   `json:"allow_task_commit"`
-	}
-	if err := json.Unmarshal(rawArgs, &args); err != nil {
-		return nil, &mcp.ToolError{Code: "INVALID_ARGUMENTS", Message: err.Error()}
-	}
-	if strings.TrimSpace(args.Command) == "" {
-		return nil, &mcp.ToolError{Code: "INVALID_ARGUMENTS", Message: "command must not be empty"}
+// TermExec executes a bounded host command inside workspace_roots after verifying the Aquarium commit gate.
+func (m *Manager) TermExec(ctx context.Context, in TermExecInput) (ExecResult, error) {
+	if strings.TrimSpace(in.Command) == "" {
+		return ExecResult{}, domain.NewError("INVALID_ARGUMENTS", "command must not be empty")
 	}
 
-	timeoutSec := args.TimeoutSec
+	timeoutSec := in.TimeoutSec
 	if timeoutSec <= 0 {
 		timeoutSec = DefaultTermExecTimeoutSec
 	}
@@ -125,14 +122,14 @@ func (m *Manager) HandleTermExec(ctx context.Context, rawArgs json.RawMessage) (
 		timeoutSec = MaxTermExecTimeoutSec
 	}
 
-	wsDir, roots, _, err := m.ResolveWorkspace(ctx, args.Workspace)
+	wsDir, roots, _, err := m.ResolveWorkspace(ctx, in.Workspace)
 	if err != nil {
-		return nil, err
+		return ExecResult{}, err
 	}
 
 	isRoadmap := IsAquariumRoadmapRepo(wsDir, roots)
-	if gateErr := ValidateCommandCommitGate(args.Command, isRoadmap, args.AllowTaskCommit); gateErr != nil {
-		return nil, gateErr
+	if gateErr := ValidateCommandCommitGate(in.Command, isRoadmap, in.AllowTaskCommit); gateErr != nil {
+		return ExecResult{}, gateErr
 	}
 
 	runner := m.cmdRunner
@@ -142,16 +139,16 @@ func (m *Manager) HandleTermExec(ctx context.Context, rawArgs json.RawMessage) (
 
 	res, err := runner(ctx, ExecRequest{
 		WorkspaceDir:    wsDir,
-		Command:         args.Command,
+		Command:         in.Command,
 		Timeout:         time.Duration(timeoutSec) * time.Second,
-		Env:             m.BuildLoginEnv(args.AllowTaskCommit),
-		AuthorizeCommit: args.AllowTaskCommit,
+		Env:             m.BuildLoginEnv(in.AllowTaskCommit),
+		AuthorizeCommit: in.AllowTaskCommit,
 	})
 	if err != nil {
-		return nil, err
+		return ExecResult{}, err
 	}
 	res.Workspace = wsDir
-	res.Command = args.Command
+	res.Command = in.Command
 	return res, nil
 }
 

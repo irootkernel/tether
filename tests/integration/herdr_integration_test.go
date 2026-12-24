@@ -2,7 +2,6 @@ package integration_test
 
 import (
 	"context"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -49,40 +48,48 @@ func TestDualHerdrTUIAndCoreAgainstCompiledFakeBinariesAcrossRestarts(t *testing
 	ctx := context.Background()
 
 	// 1. Open a tui pane (default runtime) and a core terminal.
-	tuiOut, err := mgr1.HandleOpen(ctx, json.RawMessage(`{"workspace":"tether","workspace_id":"ws-dev","name":"tui-worker","command":"make test"}`))
+	tuiPane, err := mgr1.OpenPane(ctx, herdr.OpenPaneInput{
+		Workspace:   "tether",
+		WorkspaceID: "ws-dev",
+		Name:        "tui-worker",
+		Command:     "make test",
+	})
 	if err != nil {
-		t.Fatalf("HandleOpen tui failed: %v", err)
+		t.Fatalf("OpenPane tui failed: %v", err)
 	}
-	tuiPane := tuiOut.(herdr.PaneInfo)
 
-	coreOut, err := mgr1.HandleOpen(ctx, json.RawMessage(`{"runtime":"core","workspace":"tether","name":"core-worker","command":"make build"}`))
+	coreTerm, err := mgr1.OpenPane(ctx, herdr.OpenPaneInput{
+		Runtime:   "core",
+		Workspace: "tether",
+		Name:      "core-worker",
+		Command:   "make build",
+	})
 	if err != nil {
-		t.Fatalf("HandleOpen core failed: %v", err)
+		t.Fatalf("OpenPane core failed: %v", err)
 	}
-	coreTerm := coreOut.(herdr.PaneInfo)
 
 	// 2. Simulate daemon restart by creating a brand-new herdr.Manager over the same <TETHER_HOME>; both panes survive!
 	mgr2 := herdr.NewManager(home, wsMgr, getenv, nil, nil)
 
-	if _, err := mgr2.HandleSend(ctx, json.RawMessage(`{"target":"`+tuiPane.Target+`","input":"git status","wait":true}`)); err != nil {
-		t.Fatalf("tui HandleSend after restart failed: %v", err)
+	if _, err := mgr2.SendPane(ctx, herdr.SendPaneInput{Target: tuiPane.Target, Input: "git status", Wait: true}); err != nil {
+		t.Fatalf("tui SendPane after restart failed: %v", err)
 	}
-	if _, err := mgr2.HandleSend(ctx, json.RawMessage(`{"runtime":"core","target":"`+coreTerm.Target+`","input":"go test ./...","wait":true}`)); err != nil {
-		t.Fatalf("core HandleSend after restart failed: %v", err)
+	if _, err := mgr2.SendPane(ctx, herdr.SendPaneInput{Runtime: "core", Target: coreTerm.Target, Input: "go test ./...", Wait: true}); err != nil {
+		t.Fatalf("core SendPane after restart failed: %v", err)
 	}
 
-	readCore, err := mgr2.HandleRead(ctx, json.RawMessage(`{"runtime":"core","target":"`+coreTerm.Target+`"}`))
+	readCore, err := mgr2.ReadPane(ctx, herdr.ReadPaneInput{Runtime: "core", Target: coreTerm.Target})
 	if err != nil {
-		t.Fatalf("core HandleRead failed: %v", err)
+		t.Fatalf("core ReadPane failed: %v", err)
 	}
-	if readCore.(herdr.ReadResult).OSC7501 != "running" {
+	if readCore.OSC7501 != "running" {
 		t.Fatalf("expected OSC 7501 status projected on core read: %#v", readCore)
 	}
 
-	if _, err := mgr2.HandleClose(ctx, json.RawMessage(`{"target":"`+tuiPane.Target+`"}`)); err != nil {
-		t.Fatalf("tui HandleClose failed: %v", err)
+	if _, err := mgr2.ClosePane(ctx, herdr.ClosePaneInput{Target: tuiPane.Target}); err != nil {
+		t.Fatalf("tui ClosePane failed: %v", err)
 	}
-	if _, err := mgr2.HandleClose(ctx, json.RawMessage(`{"runtime":"core","target":"`+coreTerm.Target+`"}`)); err != nil {
-		t.Fatalf("core HandleClose failed: %v", err)
+	if _, err := mgr2.ClosePane(ctx, herdr.ClosePaneInput{Runtime: "core", Target: coreTerm.Target}); err != nil {
+		t.Fatalf("core ClosePane failed: %v", err)
 	}
 }

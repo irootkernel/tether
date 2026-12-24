@@ -3,7 +3,6 @@ package workspace
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -12,128 +11,148 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"tether/internal/mcp"
+	"tether/internal/domain"
 )
 
 const (
 	MaxFSReadBytes = 2 * 1024 * 1024
 )
 
-// HandleWorkspaceList implements the `workspace_list` MCP tool (`readOnlyHint: true`).
-func (m *Manager) HandleWorkspaceList(ctx context.Context, rawArgs json.RawMessage) (any, error) {
-	var args struct {
-		Workspace string `json:"workspace"`
-		RelPath   string `json:"rel_path"`
-	}
-	if len(rawArgs) > 0 {
-		if err := json.Unmarshal(rawArgs, &args); err != nil {
-			return nil, &mcp.ToolError{Code: "INVALID_ARGUMENTS", Message: err.Error()}
-		}
-	}
+// ListWorkspacesInput describes typed domain parameters for listing workspaces and optional directory entries.
+type ListWorkspacesInput struct {
+	Workspace string `json:"workspace"`
+	RelPath   string `json:"rel_path"`
+}
 
+// ListWorkspacesResult is the typed domain output for workspace discovery.
+type ListWorkspacesResult struct {
+	WorkspaceRoots []string       `json:"workspace_roots"`
+	Projects       []ProjectInfo  `json:"projects"`
+	InspectedPath  string         `json:"inspected_path,omitempty"`
+	Entries        []DirEntryInfo `json:"entries,omitempty"`
+}
+
+// FSReadInput describes typed domain parameters for reading a file or directory.
+type FSReadInput struct {
+	Workspace string `json:"workspace"`
+	RelPath   string `json:"rel_path"`
+	StartLine int    `json:"start_line"`
+	EndLine   int    `json:"end_line"`
+}
+
+// FSReadResult is the typed domain output for reading a file or directory.
+type FSReadResult struct {
+	Kind       string         `json:"kind"`
+	Workspace  string         `json:"workspace"`
+	Path       string         `json:"path"`
+	RelPath    string         `json:"rel_path"`
+	SizeBytes  int            `json:"size_bytes,omitempty"`
+	TotalLines int            `json:"total_lines,omitempty"`
+	StartLine  int            `json:"start_line,omitempty"`
+	EndLine    int            `json:"end_line,omitempty"`
+	Content    string         `json:"content"`
+	Entries    []DirEntryInfo `json:"entries,omitempty"`
+}
+
+// FSEditInput describes typed domain parameters for creating or atomically editing a regular file.
+type FSEditInput struct {
+	Workspace   string `json:"workspace"`
+	RelPath     string `json:"rel_path"`
+	Target      string `json:"target"`
+	Replacement string `json:"replacement"`
+	Create      bool   `json:"create"`
+}
+
+// FSEditResult is the typed domain output for file creation or editing.
+type FSEditResult struct {
+	Action    string `json:"action"`
+	Workspace string `json:"workspace"`
+	Path      string `json:"path"`
+	RelPath   string `json:"rel_path"`
+	SizeBytes int    `json:"size_bytes"`
+}
+
+// ListWorkspaces discovers Git projects (including branch/dirty status) and optional directory entries.
+func (m *Manager) ListWorkspaces(ctx context.Context, in ListWorkspacesInput) (ListWorkspacesResult, error) {
 	roots, _, err := m.CanonicalRoots()
 	if err != nil {
-		return nil, err
+		return ListWorkspacesResult{}, err
 	}
 	projects, err := m.DiscoverProjects(ctx, roots)
 	if err != nil {
-		return nil, err
+		return ListWorkspacesResult{}, err
 	}
 	if projects == nil {
 		projects = []ProjectInfo{}
 	}
 
-	result := map[string]any{
-		"workspace_roots": roots,
-		"projects":        projects,
+	res := ListWorkspacesResult{
+		WorkspaceRoots: roots,
+		Projects:       projects,
 	}
 
-	if strings.TrimSpace(args.Workspace) != "" {
-		dirPath, _, resolveErr := m.ResolveExistingTarget(ctx, args.Workspace, args.RelPath)
+	if strings.TrimSpace(in.Workspace) != "" {
+		dirPath, _, resolveErr := m.ResolveExistingTarget(ctx, in.Workspace, in.RelPath)
 		if resolveErr != nil {
-			return nil, resolveErr
+			return ListWorkspacesResult{}, resolveErr
 		}
 		fi, statErr := os.Stat(dirPath)
 		if statErr != nil || !fi.IsDir() {
-			return nil, &mcp.ToolError{
-				Code:    "FS_NOT_DIRECTORY",
-				Message: fmt.Sprintf("%q is not a directory", dirPath),
-			}
+			return ListWorkspacesResult{}, domain.NewError("FS_NOT_DIRECTORY", fmt.Sprintf("%q is not a directory", dirPath))
 		}
 		entries, listErr := listDirectoryEntries(dirPath)
 		if listErr != nil {
-			return nil, listErr
+			return ListWorkspacesResult{}, listErr
 		}
-		result["inspected_path"] = dirPath
-		result["entries"] = entries
+		res.InspectedPath = dirPath
+		res.Entries = entries
 	}
-	return result, nil
+	return res, nil
 }
 
-// HandleFSRead implements the `fs_read` MCP tool (`readOnlyHint: true`).
-func (m *Manager) HandleFSRead(ctx context.Context, rawArgs json.RawMessage) (any, error) {
-	var args struct {
-		Workspace string `json:"workspace"`
-		RelPath   string `json:"rel_path"`
-		StartLine int    `json:"start_line"`
-		EndLine   int    `json:"end_line"`
-	}
-	if err := json.Unmarshal(rawArgs, &args); err != nil {
-		return nil, &mcp.ToolError{Code: "INVALID_ARGUMENTS", Message: err.Error()}
-	}
-	if args.StartLine < 0 || args.EndLine < 0 || (args.StartLine > 0 && args.EndLine > 0 && args.EndLine < args.StartLine) {
-		return nil, &mcp.ToolError{
-			Code:    "INVALID_LINE_RANGE",
-			Message: "start_line and end_line must be positive 1-indexed integers with end_line >= start_line",
-		}
+// FSRead reads UTF-8 file lines or directory entries inside workspace_roots.
+func (m *Manager) FSRead(ctx context.Context, in FSReadInput) (FSReadResult, error) {
+	if in.StartLine < 0 || in.EndLine < 0 || (in.StartLine > 0 && in.EndLine > 0 && in.EndLine < in.StartLine) {
+		return FSReadResult{}, domain.NewError("INVALID_LINE_RANGE", "start_line and end_line must be positive 1-indexed integers with end_line >= start_line")
 	}
 
-	targetPath, wsDir, err := m.ResolveExistingTarget(ctx, args.Workspace, args.RelPath)
+	targetPath, wsDir, err := m.ResolveExistingTarget(ctx, in.Workspace, in.RelPath)
 	if err != nil {
-		return nil, err
+		return FSReadResult{}, err
 	}
 
 	fi, err := os.Stat(targetPath)
 	if err != nil {
-		return nil, err
+		return FSReadResult{}, err
 	}
 	rel, _ := filepath.Rel(wsDir, targetPath)
 
 	if fi.IsDir() {
 		entries, err := listDirectoryEntries(targetPath)
 		if err != nil {
-			return nil, err
+			return FSReadResult{}, err
 		}
-		return map[string]any{
-			"kind":      "directory",
-			"workspace": wsDir,
-			"path":      targetPath,
-			"rel_path":  filepath.ToSlash(rel),
-			"entries":   entries,
+		return FSReadResult{
+			Kind:      "directory",
+			Workspace: wsDir,
+			Path:      targetPath,
+			RelPath:   filepath.ToSlash(rel),
+			Entries:   entries,
 		}, nil
 	}
 	if !fi.Mode().IsRegular() {
-		return nil, &mcp.ToolError{
-			Code:    "FS_UNSUPPORTED_TYPE",
-			Message: "fs_read supports only regular UTF-8 files and directories",
-		}
+		return FSReadResult{}, domain.NewError("FS_UNSUPPORTED_TYPE", "fs_read supports only regular UTF-8 files and directories")
 	}
 	if fi.Size() > MaxFSReadBytes {
-		return nil, &mcp.ToolError{
-			Code:    "FS_FILE_TOO_LARGE",
-			Message: fmt.Sprintf("file size %d exceeds %d-byte fs_read limit", fi.Size(), MaxFSReadBytes),
-		}
+		return FSReadResult{}, domain.NewError("FS_FILE_TOO_LARGE", fmt.Sprintf("file size %d exceeds %d-byte fs_read limit", fi.Size(), MaxFSReadBytes))
 	}
 
 	data, err := os.ReadFile(targetPath)
 	if err != nil {
-		return nil, err
+		return FSReadResult{}, err
 	}
 	if bytes.IndexByte(data, 0x00) >= 0 || !utf8.Valid(data) {
-		return nil, &mcp.ToolError{
-			Code:    "FS_NOT_UTF8",
-			Message: "fs_read refuses binary or non-UTF-8 file contents",
-		}
+		return FSReadResult{}, domain.NewError("FS_NOT_UTF8", "fs_read refuses binary or non-UTF-8 file contents")
 	}
 
 	text := string(data)
@@ -145,12 +164,12 @@ func (m *Manager) HandleFSRead(ctx context.Context, rawArgs json.RawMessage) (an
 	totalLines := len(lines)
 
 	start := 1
-	if args.StartLine > 0 {
-		start = args.StartLine
+	if in.StartLine > 0 {
+		start = in.StartLine
 	}
 	end := totalLines
-	if args.EndLine > 0 && args.EndLine < end {
-		end = args.EndLine
+	if in.EndLine > 0 && in.EndLine < end {
+		end = in.EndLine
 	}
 
 	var sliced string
@@ -167,142 +186,114 @@ func (m *Manager) HandleFSRead(ctx context.Context, rawArgs json.RawMessage) (an
 		}
 	}
 
-	return map[string]any{
-		"kind":        "file",
-		"workspace":   wsDir,
-		"path":        targetPath,
-		"rel_path":    filepath.ToSlash(rel),
-		"size_bytes":  len(data),
-		"total_lines": totalLines,
-		"start_line":  start,
-		"end_line":    end,
-		"content":     sliced,
+	return FSReadResult{
+		Kind:       "file",
+		Workspace:  wsDir,
+		Path:       targetPath,
+		RelPath:    filepath.ToSlash(rel),
+		SizeBytes:  len(data),
+		TotalLines: totalLines,
+		StartLine:  start,
+		EndLine:    end,
+		Content:    sliced,
 	}, nil
 }
 
-// HandleFSEdit implements the `fs_edit` MCP tool (`readOnlyHint: false`).
-func (m *Manager) HandleFSEdit(ctx context.Context, rawArgs json.RawMessage) (any, error) {
-	var args struct {
-		Workspace   string `json:"workspace"`
-		RelPath     string `json:"rel_path"`
-		Target      string `json:"target"`
-		Replacement string `json:"replacement"`
-		Create      bool   `json:"create"`
-	}
-	if err := json.Unmarshal(rawArgs, &args); err != nil {
-		return nil, &mcp.ToolError{Code: "INVALID_ARGUMENTS", Message: err.Error()}
-	}
-	if !utf8.ValidString(args.Replacement) || !utf8.ValidString(args.Target) {
-		return nil, &mcp.ToolError{Code: "FS_NOT_UTF8", Message: "target and replacement must be valid UTF-8"}
+// FSEdit creates a new regular file or atomically replaces an exact unique block inside workspace_roots.
+func (m *Manager) FSEdit(ctx context.Context, in FSEditInput) (FSEditResult, error) {
+	if !utf8.ValidString(in.Replacement) || !utf8.ValidString(in.Target) {
+		return FSEditResult{}, domain.NewError("FS_NOT_UTF8", "target and replacement must be valid UTF-8")
 	}
 
-	targetPath, wsDir, err := m.ResolveEditTarget(ctx, args.Workspace, args.RelPath)
+	targetPath, wsDir, err := m.ResolveEditTarget(ctx, in.Workspace, in.RelPath)
 	if err != nil {
-		return nil, err
+		return FSEditResult{}, err
 	}
 	rel, _ := filepath.Rel(wsDir, targetPath)
 
-	if args.Create {
+	if in.Create {
 		if _, err := os.Lstat(targetPath); err == nil {
-			return nil, &mcp.ToolError{
-				Code:    "FS_ALREADY_EXISTS",
-				Message: fmt.Sprintf("file %q already exists; set create=false to edit an existing file", args.RelPath),
-			}
+			return FSEditResult{}, domain.NewError("FS_ALREADY_EXISTS", fmt.Sprintf("file %q already exists; set create=false to edit an existing file", in.RelPath))
 		} else if !errors.Is(err, os.ErrNotExist) {
-			return nil, err
+			return FSEditResult{}, err
 		}
 
 		parent := filepath.Dir(targetPath)
 		if err := os.MkdirAll(parent, 0o755); err != nil {
-			return nil, fmt.Errorf("create parent directories: %w", err)
+			return FSEditResult{}, fmt.Errorf("create parent directories: %w", err)
 		}
 		f, err := os.OpenFile(targetPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 		if err != nil {
 			if errors.Is(err, os.ErrExist) {
-				return nil, &mcp.ToolError{Code: "FS_ALREADY_EXISTS", Message: "file already exists"}
+				return FSEditResult{}, domain.NewError("FS_ALREADY_EXISTS", "file already exists")
 			}
-			return nil, err
+			return FSEditResult{}, err
 		}
-		contentBytes := []byte(args.Replacement)
+		contentBytes := []byte(in.Replacement)
 		if _, err := f.Write(contentBytes); err != nil {
 			_ = f.Close()
 			_ = os.Remove(targetPath)
-			return nil, err
+			return FSEditResult{}, err
 		}
 		if err := f.Sync(); err != nil {
 			_ = f.Close()
-			return nil, err
+			return FSEditResult{}, err
 		}
 		if err := f.Close(); err != nil {
-			return nil, err
+			return FSEditResult{}, err
 		}
-		return map[string]any{
-			"action":     "created",
-			"workspace":  wsDir,
-			"path":       targetPath,
-			"rel_path":   filepath.ToSlash(rel),
-			"size_bytes": len(contentBytes),
+		return FSEditResult{
+			Action:    "created",
+			Workspace: wsDir,
+			Path:      targetPath,
+			RelPath:   filepath.ToSlash(rel),
+			SizeBytes: len(contentBytes),
 		}, nil
 	}
 
-	if args.Target == "" {
-		return nil, &mcp.ToolError{
-			Code:    "FS_INVALID_TARGET",
-			Message: "target must be non-empty when create is false",
-		}
+	if in.Target == "" {
+		return FSEditResult{}, domain.NewError("FS_INVALID_TARGET", "target must be non-empty when create is false")
 	}
 
 	fi, err := os.Lstat(targetPath)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, &mcp.ToolError{
-				Code:    "FS_NOT_FOUND",
-				Message: fmt.Sprintf("file %q does not exist", args.RelPath),
-			}
+			return FSEditResult{}, domain.NewError("FS_NOT_FOUND", fmt.Sprintf("file %q does not exist", in.RelPath))
 		}
-		return nil, err
+		return FSEditResult{}, err
 	}
 	if fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
-		return nil, &mcp.ToolError{
-			Code:    "WORKSPACE_OUTSIDE_ROOTS",
-			Message: fmt.Sprintf("refusing to edit non-regular or symlinked file %q", args.RelPath),
-		}
+		return FSEditResult{}, domain.NewError("WORKSPACE_OUTSIDE_ROOTS", fmt.Sprintf("refusing to edit non-regular or symlinked file %q", in.RelPath))
 	}
 
 	origBytes, err := os.ReadFile(targetPath)
 	if err != nil {
-		return nil, err
+		return FSEditResult{}, err
 	}
 	if !utf8.Valid(origBytes) {
-		return nil, &mcp.ToolError{Code: "FS_NOT_UTF8", Message: "cannot apply text block edit to non-UTF-8 file"}
+		return FSEditResult{}, domain.NewError("FS_NOT_UTF8", "cannot apply text block edit to non-UTF-8 file")
 	}
 	origText := string(origBytes)
 
-	matches := strings.Count(origText, args.Target)
+	matches := strings.Count(origText, in.Target)
 	if matches == 0 {
-		return nil, &mcp.ToolError{
-			Code:    "FS_TARGET_NOT_FOUND",
-			Message: fmt.Sprintf("target block was not found in %q", args.RelPath),
-		}
+		return FSEditResult{}, domain.NewError("FS_TARGET_NOT_FOUND", fmt.Sprintf("target block was not found in %q", in.RelPath))
 	}
 	if matches > 1 {
-		return nil, &mcp.ToolError{
-			Code:    "FS_TARGET_AMBIGUOUS",
-			Message: fmt.Sprintf("target block matched %d locations in %q; supply a larger unique block", matches, args.RelPath),
-		}
+		return FSEditResult{}, domain.NewError("FS_TARGET_AMBIGUOUS", fmt.Sprintf("target block matched %d locations in %q; supply a larger unique block", matches, in.RelPath))
 	}
 
-	updated := strings.Replace(origText, args.Target, args.Replacement, 1)
+	updated := strings.Replace(origText, in.Target, in.Replacement, 1)
 	if err := writeFileAtomicPerm(targetPath, []byte(updated), fi.Mode().Perm()); err != nil {
-		return nil, err
+		return FSEditResult{}, err
 	}
 
-	return map[string]any{
-		"action":     "edited",
-		"workspace":  wsDir,
-		"path":       targetPath,
-		"rel_path":   filepath.ToSlash(rel),
-		"size_bytes": len(updated),
+	return FSEditResult{
+		Action:    "edited",
+		Workspace: wsDir,
+		Path:      targetPath,
+		RelPath:   filepath.ToSlash(rel),
+		SizeBytes: len(updated),
 	}, nil
 }
 

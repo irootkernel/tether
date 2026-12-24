@@ -6,7 +6,7 @@ import (
 	"regexp"
 	"strings"
 
-	"tether/internal/mcp"
+	"tether/internal/domain"
 )
 
 var (
@@ -48,7 +48,7 @@ func ValidateCommandCommitGate(command string, isRoadmapRepo, allowTaskCommit bo
 	}
 
 	if !allowTaskCommit && !hasGateEnv {
-		return &mcp.ToolError{
+		return &domain.Error{
 			Code:    "COMMIT_GATE_DENIED",
 			Message: "direct `git commit` inside an Aquarium roadmap repository is blocked; call `aquarium_load(skill=\"task-commit\")` and pass `allow_task_commit: true` with a compliant [HEADER] subject and Aquarium-Workflow/Aquarium-Epic/Aquarium-Task trailers",
 		}
@@ -57,7 +57,7 @@ func ValidateCommandCommitGate(command string, isRoadmapRepo, allowTaskCommit bo
 	for _, seg := range commitSegs {
 		msg, ok := extractCommitMessageFromTokens(seg, command)
 		if !ok {
-			return &mcp.ToolError{
+			return &domain.Error{
 				Code:    "COMMIT_GATE_DENIED",
 				Message: "authorized `git commit` in term_exec must provide an explicit inline commit message (`-m` or `-F - << EOF`) with [HEADER] subject and Aquarium-* trailers",
 			}
@@ -73,26 +73,26 @@ func ValidateCommandCommitGate(command string, isRoadmapRepo, allowTaskCommit bo
 func ValidateAquariumCommitMessage(raw string) error {
 	normalized := strings.TrimSpace(strings.ReplaceAll(raw, "\r\n", "\n"))
 	if normalized == "" {
-		return &mcp.ToolError{Code: "COMMIT_GATE_DENIED", Message: "commit message cannot be empty"}
+		return &domain.Error{Code: "COMMIT_GATE_DENIED", Message: "commit message cannot be empty"}
 	}
 	lines := strings.Split(normalized, "\n")
 	subject := strings.TrimSpace(lines[0])
 
 	if !approvedHeaderRe.MatchString(subject) {
-		return &mcp.ToolError{
+		return &domain.Error{
 			Code:    "COMMIT_GATE_DENIED",
 			Message: "commit subject must start with an approved header ([FEAT], [FIX], [DEV], [TEST], [DOC], [CI], [REL], [INT])",
 		}
 	}
 	if primaryIDInSubj.MatchString(subject) {
-		return &mcp.ToolError{
+		return &domain.Error{
 			Code:    "COMMIT_GATE_DENIED",
 			Message: "commit subject must not include primary EPIC-NNN or TASK-NNN identifiers; place them in Aquarium-* trailers",
 		}
 	}
 	if strings.HasPrefix(subject, "[REL] ") {
 		if !relSubjectRe.MatchString(subject) {
-			return &mcp.ToolError{
+			return &domain.Error{
 				Code:    "COMMIT_GATE_DENIED",
 				Message: "release commits must use exact subject `[REL] Release v<version>`",
 			}
@@ -113,7 +113,7 @@ func ValidateAquariumCommitMessage(raw string) error {
 		}
 	}
 	if wfIdx < 0 || epicIdx < 0 || taskIdx < 0 || wfIdx >= epicIdx || epicIdx >= taskIdx {
-		return &mcp.ToolError{
+		return &domain.Error{
 			Code:    "COMMIT_GATE_DENIED",
 			Message: "commit message must end with ordered `Aquarium-Workflow:`, `Aquarium-Epic:`, and `Aquarium-Task:` trailers",
 		}

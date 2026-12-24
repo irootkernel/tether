@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"tether/internal/config"
-	"tether/internal/mcp"
+	"tether/internal/domain"
 )
 
 // CoreRuntime implements Runtime against `herdr-core` (`hc`, `TETHER_HC_BIN` seam) using `--label owner=tether` isolation.
@@ -43,7 +43,7 @@ func (r *CoreRuntime) binary() string {
 
 func (r *CoreRuntime) execJSON(ctx context.Context, subArgs ...string) ([]byte, error) {
 	if len(subArgs) > 0 && subArgs[0] == "server" {
-		return nil, &mcp.ToolError{
+		return nil, &domain.Error{
 			Code:    "HERDR_CORE_FORBIDDEN_ACTION",
 			Message: "tether never starts or stops the herdr-core server",
 		}
@@ -66,7 +66,7 @@ func (r *CoreRuntime) execJSON(ctx context.Context, subArgs ...string) ([]byte, 
 		if msg == "" {
 			msg = err.Error()
 		}
-		return nil, &mcp.ToolError{
+		return nil, &domain.Error{
 			Code:    "HERDR_CORE_EXEC_FAILED",
 			Message: fmt.Sprintf("hc %s failed: %s", subArgs[0], msg),
 		}
@@ -174,7 +174,7 @@ func (r *CoreRuntime) Open(ctx context.Context, req OpenRequest, _ []string, _ c
 
 	var created rawHCTerminal
 	if err := json.Unmarshal(stdout, &created); err != nil || created.ID == "" {
-		return PaneInfo{}, &mcp.ToolError{
+		return PaneInfo{}, &domain.Error{
 			Code:    "HERDR_CORE_PROTOCOL_ERROR",
 			Message: "hc run did not return a valid terminal id",
 		}
@@ -205,7 +205,7 @@ func (r *CoreRuntime) verifyVisibleTerminal(ctx context.Context, target string, 
 			return p, nil
 		}
 	}
-	return PaneInfo{}, &mcp.ToolError{
+	return PaneInfo{}, &domain.Error{
 		Code:    "HERDR_PANE_NOT_FOUND",
 		Message: fmt.Sprintf("herdr-core terminal %q was not found in scoped workspace/agent view", target),
 	}
@@ -270,7 +270,7 @@ func (r *CoreRuntime) Send(ctx context.Context, req SendRequest, roots []string,
 		return SendResult{}, err
 	}
 	if !term.OwnedByTether && !req.AllowExternal {
-		return SendResult{}, &mcp.ToolError{
+		return SendResult{}, &domain.Error{
 			Code:    "HERDR_NOT_OWNED",
 			Message: fmt.Sprintf("herdr-core terminal %q does not carry label owner=tether; pass allow_external=true to authorize mutating an external terminal", req.Target),
 		}
@@ -301,7 +301,7 @@ func (r *CoreRuntime) Close(ctx context.Context, req CloseRequest, roots []strin
 		return CloseResult{}, err
 	}
 	if !term.OwnedByTether && !req.AllowExternal {
-		return CloseResult{}, &mcp.ToolError{
+		return CloseResult{}, &domain.Error{
 			Code:    "HERDR_NOT_OWNED",
 			Message: fmt.Sprintf("herdr-core terminal %q does not carry label owner=tether; pass allow_external=true to authorize closing an external terminal", req.Target),
 		}

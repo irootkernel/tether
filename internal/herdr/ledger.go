@@ -22,11 +22,15 @@ type ledgerFile struct {
 	Panes map[string]OwnedPaneEntry `json:"panes"`
 }
 
-// Ledger persists tether's herdr-tui ownership set at <TETHER_HOME>/state/herdr-owned.json (0600) across daemon restarts.
+// Ledger persists tether's herdr-tui ownership set at <TETHER_HOME>/state/herdr-owned.json (0600) with stat-validated memory caching.
 type Ledger struct {
-	mu    sync.Mutex
-	home  string
-	clock func() time.Time
+	mu      sync.Mutex
+	home    string
+	clock   func() time.Time
+	cached  map[string]OwnedPaneEntry
+	modTime time.Time
+	size    int64
+	loaded  bool
 }
 
 // NewLedger creates an ownership ledger rooted at home.
@@ -40,20 +44,26 @@ func NewLedger(home string, clock func() time.Time) *Ledger {
 	}
 }
 
-// IsOwned reports whether paneID is recorded as owned by tether (performing zero writes if the ledger is absent).
-func (l *Ledger) IsOwned(paneID string) (bool, error) {
+// Lookup returns the OwnedPaneEntry if paneID is recorded as owned by tether (performing zero writes if absent).
+func (l *Ledger) Lookup(paneID string) (OwnedPaneEntry, bool, error) {
 	if paneID == "" {
-		return false, nil
+		return OwnedPaneEntry{}, false, nil
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	lf, err := l.loadLocked()
+	panes, err := l.loadLocked()
 	if err != nil {
-		return false, err
+		return OwnedPaneEntry{}, false, err
 	}
-	_, ok := lf.Panes[paneID]
-	return ok, nil
+	entry, ok := panes[paneID]
+	return entry, ok, nil
+}
+
+// IsOwned reports whether paneID is recorded as owned by tether.
+func (l *Ledger) IsOwned(paneID string) (bool, error) {
+	_, ok, err := l.Lookup(paneID)
+	return ok, err
 }
 
 // Snapshot returns a copy of all owned pane IDs without mutating disk.
@@ -61,18 +71,18 @@ func (l *Ledger) Snapshot() (map[string]OwnedPaneEntry, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	lf, err := l.loadLocked()
+	panes, err := l.loadLocked()
 	if err != nil {
 		return nil, err
 	}
-	out := make(map[string]OwnedPaneEntry, len(lf.Panes))
-	for k, v := range lf.Panes {
+	out := make(map[string]OwnedPaneEntry, len(panes))
+	for k, v := range panes {
 		out[k] = v
 	}
 	return out, nil
 }
 
-// Record marks paneID as owned by tether and persists state/herdr-owned.json atomically with mode 0600.
+// Record marks paneID as owned by tether and persists state/herdr-owned.json atomically with write-through cache update.
 func (l *Ledger) Record(paneID, workspacePath string) error {
 	if paneID == "" {
 		return errors.New("pane_id must not be empty")
@@ -80,16 +90,20 @@ func (l *Ledger) Record(paneID, workspacePath string) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	lf, err := l.loadLocked()
+	panes, err := l.loadLocked()
 	if err != nil {
 		return err
 	}
-	lf.Panes[paneID] = OwnedPaneEntry{
+	next := make(map[string]OwnedPaneEntry, len(panes)+1)
+	for k, v := range panes {
+		next[k] = v
+	}
+	next[paneID] = OwnedPaneEntry{
 		PaneID:    paneID,
 		Workspace: workspacePath,
 		CreatedAt: l.clock().UTC().Format(time.RFC3339),
 	}
-	return l.saveLocked(lf)
+	return l.saveLocked(next)
 }
 
 // Remove deletes paneID from the ownership ledger if present.
@@ -100,53 +114,82 @@ func (l *Ledger) Remove(paneID string) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	lf, err := l.loadLocked()
+	panes, err := l.loadLocked()
 	if err != nil {
 		return err
 	}
-	if _, exists := lf.Panes[paneID]; !exists {
+	if _, exists := panes[paneID]; !exists {
 		return nil
 	}
-	delete(lf.Panes, paneID)
-	return l.saveLocked(lf)
+	next := make(map[string]OwnedPaneEntry, len(panes))
+	for k, v := range panes {
+		if k != paneID {
+			next[k] = v
+		}
+	}
+	return l.saveLocked(next)
 }
 
-func (l *Ledger) loadLocked() (ledgerFile, error) {
+func (l *Ledger) loadLocked() (map[string]OwnedPaneEntry, error) {
 	p := config.HerdrLedgerPath(l.home)
 	fi, err := os.Lstat(p)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return ledgerFile{Panes: map[string]OwnedPaneEntry{}}, nil
+			l.cached = map[string]OwnedPaneEntry{}
+			l.modTime = time.Time{}
+			l.size = 0
+			l.loaded = true
+			return l.cached, nil
 		}
-		return ledgerFile{}, err
+		return nil, err
 	}
 	if fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
-		return ledgerFile{}, fmt.Errorf("herdr ledger %s must be a non-symlink regular file", p)
+		return nil, fmt.Errorf("herdr ledger %s must be a non-symlink regular file", p)
 	}
 	if fi.Mode().Perm()&0o077 != 0 {
-		return ledgerFile{}, fmt.Errorf("herdr ledger %s has insecure permissions %04o (expected 0600)", p, fi.Mode().Perm())
+		return nil, fmt.Errorf("herdr ledger %s has insecure permissions %04o (expected 0600)", p, fi.Mode().Perm())
 	}
+	if l.loaded && fi.ModTime().Equal(l.modTime) && fi.Size() == l.size {
+		return l.cached, nil
+	}
+
 	raw, err := os.ReadFile(p)
 	if err != nil {
-		return ledgerFile{}, err
+		return nil, err
 	}
 	var lf ledgerFile
 	if err := json.Unmarshal(raw, &lf); err != nil {
-		return ledgerFile{}, fmt.Errorf("parse herdr ledger: %w", err)
+		return nil, fmt.Errorf("parse herdr ledger: %w", err)
 	}
 	if lf.Panes == nil {
 		lf.Panes = map[string]OwnedPaneEntry{}
 	}
-	return lf, nil
+	l.cached = lf.Panes
+	l.modTime = fi.ModTime()
+	l.size = fi.Size()
+	l.loaded = true
+	return l.cached, nil
 }
 
-func (l *Ledger) saveLocked(lf ledgerFile) error {
+func (l *Ledger) saveLocked(panes map[string]OwnedPaneEntry) error {
 	if err := config.EnsureHomeDirs(l.home, "state"); err != nil {
 		return err
 	}
-	raw, err := json.MarshalIndent(lf, "", "  ")
+	raw, err := json.MarshalIndent(ledgerFile{Panes: panes}, "", "  ")
 	if err != nil {
 		return err
 	}
-	return config.WriteFileAtomic0600(config.HerdrLedgerPath(l.home), append(raw, '\n'))
+	p := config.HerdrLedgerPath(l.home)
+	if err := config.WriteFileAtomic0600(p, append(raw, '\n')); err != nil {
+		return err
+	}
+	if fi, err := os.Lstat(p); err == nil {
+		l.cached = panes
+		l.modTime = fi.ModTime()
+		l.size = fi.Size()
+		l.loaded = true
+	} else {
+		l.loaded = false
+	}
+	return nil
 }

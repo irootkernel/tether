@@ -3,7 +3,6 @@ package herdr
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -12,9 +11,7 @@ import (
 	"time"
 
 	"tether/internal/config"
-	"tether/internal/daemon"
-	"tether/internal/mcp"
-	"tether/internal/workspace"
+	"tether/internal/domain"
 )
 
 const (
@@ -22,7 +19,7 @@ const (
 	RuntimeCore = "core"
 )
 
-// PaneInfo normalizes a herdr-tui pane or herdr-core terminal entry for MCP callers.
+// PaneInfo normalizes a herdr-tui pane or herdr-core terminal entry.
 type PaneInfo struct {
 	Target        string            `json:"target"`
 	Runtime       string            `json:"runtime"`
@@ -35,7 +32,27 @@ type PaneInfo struct {
 	OwnedByTether bool              `json:"owned_by_tether"`
 }
 
-// OpenRequest describes `herdr_open` parameters after workspace resolution.
+// ListPanesInput describes typed domain parameters for listing panes/terminals.
+type ListPanesInput struct {
+	Runtime string `json:"runtime"`
+}
+
+// ListPanesResult is the typed domain output for listing panes/terminals.
+type ListPanesResult struct {
+	Runtime string     `json:"runtime"`
+	Panes   []PaneInfo `json:"panes"`
+}
+
+// OpenPaneInput describes typed domain parameters for opening a pane/terminal.
+type OpenPaneInput struct {
+	Runtime     string `json:"runtime"`
+	Workspace   string `json:"workspace"`
+	WorkspaceID string `json:"workspace_id"`
+	Name        string `json:"name"`
+	Command     string `json:"command"`
+}
+
+// OpenRequest describes `Open` parameters after workspace resolution.
 type OpenRequest struct {
 	WorkspaceDir string
 	WorkspaceID  string
@@ -43,7 +60,14 @@ type OpenRequest struct {
 	Command      string
 }
 
-// ReadRequest describes `herdr_read` parameters.
+// ReadPaneInput describes typed domain parameters for reading scrollback.
+type ReadPaneInput struct {
+	Runtime string `json:"runtime"`
+	Target  string `json:"target"`
+	Lines   int    `json:"lines"`
+}
+
+// ReadRequest describes runtime-level scrollback parameters.
 type ReadRequest struct {
 	Target string
 	Lines  int
@@ -58,7 +82,16 @@ type ReadResult struct {
 	Text    string   `json:"text"`
 }
 
-// SendRequest describes `herdr_send` parameters.
+// SendPaneInput describes typed domain parameters for sending input to a pane/terminal.
+type SendPaneInput struct {
+	Runtime       string `json:"runtime"`
+	Target        string `json:"target"`
+	Input         string `json:"input"`
+	Wait          bool   `json:"wait"`
+	AllowExternal bool   `json:"allow_external"`
+}
+
+// SendRequest describes runtime-level send parameters.
 type SendRequest struct {
 	Target        string
 	Input         string
@@ -66,7 +99,7 @@ type SendRequest struct {
 	AllowExternal bool
 }
 
-// SendResult summarizes a `herdr_send` execution.
+// SendResult summarizes a pane input execution.
 type SendResult struct {
 	Target     string      `json:"target"`
 	Runtime    string      `json:"runtime"`
@@ -74,13 +107,20 @@ type SendResult struct {
 	Scrollback *ReadResult `json:"scrollback,omitempty"`
 }
 
-// CloseRequest describes `herdr_close` parameters.
+// ClosePaneInput describes typed domain parameters for closing a pane/terminal.
+type ClosePaneInput struct {
+	Runtime       string `json:"runtime"`
+	Target        string `json:"target"`
+	AllowExternal bool   `json:"allow_external"`
+}
+
+// CloseRequest describes runtime-level close parameters.
 type CloseRequest struct {
 	Target        string
 	AllowExternal bool
 }
 
-// CloseResult summarizes a `herdr_close` execution.
+// CloseResult summarizes a pane close execution.
 type CloseResult struct {
 	Target  string `json:"target"`
 	Runtime string `json:"runtime"`
@@ -114,8 +154,26 @@ func defaultCLIRunner(ctx context.Context, bin string, args []string, env []stri
 }
 
 func scrubbedRuntimeEnv(base []string, extra ...string) []string {
-	env := daemon.ScrubEnv(base)
+	env := domain.ScrubProcessEnv(base)
 	return append(env, extra...)
+}
+
+func isWithinRoots(realTarget string, canonicalRoots []string) bool {
+	realTarget = filepath.Clean(realTarget)
+	for _, root := range canonicalRoots {
+		root = filepath.Clean(root)
+		if realTarget == root {
+			return true
+		}
+		prefix := root + string(filepath.Separator)
+		if root == string(filepath.Separator) {
+			prefix = string(filepath.Separator)
+		}
+		if strings.HasPrefix(realTarget, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 func pathWithinRoots(p string, roots []string) bool {
@@ -124,19 +182,19 @@ func pathWithinRoots(p string, roots []string) bool {
 		return false
 	}
 	if real, err := filepath.EvalSymlinks(trimmed); err == nil {
-		return workspace.IsWithinRoots(real, roots)
+		return isWithinRoots(real, roots)
 	}
-	return workspace.IsWithinRoots(filepath.Clean(trimmed), roots)
+	return isWithinRoots(filepath.Clean(trimmed), roots)
 }
 
-// Manager dispatches the 5 `herdr_*` MCP tools across registered runtimes (`tui` default and `core`).
+// Manager dispatches transport-neutral `herdr` operations across registered runtimes (`tui` default and `core`).
 type Manager struct {
-	wsMgr    *workspace.Manager
+	wsPort   domain.WorkspacePort
 	runtimes map[string]Runtime
 }
 
-// NewManager constructs a unified Herdr MCP dispatcher with the herdr-tui adapter registered by default.
-func NewManager(home string, wsMgr *workspace.Manager, getenv func(string) string, runner CLIRunner, clock func() time.Time) *Manager {
+// NewManager constructs a transport-independent Herdr domain service with herdr-tui (default) and herdr-core (hc).
+func NewManager(home string, wsPort domain.WorkspacePort, getenv func(string) string, runner CLIRunner, clock func() time.Time) *Manager {
 	if getenv == nil {
 		getenv = os.Getenv
 	}
@@ -147,17 +205,16 @@ func NewManager(home string, wsMgr *workspace.Manager, getenv func(string) strin
 	tui := NewTUIRuntime(ledger, getenv, runner)
 	core := NewCoreRuntime(getenv, runner)
 
-	m := &Manager{
-		wsMgr: wsMgr,
+	return &Manager{
+		wsPort: wsPort,
 		runtimes: map[string]Runtime{
 			RuntimeTUI:  tui,
 			RuntimeCore: core,
 		},
 	}
-	return m
 }
 
-// RegisterRuntime adds or replaces a named herdr runtime adapter (such as "core").
+// RegisterRuntime adds or replaces a named herdr runtime adapter.
 func (m *Manager) RegisterRuntime(rt Runtime) {
 	m.runtimes[rt.Name()] = rt
 }
@@ -171,102 +228,71 @@ func (m *Manager) selectRuntime(requested string, cfg config.Config) (Runtime, e
 		name = RuntimeTUI
 	}
 	if name != RuntimeTUI && name != RuntimeCore {
-		return nil, &mcp.ToolError{
-			Code:    "HERDR_INVALID_RUNTIME",
-			Message: fmt.Sprintf("unsupported herdr runtime %q (expected \"tui\" or \"core\")", name),
-		}
+		return nil, domain.NewError("HERDR_INVALID_RUNTIME", fmt.Sprintf("unsupported herdr runtime %q (expected \"tui\" or \"core\")", name))
 	}
 	rt, ok := m.runtimes[name]
 	if !ok || rt == nil {
-		return nil, &mcp.ToolError{
-			Code:    "HERDR_RUNTIME_UNAVAILABLE",
-			Message: fmt.Sprintf("herdr runtime %q is not enabled", name),
-		}
+		return nil, domain.NewError("HERDR_RUNTIME_UNAVAILABLE", fmt.Sprintf("herdr runtime %q is not enabled", name))
 	}
 	return rt, nil
 }
 
-// HandleList implements the `herdr_list` MCP tool (`readOnlyHint: true`).
-func (m *Manager) HandleList(ctx context.Context, rawArgs json.RawMessage) (any, error) {
-	var args struct {
-		Runtime string `json:"runtime"`
-	}
-	if len(rawArgs) > 0 {
-		if err := json.Unmarshal(rawArgs, &args); err != nil {
-			return nil, &mcp.ToolError{Code: "INVALID_ARGUMENTS", Message: err.Error()}
-		}
-	}
-	roots, cfg, err := m.wsMgr.CanonicalRoots()
+// ListPanes lists workspace-scoped or tether-owned panes/terminals on the selected runtime.
+func (m *Manager) ListPanes(ctx context.Context, in ListPanesInput) (ListPanesResult, error) {
+	roots, cfg, err := m.wsPort.CanonicalRoots()
 	if err != nil {
-		return nil, err
+		return ListPanesResult{}, err
 	}
-	rt, err := m.selectRuntime(args.Runtime, cfg)
+	rt, err := m.selectRuntime(in.Runtime, cfg)
 	if err != nil {
-		return nil, err
+		return ListPanesResult{}, err
 	}
 	panes, err := rt.List(ctx, roots, cfg)
 	if err != nil {
-		return nil, err
+		return ListPanesResult{}, err
 	}
 	if panes == nil {
 		panes = []PaneInfo{}
 	}
-	return map[string]any{
-		"runtime": rt.Name(),
-		"panes":   panes,
+	return ListPanesResult{
+		Runtime: rt.Name(),
+		Panes:   panes,
 	}, nil
 }
 
-// HandleOpen implements the `herdr_open` MCP tool (`readOnlyHint: false`).
-func (m *Manager) HandleOpen(ctx context.Context, rawArgs json.RawMessage) (any, error) {
-	var args struct {
-		Runtime     string `json:"runtime"`
-		Workspace   string `json:"workspace"`
-		WorkspaceID string `json:"workspace_id"`
-		Name        string `json:"name"`
-		Command     string `json:"command"`
-	}
-	if err := json.Unmarshal(rawArgs, &args); err != nil {
-		return nil, &mcp.ToolError{Code: "INVALID_ARGUMENTS", Message: err.Error()}
-	}
-	wsDir, roots, cfg, err := m.wsMgr.ResolveWorkspace(ctx, args.Workspace)
+// OpenPane opens a new tether-owned pane/terminal inside a resolved workspace.
+func (m *Manager) OpenPane(ctx context.Context, in OpenPaneInput) (PaneInfo, error) {
+	wsDir, roots, cfg, err := m.wsPort.ResolveWorkspace(ctx, in.Workspace)
 	if err != nil {
-		return nil, err
+		return PaneInfo{}, err
 	}
-	rt, err := m.selectRuntime(args.Runtime, cfg)
+	rt, err := m.selectRuntime(in.Runtime, cfg)
 	if err != nil {
-		return nil, err
+		return PaneInfo{}, err
 	}
 	return rt.Open(ctx, OpenRequest{
 		WorkspaceDir: wsDir,
-		WorkspaceID:  args.WorkspaceID,
-		Name:         args.Name,
-		Command:      args.Command,
+		WorkspaceID:  in.WorkspaceID,
+		Name:         in.Name,
+		Command:      in.Command,
 	}, roots, cfg)
 }
 
-// HandleRead implements the `herdr_read` MCP tool (`readOnlyHint: true`).
-func (m *Manager) HandleRead(ctx context.Context, rawArgs json.RawMessage) (any, error) {
-	var args struct {
-		Runtime string `json:"runtime"`
-		Target  string `json:"target"`
-		Lines   int    `json:"lines"`
+// ReadPane reads bounded unwrapped scrollback from an explicit pane/terminal ID.
+func (m *Manager) ReadPane(ctx context.Context, in ReadPaneInput) (ReadResult, error) {
+	target := strings.TrimSpace(in.Target)
+	if target == "" {
+		return ReadResult{}, domain.NewError("INVALID_ARGUMENTS", "explicit target pane/terminal ID is required")
 	}
-	if err := json.Unmarshal(rawArgs, &args); err != nil {
-		return nil, &mcp.ToolError{Code: "INVALID_ARGUMENTS", Message: err.Error()}
-	}
-	if strings.TrimSpace(args.Target) == "" {
-		return nil, &mcp.ToolError{Code: "INVALID_ARGUMENTS", Message: "explicit target pane/terminal ID is required"}
-	}
-	roots, cfg, err := m.wsMgr.CanonicalRoots()
+	roots, cfg, err := m.wsPort.CanonicalRoots()
 	if err != nil {
-		return nil, err
+		return ReadResult{}, err
 	}
-	rt, err := m.selectRuntime(args.Runtime, cfg)
+	rt, err := m.selectRuntime(in.Runtime, cfg)
 	if err != nil {
-		return nil, err
+		return ReadResult{}, err
 	}
-	lines := args.Lines
+	lines := in.Lines
 	if lines <= 0 {
 		lines = cfg.ScrollbackLines
 	}
@@ -274,65 +300,49 @@ func (m *Manager) HandleRead(ctx context.Context, rawArgs json.RawMessage) (any,
 		lines = 10000
 	}
 	return rt.Read(ctx, ReadRequest{
-		Target: strings.TrimSpace(args.Target),
+		Target: target,
 		Lines:  lines,
 	}, roots, cfg)
 }
 
-// HandleSend implements the `herdr_send` MCP tool (`readOnlyHint: false`).
-func (m *Manager) HandleSend(ctx context.Context, rawArgs json.RawMessage) (any, error) {
-	var args struct {
-		Runtime       string `json:"runtime"`
-		Target        string `json:"target"`
-		Input         string `json:"input"`
-		Wait          bool   `json:"wait"`
-		AllowExternal bool   `json:"allow_external"`
+// SendPane sends input to a tether-owned (or allow_external: true) pane/terminal.
+func (m *Manager) SendPane(ctx context.Context, in SendPaneInput) (SendResult, error) {
+	target := strings.TrimSpace(in.Target)
+	if target == "" {
+		return SendResult{}, domain.NewError("INVALID_ARGUMENTS", "explicit target pane/terminal ID is required")
 	}
-	if err := json.Unmarshal(rawArgs, &args); err != nil {
-		return nil, &mcp.ToolError{Code: "INVALID_ARGUMENTS", Message: err.Error()}
-	}
-	if strings.TrimSpace(args.Target) == "" {
-		return nil, &mcp.ToolError{Code: "INVALID_ARGUMENTS", Message: "explicit target pane/terminal ID is required"}
-	}
-	roots, cfg, err := m.wsMgr.CanonicalRoots()
+	roots, cfg, err := m.wsPort.CanonicalRoots()
 	if err != nil {
-		return nil, err
+		return SendResult{}, err
 	}
-	rt, err := m.selectRuntime(args.Runtime, cfg)
+	rt, err := m.selectRuntime(in.Runtime, cfg)
 	if err != nil {
-		return nil, err
+		return SendResult{}, err
 	}
 	return rt.Send(ctx, SendRequest{
-		Target:        strings.TrimSpace(args.Target),
-		Input:         args.Input,
-		Wait:          args.Wait,
-		AllowExternal: args.AllowExternal,
+		Target:        target,
+		Input:         in.Input,
+		Wait:          in.Wait,
+		AllowExternal: in.AllowExternal,
 	}, roots, cfg)
 }
 
-// HandleClose implements the `herdr_close` MCP tool (`readOnlyHint: false`, `destructiveHint: true`).
-func (m *Manager) HandleClose(ctx context.Context, rawArgs json.RawMessage) (any, error) {
-	var args struct {
-		Runtime       string `json:"runtime"`
-		Target        string `json:"target"`
-		AllowExternal bool   `json:"allow_external"`
+// ClosePane closes a tether-owned (or allow_external: true) pane/terminal cleanly.
+func (m *Manager) ClosePane(ctx context.Context, in ClosePaneInput) (CloseResult, error) {
+	target := strings.TrimSpace(in.Target)
+	if target == "" {
+		return CloseResult{}, domain.NewError("INVALID_ARGUMENTS", "explicit target pane/terminal ID is required")
 	}
-	if err := json.Unmarshal(rawArgs, &args); err != nil {
-		return nil, &mcp.ToolError{Code: "INVALID_ARGUMENTS", Message: err.Error()}
-	}
-	if strings.TrimSpace(args.Target) == "" {
-		return nil, &mcp.ToolError{Code: "INVALID_ARGUMENTS", Message: "explicit target pane/terminal ID is required"}
-	}
-	roots, cfg, err := m.wsMgr.CanonicalRoots()
+	roots, cfg, err := m.wsPort.CanonicalRoots()
 	if err != nil {
-		return nil, err
+		return CloseResult{}, err
 	}
-	rt, err := m.selectRuntime(args.Runtime, cfg)
+	rt, err := m.selectRuntime(in.Runtime, cfg)
 	if err != nil {
-		return nil, err
+		return CloseResult{}, err
 	}
 	return rt.Close(ctx, CloseRequest{
-		Target:        strings.TrimSpace(args.Target),
-		AllowExternal: args.AllowExternal,
+		Target:        target,
+		AllowExternal: in.AllowExternal,
 	}, roots, cfg)
 }

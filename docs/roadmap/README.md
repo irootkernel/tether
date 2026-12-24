@@ -44,6 +44,7 @@ Epic status is independent of child task status. Completing every child task doe
 | Task | Title | Summary | Status | Depends On |
 | --- | --- | --- | --- | --- |
 | TASK-001 | Bootstrap repository environment, canonical 8-role `docs/` tree, and walking-skeleton `Makefile` | Establish root `AGENTS.md`, `TESTING.md` (`aquarium-test-contract/v1`), `.gaori/tester.yaml`, `.mulgae/config.yaml` (`security` required), `config.template.yaml`, `docs/` 8-role structure, directory `AGENTS.md` guides, paired `skills/use-tether` scaffold, and green `make test-prepare` / `make test-unit` / `make test-int` walking skeleton. | Completed | — |
+| TASK-013 | Refactor internal packages to strict Clean Architecture and optimize hot-path I/O & locking | Introduce transport-neutral `internal/domain` and `internal/app` composition root, decouple `internal/workspace` / `internal/herdr` / `internal/room` from HTTP and MCP JSON transport types, split `oauth` and `room` responsibilities, and optimize workspace alias TTL caching, stat-validated OAuth token store reads, 1-subprocess owned `herdr-tui` mutations, and out-of-lock room JSONL persistence with bounded concluded-room eviction. | Completed | TASK-012 |
 
 ## EPIC-001: Establish TIDE-CLI/TIDE-1 Surface, ~/.root-kernel/tether Home, Dual UDS/Loopback Daemon Lifecycle, and Ginkgo/pytest Harness
 
