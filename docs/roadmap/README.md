@@ -34,7 +34,7 @@ Epic status is independent of child task status. Completing every child task doe
 | EPIC-003 | Implement 2-tier workspace_roots containment, fs_read/fs_edit, login-shell term_exec, task-commit guard, and aquarium_load bridge | Completed |
 | EPIC-004 | Implement dual herdr-tui (default) and herdr-core (hc) terminal adapters with focus safety and ownership-ledger isolation | Completed |
 | EPIC-005 | Implement Rendezvous room multi-session debate broker (MCP + UDS CLI), finalize paired use-tether skill, and qualify v0.1.0 | Completed |
-| EPIC-006 | Align multi-session herdr-tui (0.9.5+) and Herdr Desktop herdr-core (hc 0.1.20+) runtime adapters | In Review |
+| EPIC-006 | Align multi-session herdr-tui (0.9.5+) and Herdr Desktop herdr-core (hc 0.1.20+) runtime adapters | Completed |
 
 ## EPIC-000: Independent Tasks
 
@@ -140,7 +140,7 @@ Implement `internal/room` conforming to [`docs/specs/rendezvous-room-protocol.md
 
 ## EPIC-006: Align Multi-Session `herdr-tui` (`0.9.5+`) and Herdr Desktop `herdr-core` (`hc 0.1.20+`) Runtime Adapters
 
-**Status:** `In Review`
+**Status:** `Completed`
 
 **Depends On:** EPIC-004
 
