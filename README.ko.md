@@ -21,7 +21,7 @@
 # TIDE-CLI 및 TIDE-1 인트로스펙션
 tether version [--json | --contract --json]
 tether doctor [--json | --contract --json]
-tether config <show | init | reset> [--json]
+tether config <show | init | reset [--dry-run | --yes]> [--json]
 tether clean (--older-than <Nd> | --all) [--dry-run] [--json]
 
 # 데몬 및 OAuth 2.1 단일 사용자 페어링 (Tailscale Funnel + Gemini '+ 맞춤' 연동)

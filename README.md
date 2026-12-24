@@ -21,7 +21,7 @@ Like a deep-sea ROV umbilical cable (**tether**) linking a surface vessel (Gemin
 # TIDE-CLI & TIDE-1 introspection
 tether version [--json | --contract --json]
 tether doctor [--json | --contract --json]
-tether config <show | init | reset> [--json]
+tether config <show | init | reset [--dry-run | --yes]> [--json]
 tether clean (--older-than <Nd> | --all) [--dry-run] [--json]
 
 # Daemon & OAuth 2.1 single-owner pairing (for Tailscale Funnel + Gemini Custom MCP)
