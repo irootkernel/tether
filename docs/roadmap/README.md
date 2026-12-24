@@ -35,7 +35,7 @@ Epic status is independent of child task status. Completing every child task doe
 | EPIC-004 | Implement dual herdr-tui (default) and herdr-core (hc) terminal adapters with focus safety and ownership-ledger isolation | Completed |
 | EPIC-005 | Implement Rendezvous room multi-session debate broker (MCP + UDS CLI), finalize paired use-tether skill, and qualify v0.1.0 | Completed |
 | EPIC-006 | Align multi-session herdr-tui (0.9.5+) and Herdr Desktop herdr-core (hc 0.1.20+) runtime adapters | Completed |
-| EPIC-007 | Implement interactive tether init (Tab path completion), macOS launchd auto-start, and managed Tailscale Funnel port switching | Planned |
+| EPIC-007 | Implement interactive tether init (Tab path completion), macOS launchd auto-start, and managed Tailscale Funnel port switching | In Progress |
 
 ## EPIC-000: Independent Tasks
 
@@ -157,7 +157,7 @@ Align `internal/herdr` and the five `herdr_*` MCP schemas with live upstream `he
 
 ## EPIC-007: Implement Interactive `tether init` (Tab Path Completion), macOS `launchd` Auto-Start, and Managed Tailscale Funnel Port Switching
 
-**Status:** `Planned`
+**Status:** `In Progress`
 
 **Depends On:** EPIC-001; EPIC-002; EPIC-006
 
@@ -168,5 +168,5 @@ Deliver an interactive `tether init` onboarding and re-configuration wizard with
 | Task | Title | Summary | Status | Depends On |
 | --- | --- | --- | --- | --- |
 | TASK-022 | Implement interactive `tether init` wizard with re-run edit mode and pure-Go `Tab` directory completion | Add raw-TTY `Tab` directory completion, multi-directory `workspace_roots` builder with Git alias preview and `$HOME`/secret-path guards, re-run current-value prompts (`Keep` vs `Change`), atomic `0600` config save, and automatic `daemon restart` handoff on config edits. | Planned | TASK-015; TASK-021 |
-| TASK-023 | Implement managed Tailscale Funnel lifecycle and safe port switching (`443` / `8443` / `10000`) | Add `internal/funnel` (`TETHER_TAILSCALE_BIN` seam) for MagicDNS discovery, `FUNNEL_PORT_IN_USE` collision checks protecting `Gul` (`:443`), clean old-port teardown on port migration, and automatic `--bg --https=<funnel_port>` sync across `tether init` and `tether daemon <start/restart/stop>`. | Planned | TASK-005 |
+| TASK-023 | Implement managed Tailscale Funnel lifecycle and safe port switching (`443` / `8443` / `10000`) | Add `internal/funnel` (`TETHER_TAILSCALE_BIN` seam) for MagicDNS discovery, `FUNNEL_PORT_IN_USE` collision checks protecting `Gul` (`:443`), clean old-port teardown on port migration, and automatic `--bg --https=<funnel_port>` sync across `tether init` and `tether daemon <start/restart/stop>`. | Completed | TASK-005 |
 | TASK-024 | Implement macOS `launchd` LaunchAgent (`xyz.rootkernel.tether`) auto-start, `daemon <install/uninstall/restart>` coordination, and E2E qualification | Manage `~/Library/LaunchAgents/xyz.rootkernel.tether.plist` (`RunAtLoad`, `KeepAlive`, login/mise `PATH`), coordinate `launchctl kickstart -k` on `daemon restart`, add fake `tailscale`/`launchctl` suites passing `make test` + `make test-deploy`, and promote AS-IS specs & runbooks. | Planned | TASK-022; TASK-023 |
