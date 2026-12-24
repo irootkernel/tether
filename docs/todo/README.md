@@ -7,6 +7,7 @@ This directory stores future epic-sized candidates and temporary execution SOT d
 | Dossier | Consumers | Purpose |
 | --- | --- | --- |
 | [TODO-TETHER-V010-MVP.md](TODO-TETHER-V010-MVP.md) | [`EPIC-001`](../roadmap/README.md#epic-001-establish-tide-clitide-1-surface-root-kerneltether-home-dual-udsloopback-daemon-lifecycle-and-ginkgopytest-harness) through [`EPIC-005`](../roadmap/README.md#epic-005-implement-rendezvous-room-multi-session-debate-broker-mcp--uds-cli-finalize-paired-use-tether-skill-and-qualify-v010) | Detailed acceptance checklists for Tether `v0.1.0` (`tide v0.1.0` CLI, Tailscale Funnel + OAuth 2.1, 2-tier workspace + `task-commit` guard, dual `herdr-tui`/`core`, Aquarium hybrid bridge, and Rendezvous `room` debates) |
+| [TODO-TETHER-EPIC006-HERDR-MULTI-SESSION.md](TODO-TETHER-EPIC006-HERDR-MULTI-SESSION.md) | [`EPIC-006`](../roadmap/README.md#epic-006-align-multi-session-herdr-tui-095-and-herdr-desktop-herdr-core-hc-0120-runtime-adapters) | TO-BE execution dossier for unified `herdr_list` (`runtime: "all"`), fail-closed `HERDR_SESSION_REQUIRED` ambiguity guard, project-`cwd` TUI workspace/tab placement (`herdr 0.9.5+`, composite `(session, pane_id)` ledger), and Herdr Desktop `herdr-core` (`hc 0.1.20+`) |
 
 ## Lifecycle Rule
 

@@ -35,7 +35,7 @@ The Go binary version constant (`internal/cli`) and paired skill digest own the 
 - Review [Architecture decision records](architecture-decision-records/README.md) (`ADR-0001`–`ADR-0003`) for why `tether` combines a local UDS listener with a loopback-only Tailscale Funnel HTTP server, closed-by-default OAuth pairing, dual `herdr` runtimes, and bounded-longpoll Rendezvous rooms.
 - Follow [Implementation tips](implementation-tips/README.md) and [Testing and releasing](implementation-tips/testing-and-releasing.md) when modifying OAuth, MCP, `herdr`, or `room` handlers.
 - Use [Operations](ops/README.md) for the [Daemon, Tailscale Funnel, and OAuth runbook](ops/daemon-funnel-and-oauth-runbook.md) and the normative [Release policy](ops/release-policy.md).
-- Check the [Roadmap](roadmap/README.md) for delivery state, [TODO and work dossiers](todo/README.md) for the active `v0.1.0` MVP dossier, and [Deferred feedback](deferred-feedback/README.md) for postponed minor items.
+- Check the [Roadmap](roadmap/README.md) for delivery state, [TODO and work dossiers](todo/README.md) for active execution dossiers, and [Deferred feedback](deferred-feedback/README.md) for postponed minor items.
 
 ## Directory Agent Guidance Coverage
 
