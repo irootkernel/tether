@@ -5,14 +5,16 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
 	"tether/internal/config"
 )
 
-// OwnedPaneEntry records a herdr-tui pane created and owned by tether.
+// OwnedPaneEntry records a herdr-tui pane created and owned by tether, scoped to (session, pane_id).
 type OwnedPaneEntry struct {
+	Session   string `json:"session"`
 	PaneID    string `json:"pane_id"`
 	Workspace string `json:"workspace"`
 	CreatedAt string `json:"created_at"`
@@ -20,6 +22,23 @@ type OwnedPaneEntry struct {
 
 type ledgerFile struct {
 	Panes map[string]OwnedPaneEntry `json:"panes"`
+}
+
+func normalizeTUISession(session string) string {
+	s := strings.TrimSpace(session)
+	if s == "" {
+		return DefaultSessionName
+	}
+	return s
+}
+
+// LedgerKey formats the canonical composite ownership key `<session>/<pane_id>` (normalizing empty session to "default").
+func LedgerKey(session, paneID string) string {
+	p := strings.TrimSpace(paneID)
+	if p == "" {
+		return ""
+	}
+	return normalizeTUISession(session) + "/" + p
 }
 
 // Ledger persists tether's herdr-tui ownership set at <TETHER_HOME>/state/herdr-owned.json (0600) with stat-validated memory caching.
@@ -44,9 +63,10 @@ func NewLedger(home string, clock func() time.Time) *Ledger {
 	}
 }
 
-// Lookup returns the OwnedPaneEntry if paneID is recorded as owned by tether (performing zero writes if absent).
-func (l *Ledger) Lookup(paneID string) (OwnedPaneEntry, bool, error) {
-	if paneID == "" {
+// Lookup returns the OwnedPaneEntry if (session, paneID) is recorded as owned by tether (performing zero writes if absent).
+func (l *Ledger) Lookup(session, paneID string) (OwnedPaneEntry, bool, error) {
+	key := LedgerKey(session, paneID)
+	if key == "" {
 		return OwnedPaneEntry{}, false, nil
 	}
 	l.mu.Lock()
@@ -56,17 +76,17 @@ func (l *Ledger) Lookup(paneID string) (OwnedPaneEntry, bool, error) {
 	if err != nil {
 		return OwnedPaneEntry{}, false, err
 	}
-	entry, ok := panes[paneID]
+	entry, ok := panes[key]
 	return entry, ok, nil
 }
 
-// IsOwned reports whether paneID is recorded as owned by tether.
-func (l *Ledger) IsOwned(paneID string) (bool, error) {
-	_, ok, err := l.Lookup(paneID)
+// IsOwned reports whether (session, paneID) is recorded as owned by tether.
+func (l *Ledger) IsOwned(session, paneID string) (bool, error) {
+	_, ok, err := l.Lookup(session, paneID)
 	return ok, err
 }
 
-// Snapshot returns a copy of all owned pane IDs without mutating disk.
+// Snapshot returns a copy of all owned (session, pane_id) entries without mutating disk.
 func (l *Ledger) Snapshot() (map[string]OwnedPaneEntry, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -82,11 +102,15 @@ func (l *Ledger) Snapshot() (map[string]OwnedPaneEntry, error) {
 	return out, nil
 }
 
-// Record marks paneID as owned by tether and persists state/herdr-owned.json atomically with write-through cache update.
-func (l *Ledger) Record(paneID, workspacePath string) error {
-	if paneID == "" {
+// Record marks (session, paneID) as owned by tether and persists state/herdr-owned.json atomically with write-through cache update.
+func (l *Ledger) Record(session, paneID, workspacePath string) error {
+	key := LedgerKey(session, paneID)
+	if key == "" {
 		return errors.New("pane_id must not be empty")
 	}
+	normSession := normalizeTUISession(session)
+	cleanPaneID := strings.TrimSpace(paneID)
+
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
@@ -98,17 +122,19 @@ func (l *Ledger) Record(paneID, workspacePath string) error {
 	for k, v := range panes {
 		next[k] = v
 	}
-	next[paneID] = OwnedPaneEntry{
-		PaneID:    paneID,
+	next[key] = OwnedPaneEntry{
+		Session:   normSession,
+		PaneID:    cleanPaneID,
 		Workspace: workspacePath,
 		CreatedAt: l.clock().UTC().Format(time.RFC3339),
 	}
 	return l.saveLocked(next)
 }
 
-// Remove deletes paneID from the ownership ledger if present.
-func (l *Ledger) Remove(paneID string) error {
-	if paneID == "" {
+// Remove deletes (session, paneID) from the ownership ledger if present.
+func (l *Ledger) Remove(session, paneID string) error {
+	key := LedgerKey(session, paneID)
+	if key == "" {
 		return nil
 	}
 	l.mu.Lock()
@@ -118,16 +144,40 @@ func (l *Ledger) Remove(paneID string) error {
 	if err != nil {
 		return err
 	}
-	if _, exists := panes[paneID]; !exists {
+	if _, exists := panes[key]; !exists {
 		return nil
 	}
 	next := make(map[string]OwnedPaneEntry, len(panes))
 	for k, v := range panes {
-		if k != paneID {
+		if k != key {
 			next[k] = v
 		}
 	}
 	return l.saveLocked(next)
+}
+
+func normalizeLoadedPanes(rawPanes map[string]OwnedPaneEntry) map[string]OwnedPaneEntry {
+	normalized := make(map[string]OwnedPaneEntry, len(rawPanes))
+	for k, entry := range rawPanes {
+		var sess, pid string
+		if slash := strings.IndexByte(k, '/'); slash > 0 {
+			sess = firstNonEmpty(entry.Session, k[:slash])
+			pid = firstNonEmpty(entry.PaneID, k[slash+1:])
+		} else {
+			// Legacy v0.1.0 bare pane_id key maps to default session ("default" / "").
+			sess = entry.Session
+			pid = firstNonEmpty(entry.PaneID, k)
+		}
+		pid = strings.TrimSpace(pid)
+		if pid == "" {
+			continue
+		}
+		normSess := normalizeTUISession(sess)
+		entry.Session = normSess
+		entry.PaneID = pid
+		normalized[LedgerKey(normSess, pid)] = entry
+	}
+	return normalized
 }
 
 func (l *Ledger) loadLocked() (map[string]OwnedPaneEntry, error) {
@@ -161,10 +211,7 @@ func (l *Ledger) loadLocked() (map[string]OwnedPaneEntry, error) {
 	if err := json.Unmarshal(raw, &lf); err != nil {
 		return nil, fmt.Errorf("parse herdr ledger: %w", err)
 	}
-	if lf.Panes == nil {
-		lf.Panes = map[string]OwnedPaneEntry{}
-	}
-	l.cached = lf.Panes
+	l.cached = normalizeLoadedPanes(lf.Panes)
 	l.modTime = fi.ModTime()
 	l.size = fi.Size()
 	l.loaded = true

@@ -114,6 +114,21 @@ func TestBearerAuthInitializeRevisionsAndExact12ToolCatalog(t *testing.T) {
 	if !reflect.DeepEqual(gotHints, expected) {
 		t.Fatalf("tool catalog / annotations mismatch:\n got: %#v\nwant: %#v", gotHints, expected)
 	}
+	for _, tool := range listResp.Result.Tools {
+		if strings.HasPrefix(tool.Name, "herdr_") {
+			props, _ := tool.InputSchema["properties"].(map[string]any)
+			if _, ok := props["session"]; !ok {
+				t.Fatalf("expected %s inputSchema to expose optional session parameter: %#v", tool.Name, tool.InputSchema)
+			}
+			if tool.Name == "herdr_list" {
+				rtProp, _ := props["runtime"].(map[string]any)
+				enumSlice, _ := rtProp["enum"].([]any)
+				if len(enumSlice) != 3 || enumSlice[0] != "all" {
+					t.Fatalf("expected herdr_list runtime enum [all, tui, core], got %#v", rtProp)
+				}
+			}
+		}
+	}
 
 	// 5. tools/call executes wired handler and rejects unknown tools / malformed JSON-RPC.
 	callReq := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"workspace_list","arguments":{}}}`))

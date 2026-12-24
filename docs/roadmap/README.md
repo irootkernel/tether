@@ -34,7 +34,7 @@ Epic status is independent of child task status. Completing every child task doe
 | EPIC-003 | Implement 2-tier workspace_roots containment, fs_read/fs_edit, login-shell term_exec, task-commit guard, and aquarium_load bridge | Completed |
 | EPIC-004 | Implement dual herdr-tui (default) and herdr-core (hc) terminal adapters with focus safety and ownership-ledger isolation | Completed |
 | EPIC-005 | Implement Rendezvous room multi-session debate broker (MCP + UDS CLI), finalize paired use-tether skill, and qualify v0.1.0 | Completed |
-| EPIC-006 | Align multi-session herdr-tui (0.9.5+) and Herdr Desktop herdr-core (hc 0.1.20+) runtime adapters | Planned |
+| EPIC-006 | Align multi-session herdr-tui (0.9.5+) and Herdr Desktop herdr-core (hc 0.1.20+) runtime adapters | In Progress |
 
 ## EPIC-000: Independent Tasks
 
@@ -140,7 +140,7 @@ Implement `internal/room` conforming to [`docs/specs/rendezvous-room-protocol.md
 
 ## EPIC-006: Align Multi-Session `herdr-tui` (`0.9.5+`) and Herdr Desktop `herdr-core` (`hc 0.1.20+`) Runtime Adapters
 
-**Status:** `Planned`
+**Status:** `In Progress`
 
 **Depends On:** EPIC-004
 
@@ -150,6 +150,6 @@ Align `internal/herdr` and the five `herdr_*` MCP schemas with live upstream `he
 
 | Task | Title | Summary | Status | Depends On |
 | --- | --- | --- | --- | --- |
-| TASK-019 | Align `herdr-tui` adapter with `herdr 0.9.5+` nested CLI, project workspace placement, `HERDR_SESSION_REQUIRED` guard, and `(session, pane_id)` ledger | Add optional validated `session` and `workspace_id` parameters to `herdr_*` schemas, key `state/herdr-owned.json` by `(session, pane_id)` to isolate identical `w1:p1` IDs across named TUI sessions, match existing project `cwd` workspaces via `tab create --no-focus` or create dedicated workspaces via `workspace create --no-focus`, and fail closed with `HERDR_SESSION_REQUIRED` when target session selection is ambiguous. | Planned | TASK-013 |
+| TASK-019 | Align `herdr-tui` adapter with `herdr 0.9.5+` nested CLI, project workspace placement, `HERDR_SESSION_REQUIRED` guard, and `(session, pane_id)` ledger | Add optional validated `session` and `workspace_id` parameters to `herdr_*` schemas, key `state/herdr-owned.json` by `(session, pane_id)` to isolate identical `w1:p1` IDs across named TUI sessions, match existing project `cwd` workspaces via `tab create --no-focus` or create dedicated workspaces via `workspace create --no-focus`, and fail closed with `HERDR_SESSION_REQUIRED` when target session selection is ambiguous. | Completed | TASK-013 |
 | TASK-020 | Align `herdr-core` (`hc`) adapter with `hc 0.1.20+` (`Herdr.app` Desktop) positional CLI, `HC_SESSION` routing, and unified `herdr_list` (`runtime: "all"`) | Wire real `hc 0.1.20+` positional subcommands (`ls`, `get`, `run`, `read`, `send`, `kill`/`rm`) without `--force`, default to `Herdr.app`'s `default` session while honoring optional `HC_SESSION`, and aggregate live `tui` multi-session + `core` Desktop discovery under `herdr_list` (`runtime: "all"` default) with cross-runtime `HERDR_SESSION_REQUIRED` ambiguity checks. | Planned | TASK-013 |
 | TASK-021 | Upgrade fake `herdr`/`hc` harnesses to `0.9.5+`/`0.1.20+` grammars, qualify multi-session TUI + Desktop Core E2E, and promote AS-IS specs & skill docs | Update `fakebins` to strict `herdr 0.9.5+` and `hc 0.1.20+` wire contracts, verify unified `herdr_list`, `HERDR_SESSION_REQUIRED` guard, `cwd`-matched `tab create`/`workspace create`, and cross-session `w1:p1` isolation across `make test` and `make test-deploy`, and promote updated AS-IS specs across `docs/specs/`, `docs/ops/`, `skills/use-tether/`, and bilingual READMEs. | Planned | TASK-019; TASK-020 |

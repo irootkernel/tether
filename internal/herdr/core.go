@@ -110,11 +110,19 @@ func (t rawHCTerminal) isAquariumAgentPane() bool {
 	return false
 }
 
+// DiscoverActiveSessions probes herdr-core availability.
+func (r *CoreRuntime) DiscoverActiveSessions(ctx context.Context, _ config.Config) ([]string, error) {
+	if _, err := r.execJSON(ctx, "list"); err != nil {
+		return nil, err
+	}
+	return []string{DefaultSessionName}, nil
+}
+
 // List returns hc terminals inside workspace_roots, `owner=tether` terminals, or `aq:*` / `subagent_pane` agent panes.
-func (r *CoreRuntime) List(ctx context.Context, roots []string, _ config.Config) ([]PaneInfo, error) {
+func (r *CoreRuntime) List(ctx context.Context, _ string, roots []string, _ config.Config) ([]SessionInfo, []PaneInfo, error) {
 	stdout, err := r.execJSON(ctx, "list")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	var envelope struct {
@@ -122,7 +130,7 @@ func (r *CoreRuntime) List(ctx context.Context, roots []string, _ config.Config)
 	}
 	if err := json.Unmarshal(stdout, &envelope); err != nil {
 		if arrErr := json.Unmarshal(stdout, &envelope.Terminals); arrErr != nil {
-			return nil, fmt.Errorf("decode hc list json: %w", err)
+			return nil, nil, fmt.Errorf("decode hc list json: %w", err)
 		}
 	}
 
@@ -147,7 +155,7 @@ func (r *CoreRuntime) List(ctx context.Context, roots []string, _ config.Config)
 			OwnedByTether: owned,
 		})
 	}
-	return visible, nil
+	return []SessionInfo{{Runtime: RuntimeCore, Session: DefaultSessionName, Default: true, Reachable: true, PaneCount: len(visible)}}, visible, nil
 }
 
 // Open launches a background hc terminal carrying `--bg --no-parent --no-notify --label owner=tether`.
@@ -196,7 +204,7 @@ func (r *CoreRuntime) Open(ctx context.Context, req OpenRequest, _ []string, _ c
 }
 
 func (r *CoreRuntime) verifyVisibleTerminal(ctx context.Context, target string, roots []string, cfg config.Config) (PaneInfo, error) {
-	list, err := r.List(ctx, roots, cfg)
+	_, list, err := r.List(ctx, "", roots, cfg)
 	if err != nil {
 		return PaneInfo{}, err
 	}

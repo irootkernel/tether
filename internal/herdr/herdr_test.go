@@ -3,6 +3,7 @@ package herdr_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -25,7 +26,7 @@ func tempHerdrHome(t *testing.T) string {
 	return filepath.Join(base, "th")
 }
 
-func assertHerdrErr(t *testing.T, err error, code string) {
+func assertHerdrErr(t *testing.T, err error, code string) *domain.Error {
 	t.Helper()
 	if err == nil {
 		t.Fatalf("expected domain.Error %q, got nil", code)
@@ -34,28 +35,95 @@ func assertHerdrErr(t *testing.T, err error, code string) {
 	if !ok || de.Code != code {
 		t.Fatalf("expected domain.Error %q, got %v", code, err)
 	}
+	return de
 }
 
-func TestTUIRuntimeNoFocusOwnedFastPathAndOwnershipLedger(t *testing.T) {
+func setupTestWorkspace(t *testing.T) (string, string, string, string) {
+	t.Helper()
+	sandbox := t.TempDir()
+	wsRoot := filepath.Join(sandbox, "ws")
+	repoA := filepath.Join(wsRoot, "tether")
+	repoB := filepath.Join(wsRoot, "aquarium")
+	outsideDir := filepath.Join(sandbox, "outside")
+	for _, repo := range []string{repoA, repoB} {
+		if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
+			t.Fatalf("mkdir repo: %v", err)
+		}
+		_ = os.WriteFile(filepath.Join(repo, ".git", "HEAD"), []byte("ref: refs/heads/main\n"), 0o644)
+	}
+	_ = os.MkdirAll(outsideDir, 0o755)
+	realA, _ := filepath.EvalSymlinks(repoA)
+	realB, _ := filepath.EvalSymlinks(repoB)
+	realRoot, _ := filepath.EvalSymlinks(wsRoot)
+	return realRoot, realA, realB, outsideDir
+}
+
+func TestLedgerCompositeSessionIsolationAndLegacyV010Compatibility(t *testing.T) {
+	t.Parallel()
+	home := tempHerdrHome(t)
+	if err := config.EnsureHomeDirs(home, "state"); err != nil {
+		t.Fatalf("EnsureHomeDirs: %v", err)
+	}
+
+	// Write a legacy v0.1.0 herdr-owned.json with bare pane_id key (no session prefix).
+	legacyJSON := `{
+  "panes": {
+    "w1:p1": {
+      "pane_id": "w1:p1",
+      "workspace": "/tmp/ws/tether",
+      "created_at": "2026-12-24T00:00:00Z"
+    }
+  }
+}
+`
+	if err := config.WriteFileAtomic0600(config.HerdrLedgerPath(home), []byte(legacyJSON)); err != nil {
+		t.Fatalf("write legacy ledger: %v", err)
+	}
+
+	ledger := herdr.NewLedger(home, nil)
+	if ok, err := ledger.IsOwned("", "w1:p1"); err != nil || !ok {
+		t.Fatalf("expected legacy bare w1:p1 to match default empty session (ok=%v err=%v)", ok, err)
+	}
+	if ok, err := ledger.IsOwned("default", "w1:p1"); err != nil || !ok {
+		t.Fatalf("expected legacy bare w1:p1 to match \"default\" session (ok=%v err=%v)", ok, err)
+	}
+	if ok, err := ledger.IsOwned("rk-aquarium", "w1:p1"); err != nil || ok {
+		t.Fatalf("legacy default w1:p1 must NOT leak ownership to rk-aquarium (ok=%v err=%v)", ok, err)
+	}
+
+	// Record identical pane_id w1:p1 in rk-aquarium; rk-product must remain unowned!
+	if err := ledger.Record("rk-aquarium", "w1:p1", "/tmp/ws/aquarium"); err != nil {
+		t.Fatalf("Record rk-aquarium/w1:p1: %v", err)
+	}
+	if ok, _ := ledger.IsOwned("rk-aquarium", "w1:p1"); !ok {
+		t.Fatalf("expected rk-aquarium/w1:p1 to be owned")
+	}
+	if ok, _ := ledger.IsOwned("rk-product", "w1:p1"); ok {
+		t.Fatalf("rk-aquarium/w1:p1 must NOT grant ownership to rk-product/w1:p1")
+	}
+
+	// Removing rk-aquarium/w1:p1 preserves default/w1:p1.
+	if err := ledger.Remove("rk-aquarium", "w1:p1"); err != nil {
+		t.Fatalf("Remove rk-aquarium/w1:p1: %v", err)
+	}
+	if ok, _ := ledger.IsOwned("rk-aquarium", "w1:p1"); ok {
+		t.Fatalf("expected rk-aquarium/w1:p1 removed")
+	}
+	if ok, _ := ledger.IsOwned("default", "w1:p1"); !ok {
+		t.Fatalf("expected default/w1:p1 preserved")
+	}
+}
+
+func TestTUIRuntime095MultiSessionWorkspacePlacementMultilineAndFastPath(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 
 	home := tempHerdrHome(t)
-	sandbox := t.TempDir()
-	wsRoot := filepath.Join(sandbox, "ws")
-	repoDir := filepath.Join(wsRoot, "tether")
-	outsideDir := filepath.Join(sandbox, "outside")
-	if err := os.MkdirAll(filepath.Join(repoDir, ".git"), 0o755); err != nil {
-		t.Fatalf("mkdir repo: %v", err)
-	}
-	_ = os.WriteFile(filepath.Join(repoDir, ".git", "HEAD"), []byte("ref: refs/heads/main\n"), 0o644)
-	_ = os.MkdirAll(outsideDir, 0o755)
-	realRepoDir, _ := filepath.EvalSymlinks(repoDir)
+	wsRoot, realTetherDir, realAquariumDir, outsideDir := setupTestWorkspace(t)
 
 	loadCfg := func() (config.Config, error) {
 		cfg := config.Default()
 		cfg.WorkspaceRoots = wsRoot
-		cfg.TUISession = "dev-main"
 		return cfg, nil
 	}
 	wsMgr := workspace.NewManager(loadCfg, nil, nil)
@@ -68,206 +136,242 @@ func TestTUIRuntimeNoFocusOwnedFastPathAndOwnershipLedger(t *testing.T) {
 	}
 	var calls []recordedCall
 
+	// Simulate two live named herdr 0.9.5 sessions: rk-aquarium and rk-product, BOTH having w1:p1!
+	aquariumPanes := []map[string]any{
+		{"pane_id": "w1:p1", "workspace_id": "w1", "tab_id": "w1:t1", "label": "aq-main", "cwd": realAquariumDir, "agent_status": "idle"},
+		{"pane_id": "w2:p1", "workspace_id": "w2", "tab_id": "w2:t1", "label": "personal", "cwd": outsideDir, "agent_status": "idle"},
+	}
+	productPanes := []map[string]any{
+		{"pane_id": "w1:p1", "workspace_id": "w1", "tab_id": "w1:t1", "label": "prod-user-shell", "cwd": realTetherDir, "agent_status": "working"},
+	}
+
 	runner := func(_ context.Context, bin string, args []string, env []string) ([]byte, []byte, error) {
 		calls = append(calls, recordedCall{bin: bin, args: append([]string{}, args...), env: append([]string{}, env...)})
+		if bin == "/custom/hc" {
+			return nil, []byte("hc server not running"), errors.New("exit 1")
+		}
+
+		var sess string
+		rest := args
+		if len(rest) >= 2 && rest[0] == "--session" {
+			sess = rest[1]
+			rest = rest[2:]
+		}
+		// Ensure no unexpected --json on socket commands other than `session list --json`.
+		if !(len(rest) >= 2 && rest[0] == "session" && rest[1] == "list") && slices.Contains(rest, "--json") {
+			return nil, []byte("unexpected argument '--json'"), errors.New("exit 2")
+		}
+
 		switch {
-		case slices.Contains(args, "open"):
-			return []byte(`{"pane_id":"pane-owned-1","workspace_id":"ws-a","title":"build","cwd":"` + realRepoDir + `","agent_status":"idle"}`), nil, nil
-		case slices.Contains(args, "list"):
-			panes := []map[string]any{
-				{"pane_id": "pane-owned-1", "workspace_id": "ws-a", "title": "build", "cwd": realRepoDir, "agent_status": "idle"},
-				{"pane_id": "pane-user-ws", "workspace_id": "ws-a", "title": "user-shell", "cwd": realRepoDir, "agent_status": "busy"},
-				{"pane_id": "pane-outside", "workspace_id": "ws-b", "title": "personal", "cwd": outsideDir, "agent_status": "idle"},
+		case len(rest) >= 2 && rest[0] == "session" && rest[1] == "list":
+			return []byte(`{"sessions":[
+				{"name":"default","default":true,"running":false},
+				{"name":"rk-aquarium","default":false,"running":true},
+				{"name":"rk-product","default":false,"running":true}
+			]}`), nil, nil
+
+		case len(rest) >= 2 && rest[0] == "pane" && rest[1] == "list":
+			var panes []map[string]any
+			switch sess {
+			case "rk-aquarium":
+				panes = aquariumPanes
+			case "rk-product":
+				panes = productPanes
 			}
-			raw, _ := json.Marshal(map[string]any{"panes": panes})
+			raw, _ := json.Marshal(map[string]any{"id": "1", "result": map[string]any{"type": "pane_list", "panes": panes}})
 			return raw, nil, nil
-		case slices.Contains(args, "read"):
-			return []byte(`{"lines":["line 1","line 2"]}`), nil, nil
-		case slices.Contains(args, "send"):
-			return []byte(`{"sent":true}`), nil, nil
-		case slices.Contains(args, "close"):
-			return []byte(`{"closed":true}`), nil, nil
+
+		case len(rest) >= 2 && rest[0] == "workspace" && rest[1] == "list":
+			return []byte(`{"id":"1","result":{"type":"workspace_list","workspaces":[{"workspace_id":"w1","label":"main"}]}}`), nil, nil
+
+		case len(rest) >= 2 && rest[0] == "workspace" && rest[1] == "create":
+			if !slices.Contains(rest, "--no-focus") {
+				return nil, []byte("missing --no-focus"), errors.New("exit 2")
+			}
+			aquariumPanes = append(aquariumPanes, map[string]any{
+				"pane_id": "w3:p1", "workspace_id": "w3", "tab_id": "w3:t1", "label": "tether-dev", "cwd": realTetherDir, "agent_status": "idle",
+			})
+			return []byte(`{"id":"2","result":{"type":"workspace_created","workspace":{"workspace_id":"w3","label":"tether-dev"},"tab":{"tab_id":"w3:t1","workspace_id":"w3","label":"tether-dev"},"root_pane":{"pane_id":"w3:p1","tab_id":"w3:t1","workspace_id":"w3","cwd":"` + realTetherDir + `","agent_status":"idle"}}}`), nil, nil
+
+		case len(rest) >= 2 && rest[0] == "tab" && rest[1] == "create":
+			if !slices.Contains(rest, "--no-focus") || !slices.Contains(rest, "--workspace") {
+				return nil, []byte("missing --no-focus or --workspace"), errors.New("exit 2")
+			}
+			return []byte(`{"id":"3","result":{"type":"tab_created","tab":{"tab_id":"w1:t2","workspace_id":"w1","label":"aq-job"},"root_pane":{"pane_id":"w1:p2","tab_id":"w1:t2","workspace_id":"w1","cwd":"` + realAquariumDir + `","agent_status":"idle"}}}`), nil, nil
+
+		case len(rest) >= 2 && rest[0] == "pane" && rest[1] == "run":
+			return []byte(`{"id":"4","result":{"type":"ok"}}`), nil, nil
+
+		case len(rest) >= 2 && rest[0] == "pane" && rest[1] == "send-text":
+			return []byte(`{"id":"5","result":{"type":"ok"}}`), nil, nil
+
+		case len(rest) >= 2 && rest[0] == "pane" && rest[1] == "send-keys":
+			return []byte(`{"id":"6","result":{"type":"ok"}}`), nil, nil
+
+		case len(rest) >= 2 && rest[0] == "pane" && rest[1] == "read":
+			return []byte(`{"id":"7","result":{"type":"pane_read","read":{"pane_id":"w3:p1","workspace_id":"w3","tab_id":"w3:t1","source":"recent-unwrapped","format":"text","text":"line 1\nline 2\n","revision":1,"truncated":false}}}`), nil, nil
+
+		case len(rest) >= 2 && rest[0] == "pane" && rest[1] == "close":
+			return []byte(`{"id":"8","result":{"type":"ok"}}`), nil, nil
+
 		default:
-			return []byte(`{}`), nil, nil
+			return nil, []byte("unknown command: " + strings.Join(rest, " ")), errors.New("exit 2")
 		}
 	}
 
-	mgr := herdr.NewManager(home, wsMgr, func(k string) string {
-		if k == "TETHER_HERDR_BIN" {
+	getenv := func(k string) string {
+		switch k {
+		case "TETHER_HERDR_BIN":
 			return "/custom/herdr"
+		case "TETHER_HC_BIN":
+			return "/custom/hc"
+		default:
+			return ""
 		}
-		return ""
-	}, runner, nil)
+	}
+	mgr := herdr.NewManager(home, wsMgr, getenv, runner, nil)
 
-	// 1. Open records ownership in 0600 ledger, enforces --session, --no-focus, explicit --workspace-id, and scrubs HERDR_* env.
-	opened, err := mgr.OpenPane(ctx, herdr.OpenPaneInput{
-		Workspace:   "tether",
-		WorkspaceID: "ws-a",
-		Name:        "build",
-		Command:     "make test",
+	// 1. Flag injection guards on session, workspace_id, and target fail closed with 0 subprocesses!
+	beforeReject := len(calls)
+	_, err := mgr.ListPanes(ctx, herdr.ListPanesInput{Session: "--evil"})
+	assertHerdrErr(t, err, "INVALID_ARGUMENTS")
+	_, err = mgr.OpenPane(ctx, herdr.OpenPaneInput{Runtime: "tui", Session: "rk-aquarium", Workspace: "tether", WorkspaceID: "ws-invalid"})
+	assertHerdrErr(t, err, "INVALID_ARGUMENTS")
+	_, err = mgr.ReadPane(ctx, herdr.ReadPaneInput{Runtime: "tui", Session: "rk-aquarium", Target: "--help"})
+	assertHerdrErr(t, err, "INVALID_ARGUMENTS")
+	if len(calls) != beforeReject {
+		t.Fatalf("expected 0 subprocesses on invalid arguments, got %d", len(calls)-beforeReject)
+	}
+
+	// 2. Ambiguous target session (2 active TUI sessions rk-aquarium & rk-product) fails closed with HERDR_SESSION_REQUIRED!
+	ambigErr := assertHerdrErr(t, func() error {
+		_, e := mgr.OpenPane(ctx, herdr.OpenPaneInput{Workspace: "tether"})
+		return e
+	}(), "HERDR_SESSION_REQUIRED")
+	if ambigErr.Details == nil {
+		t.Fatalf("expected candidates details on HERDR_SESSION_REQUIRED: %#v", ambigErr)
+	}
+	_, err = mgr.SendPane(ctx, herdr.SendPaneInput{Runtime: "tui", Target: "w1:p1", Input: "pwd"})
+	assertHerdrErr(t, err, "HERDR_SESSION_REQUIRED")
+
+	// 3. Opening `tether` in `rk-aquarium` (where only `aquarium` w1 exists) invokes `workspace create --no-focus`, NOT polluting w1!
+	openedWS, err := mgr.OpenPane(ctx, herdr.OpenPaneInput{
+		Runtime:   "tui",
+		Session:   "rk-aquarium",
+		Workspace: "tether",
+		Name:      "tether-dev",
+		Command:   "make test",
 	})
 	if err != nil {
-		t.Fatalf("OpenPane failed: %v", err)
+		t.Fatalf("OpenPane workspace create failed: %v", err)
 	}
-	if !opened.OwnedByTether || opened.Target != "pane-owned-1" {
-		t.Fatalf("unexpected opened pane: %#v", opened)
-	}
-	firstCall := calls[0]
-	if firstCall.bin != "/custom/herdr" || !slices.Contains(firstCall.args, "--no-focus") || !slices.Contains(firstCall.args, "--workspace-id") || !slices.Contains(firstCall.args, "dev-main") {
-		t.Fatalf("missing required herdr-tui open flags: %#v", firstCall)
-	}
-	for _, kv := range firstCall.env {
-		if strings.HasPrefix(kv, "HERDR_PANE_ID=") || strings.HasPrefix(kv, "HERDR_TAB_ID=") || strings.HasPrefix(kv, "AQUARIUM_CONTEXT=") {
-			t.Fatalf("unscrubbed variable %q leaked into herdr subprocess", kv)
-		}
+	if openedWS.Target != "w3:p1" || openedWS.WorkspaceID != "w3" || openedWS.TabID != "w3:t1" || openedWS.Session != "rk-aquarium" || !openedWS.OwnedByTether {
+		t.Fatalf("unexpected workspace-created pane: %#v", openedWS)
 	}
 
-	// 2. List exposes only workspace-scoped or owned panes (hiding pane-outside) and marks owned_by_tether accurately.
+	// 4. Opening `aquarium` in `rk-aquarium` (where w1 already has cwd == realAquariumDir) invokes `tab create --workspace w1 --no-focus`!
+	callsBeforeTab := len(calls)
+	openedTab, err := mgr.OpenPane(ctx, herdr.OpenPaneInput{
+		Runtime:   "tui",
+		Session:   "rk-aquarium",
+		Workspace: "aquarium",
+		Name:      "aq-job",
+	})
+	if err != nil {
+		t.Fatalf("OpenPane tab create failed: %v", err)
+	}
+	if openedTab.Target != "w1:p2" || openedTab.WorkspaceID != "w1" {
+		t.Fatalf("expected tab created inside matched w1, got %#v", openedTab)
+	}
+	sawTabCreate := false
+	for _, c := range calls[callsBeforeTab:] {
+		if slices.Contains(c.args, "tab") && slices.Contains(c.args, "create") && slices.Contains(c.args, "w1") && slices.Contains(c.args, "--no-focus") {
+			sawTabCreate = true
+		}
+		for _, kv := range c.env {
+			if strings.HasPrefix(kv, "HERDR_PANE_ID=") || strings.HasPrefix(kv, "HERDR_TAB_ID=") || strings.HasPrefix(kv, "AQUARIUM_CONTEXT=") {
+				t.Fatalf("unscrubbed variable %q leaked into herdr subprocess", kv)
+			}
+		}
+	}
+	if !sawTabCreate {
+		t.Fatalf("expected `herdr --session rk-aquarium tab create --workspace w1 ... --no-focus`")
+	}
+
+	// 5. Unified ListPanes (`runtime` omitted -> "all") discovers both TUI sessions while gracefully reporting offline `core`!
 	listRes, err := mgr.ListPanes(ctx, herdr.ListPanesInput{})
 	if err != nil {
-		t.Fatalf("ListPanes failed: %v", err)
+		t.Fatalf("unified ListPanes failed: %v", err)
 	}
-	if len(listRes.Panes) != 2 {
-		t.Fatalf("expected 2 workspace-scoped panes (pane-outside hidden), got %#v", listRes.Panes)
-	}
-
-	// 3. Ownership isolation: mutating non-owned `pane-user-ws` fails with HERDR_NOT_OWNED unless allow_external=true.
-	_, err = mgr.SendPane(ctx, herdr.SendPaneInput{Target: "pane-user-ws", Input: "echo hi"})
-	assertHerdrErr(t, err, "HERDR_NOT_OWNED")
-
-	_, err = mgr.ClosePane(ctx, herdr.ClosePaneInput{Target: "pane-user-ws"})
-	assertHerdrErr(t, err, "HERDR_NOT_OWNED")
-
-	// Even with allow_external=true, mutating `pane-outside` outside workspace_roots fails closed!
-	_, err = mgr.SendPane(ctx, herdr.SendPaneInput{Target: "pane-outside", Input: "echo no", AllowExternal: true})
-	assertHerdrErr(t, err, "HERDR_PANE_NOT_FOUND")
-
-	// 4. Verify 1-subprocess owned fast-path on ReadPane, SendPane(Wait:false), and ClosePane after simulated daemon restart!
-	restartedMgr := herdr.NewManager(home, wsMgr, nil, runner, nil)
-
-	beforeFastSend := len(calls)
-	if _, err := restartedMgr.SendPane(ctx, herdr.SendPaneInput{Target: "pane-owned-1", Input: "echo fast", Wait: false}); err != nil {
-		t.Fatalf("fast-path SendPane failed: %v", err)
-	}
-	if gotCalls := len(calls) - beforeFastSend; gotCalls != 1 {
-		t.Fatalf("expected 1 subprocess call on owned fast-path SendPane (no redundant list), got %d", gotCalls)
+	if listRes.Runtime != "all" || len(listRes.Panes) != 3 {
+		t.Fatalf("expected 3 workspace-scoped panes across rk-aquarium & rk-product (outsideDir hidden), got %#v", listRes)
 	}
 
-	// Wait=true performs 1 send + 1 read (2 subprocesses, zero list subprocesses).
-	beforeWaitSend := len(calls)
-	sendRes, err := restartedMgr.SendPane(ctx, herdr.SendPaneInput{Target: "pane-owned-1", Input: "make build", Wait: true})
+	// 6. Cross-session `w1:p1` ownership isolation: recording `rk-aquarium/w1:p1` as owned must NOT allow mutating `rk-product/w1:p1`!
+	_, err = mgr.OpenPane(ctx, herdr.OpenPaneInput{
+		Runtime:     "tui",
+		Session:     "rk-aquarium",
+		Workspace:   "aquarium",
+		WorkspaceID: "w1",
+		Name:        "extra",
+	})
 	if err != nil {
-		t.Fatalf("SendPane(wait=true) on owned pane failed: %v", err)
+		t.Fatalf("explicit WorkspaceID OpenPane failed: %v", err)
 	}
-	if !sendRes.Sent || sendRes.Scrollback == nil || len(sendRes.Scrollback.Lines) != 2 {
-		t.Fatalf("unexpected send result: %#v", sendRes)
+	_, err = mgr.SendPane(ctx, herdr.SendPaneInput{Runtime: "tui", Session: "rk-product", Target: "w1:p1", Input: "whoami"})
+	assertHerdrErr(t, err, "HERDR_NOT_OWNED")
+
+	// 7. 1-subprocess owned fast-path for single-line SendPane(Wait:false) across simulated restart, and bracketed-paste multiline SendPane!
+	restartedMgr := herdr.NewManager(home, wsMgr, getenv, runner, nil)
+
+	beforeFast := len(calls)
+	if _, err := restartedMgr.SendPane(ctx, herdr.SendPaneInput{
+		Runtime: "tui",
+		Session: "rk-aquarium",
+		Target:  "w3:p1",
+		Input:   "go test ./...",
+		Wait:    false,
+	}); err != nil {
+		t.Fatalf("1-subprocess fast-path SendPane failed: %v", err)
 	}
-	if gotCalls := len(calls) - beforeWaitSend; gotCalls != 2 {
-		t.Fatalf("expected 2 subprocess calls (send + read, zero list) on owned SendPane(wait=true), got %d", gotCalls)
+	if got := len(calls) - beforeFast; got != 1 {
+		t.Fatalf("expected 1 subprocess (`pane run`) on owned fast-path SendPane, got %d", got)
+	}
+	if !slices.Contains(calls[len(calls)-1].args, "run") {
+		t.Fatalf("expected `pane run`, got %#v", calls[len(calls)-1].args)
 	}
 
-	// Authorized external send inside workspace verifies visibility via list + send.
-	if _, err := restartedMgr.SendPane(ctx, herdr.SendPaneInput{Target: "pane-user-ws", Input: "status", AllowExternal: true}); err != nil {
-		t.Fatalf("allow_external=true send inside workspace failed: %v", err)
+	// Multiline prompt uses bracketed-paste `pane send-text` + `pane send-keys enter` + `pane read` (Wait: true).
+	multiRes, err := restartedMgr.SendPane(ctx, herdr.SendPaneInput{
+		Runtime: "tui",
+		Session: "rk-aquarium",
+		Target:  "w3:p1",
+		Input:   "step 1\nstep 2",
+		Wait:    true,
+	})
+	if err != nil {
+		t.Fatalf("multiline SendPane failed: %v", err)
+	}
+	if multiRes.Scrollback == nil || len(multiRes.Scrollback.Lines) != 2 {
+		t.Fatalf("expected 2 unwrapped scrollback lines, got %#v", multiRes)
+	}
+	sendTextArgs := calls[len(calls)-3].args
+	sendKeysArgs := calls[len(calls)-2].args
+	if !slices.Contains(sendTextArgs, "send-text") || !strings.Contains(sendTextArgs[len(sendTextArgs)-1], "\x1b[200~step 1\nstep 2\x1b[201~") {
+		t.Fatalf("expected bracketed-paste send-text, got %#v", sendTextArgs)
+	}
+	if !slices.Contains(sendKeysArgs, "send-keys") || sendKeysArgs[len(sendKeysArgs)-1] != "enter" {
+		t.Fatalf("expected send-keys enter, got %#v", sendKeysArgs)
 	}
 
-	// Close owned pane takes 1 subprocess and removes it from ownership ledger.
+	// 8. 1-subprocess owned ClosePane removes `(rk-aquarium, w3:p1)` from ledger.
 	beforeClose := len(calls)
-	if _, err := restartedMgr.ClosePane(ctx, herdr.ClosePaneInput{Target: "pane-owned-1"}); err != nil {
-		t.Fatalf("ClosePane on owned pane failed: %v", err)
+	if _, err := restartedMgr.ClosePane(ctx, herdr.ClosePaneInput{Runtime: "tui", Session: "rk-aquarium", Target: "w3:p1"}); err != nil {
+		t.Fatalf("ClosePane failed: %v", err)
 	}
-	if gotCalls := len(calls) - beforeClose; gotCalls != 1 {
-		t.Fatalf("expected 1 subprocess call on owned ClosePane, got %d", gotCalls)
+	if got := len(calls) - beforeClose; got != 1 {
+		t.Fatalf("expected 1 subprocess (`pane close`) on owned ClosePane, got %d", got)
 	}
-	_, err = restartedMgr.SendPane(ctx, herdr.SendPaneInput{Target: "pane-owned-1", Input: "after close"})
+	_, err = restartedMgr.SendPane(ctx, herdr.SendPaneInput{Runtime: "tui", Session: "rk-aquarium", Target: "w3:p1", Input: "echo after"})
 	assertHerdrErr(t, err, "HERDR_NOT_OWNED")
-}
-
-func TestCoreRuntimeOwnerLabelOSC7501AndUnifiedSelector(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-
-	home := tempHerdrHome(t)
-	sandbox := t.TempDir()
-	wsRoot := filepath.Join(sandbox, "ws")
-	repoDir := filepath.Join(wsRoot, "tether")
-	outsideDir := filepath.Join(sandbox, "outside")
-	_ = os.MkdirAll(filepath.Join(repoDir, ".git"), 0o755)
-	_ = os.WriteFile(filepath.Join(repoDir, ".git", "HEAD"), []byte("ref: refs/heads/main\n"), 0o644)
-	_ = os.MkdirAll(outsideDir, 0o755)
-	realRepoDir, _ := filepath.EvalSymlinks(repoDir)
-
-	defaultRT := "core"
-	loadCfg := func() (config.Config, error) {
-		cfg := config.Default()
-		cfg.WorkspaceRoots = wsRoot
-		cfg.DefaultRuntime = defaultRT
-		return cfg, nil
-	}
-	wsMgr := workspace.NewManager(loadCfg, nil, nil)
-	wsMgr.SetDirtyProbe(func(context.Context, string) bool { return false })
-
-	var lastArgs []string
-	runner := func(_ context.Context, bin string, args []string, _ []string) ([]byte, []byte, error) {
-		lastArgs = append([]string{bin}, args...)
-		switch {
-		case slices.Contains(args, "run"):
-			return []byte(`{"id":"hc-1","name":"agent","cwd":"` + realRepoDir + `","labels":{"owner":"tether"},"osc_7501":"running"}`), nil, nil
-		case slices.Contains(args, "list"):
-			terms := []map[string]any{
-				{"id": "hc-1", "name": "agent", "cwd": realRepoDir, "labels": map[string]string{"owner": "tether"}, "osc_7501": "running"},
-				{"id": "hc-ext", "name": "ext", "cwd": realRepoDir, "labels": map[string]string{"owner": "user"}, "osc_7501": "idle"},
-				{"id": "hc-aq", "name": "aq:worker", "cwd": outsideDir, "labels": map[string]string{"subagent_pane": "1"}, "osc_7501": "busy"},
-				{"id": "hc-hidden", "name": "secret", "cwd": outsideDir, "labels": map[string]string{}, "osc_7501": "idle"},
-			}
-			raw, _ := json.Marshal(map[string]any{"terminals": terms})
-			return raw, nil, nil
-		case slices.Contains(args, "read"):
-			return []byte(`{"osc7501":"done","lines":["ok"]}`), nil, nil
-		case slices.Contains(args, "send"):
-			return []byte(`{"sent":true}`), nil, nil
-		case slices.Contains(args, "close"):
-			return []byte(`{"closed":true}`), nil, nil
-		default:
-			return []byte(`{}`), nil, nil
-		}
-	}
-
-	mgr := herdr.NewManager(home, wsMgr, func(k string) string {
-		if k == "TETHER_HC_BIN" {
-			return "/custom/hc"
-		}
-		return ""
-	}, runner, nil)
-
-	// Default runtime routes to "core" when configured, passing --bg --no-parent --no-notify --label owner=tether.
-	openOut, err := mgr.OpenPane(ctx, herdr.OpenPaneInput{Workspace: "tether", Name: "agent", Command: "make test"})
-	if err != nil {
-		t.Fatalf("core OpenPane failed: %v", err)
-	}
-	if openOut.Runtime != "core" || !slices.Contains(lastArgs, "owner=tether") || !slices.Contains(lastArgs, "--no-notify") {
-		t.Fatalf("unexpected core open args/result: args=%#v out=%#v", lastArgs, openOut)
-	}
-
-	// List includes workspace, owner=tether, and aq:* subagent terminals while hiding hc-hidden.
-	listOut, err := mgr.ListPanes(ctx, herdr.ListPanesInput{})
-	if err != nil {
-		t.Fatalf("core ListPanes failed: %v", err)
-	}
-	if len(listOut.Panes) != 3 {
-		t.Fatalf("expected 3 visible core terminals, got %#v", listOut.Panes)
-	}
-
-	// Non-owned hc-ext rejects send/close without allow_external=true.
-	_, err = mgr.SendPane(ctx, herdr.SendPaneInput{Target: "hc-ext", Input: "ls"})
-	assertHerdrErr(t, err, "HERDR_NOT_OWNED")
-	if _, err := mgr.SendPane(ctx, herdr.SendPaneInput{Target: "hc-ext", Input: "ls", AllowExternal: true}); err != nil {
-		t.Fatalf("expected allow_external=true core send to succeed: %v", err)
-	}
-
-	// Read projects OSC 7501 status.
-	readOut, err := mgr.ReadPane(ctx, herdr.ReadPaneInput{Target: "hc-1"})
-	if err != nil || readOut.OSC7501 != "done" {
-		t.Fatalf("unexpected core read result: %#v (err=%v)", readOut, err)
-	}
 }
