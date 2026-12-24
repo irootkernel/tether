@@ -541,36 +541,52 @@ func runInit(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv fu
 	}
 	_, _ = fmt.Fprintf(stdout, "saved %s (mode 0600)\n", cfgPath)
 
-	_ = noLaunchd
 	curStatus, _ := daemon.ProbeStatus(home, Version)
-	if curStatus.ServiceState == "running" && configChanged {
-		doRestart := autoRestart
-		if !doRestart {
-			ans, rErr := ed.ReadLine("Configuration changed while daemon is running. Restart tether daemon now? [Y/n]: ", false)
-			doRestart = rErr == nil && parseYesNo(ans, true)
-		}
-		if doRestart {
-			if _, _, stopErr := daemon.StopBackground(home, Version); stopErr != nil {
-				return runtimeError(stdout, stderr, false, "DAEMON_RESTART_FAILED", stopErr.Error())
+	_, launchdInstalled := daemon.IsLaunchAgentInstalledForHome(home, getenv, userHomeDir)
+
+	daemonStartedOrRestarted := false
+	if !noLaunchd && !launchdInstalled {
+		ans, rErr := ed.ReadLine("Install macOS launchd auto-start LaunchAgent (xyz.rootkernel.tether)? [Y/n]: ", false)
+		if rErr == nil && parseYesNo(ans, true) {
+			plistPath, st, instErr := daemon.InstallLaunchAgent(ctx, home, Version, "", getenv, userHomeDir, nil)
+			if instErr != nil {
+				_, _ = fmt.Fprintf(stderr, "tether: warning: launchd install failed (%v)\n", instErr)
+			} else {
+				_, _ = fmt.Fprintf(stdout, "installed LaunchAgent %s (pid=%d, listen=%s)\n", plistPath, st.PID, st.ListenAddr)
+				daemonStartedOrRestarted = true
 			}
-			st, _, rErr := daemon.StartBackground(home, Version, "", "")
-			if rErr != nil {
-				return runtimeError(stdout, stderr, false, "DAEMON_RESTART_FAILED", rErr.Error())
-			}
-			_, _ = fmt.Fprintf(stdout, "restarted tether daemon (pid=%d, listen=%s)\n", st.PID, st.ListenAddr)
 		}
-	} else if curStatus.ServiceState != "running" {
-		doStart := autoRestart
-		if !doStart {
-			ans, rErr := ed.ReadLine("Start tether daemon now? [Y/n]: ", false)
-			doStart = rErr == nil && parseYesNo(ans, true)
-		}
-		if doStart {
-			st, _, sErr := daemon.StartBackground(home, Version, "", "")
-			if sErr != nil {
-				return runtimeError(stdout, stderr, false, "DAEMON_START_FAILED", sErr.Error())
+	}
+
+	if !daemonStartedOrRestarted {
+		if curStatus.ServiceState == "running" && configChanged {
+			doRestart := autoRestart
+			if !doRestart {
+				ans, rErr := ed.ReadLine("Configuration changed while daemon is running. Restart tether daemon now? [Y/n]: ", false)
+				doRestart = rErr == nil && parseYesNo(ans, true)
 			}
-			_, _ = fmt.Fprintf(stdout, "started tether daemon (pid=%d, listen=%s)\n", st.PID, st.ListenAddr)
+			if doRestart {
+				st, rErr := daemon.RestartManaged(ctx, home, Version, "", "", getenv, userHomeDir, nil)
+				if rErr != nil {
+					return runtimeError(stdout, stderr, false, "DAEMON_RESTART_FAILED", rErr.Error())
+				}
+				_, _ = fmt.Fprintf(stdout, "restarted tether daemon (pid=%d, listen=%s)\n", st.PID, st.ListenAddr)
+				daemonStartedOrRestarted = true
+			}
+		} else if curStatus.ServiceState != "running" {
+			doStart := autoRestart
+			if !doStart {
+				ans, rErr := ed.ReadLine("Start tether daemon now? [Y/n]: ", false)
+				doStart = rErr == nil && parseYesNo(ans, true)
+			}
+			if doStart {
+				st, _, sErr := daemon.StartManaged(ctx, home, Version, "", "", getenv, userHomeDir, nil)
+				if sErr != nil {
+					return runtimeError(stdout, stderr, false, "DAEMON_START_FAILED", sErr.Error())
+				}
+				_, _ = fmt.Fprintf(stdout, "started tether daemon (pid=%d, listen=%s)\n", st.PID, st.ListenAddr)
+				daemonStartedOrRestarted = true
+			}
 		}
 	}
 

@@ -12,20 +12,23 @@ Like a deep-sea ROV umbilical cable (**tether**) linking a surface vessel (Gemin
 - **Multi-Session `herdr-tui` (`0.9.5+`) & Herdr Desktop `herdr-core` (`hc 0.1.20+`) Control:** Exposes `herdr_list` (`runtime: "all"` unified discovery across named TUI sessions and Herdr Desktop), `herdr_open`, `herdr_read`, `herdr_send`, and `herdr_close` with fail-closed `HERDR_SESSION_REQUIRED` ambiguity checks, project-`cwd` `tab create` / `workspace create --no-focus` placement, `<session>/<pane_id>` ownership-ledger isolation on `tui`, and `--label owner=tether` + `HERDR_PANE_BLOCKED` safety on `core`.
 - **Aquarium Hybrid Execution & `Sorage` `architect`-Project Compatibility:** Streams live installed Aquarium `SKILL.md` and `references/*.md` files on demand (`aquarium_load`), enforces Aquarium's roadmap `git commit` gate inside `term_exec`, runs planning/diagnosis skills directly from Gemini, delegates long-running `task-handler` / `epic-handler` / `epic-squad` sessions to `herdr` panes, and lets Gemini exchange `sorage` Handoffs and Project Memos natively on the host from a dedicated registered `architect` Project directory (`workspace: "architect"`).
 - **Rendezvous `Room` Live Debate Broker:** Connects two Gemini sessions (Gemini ↔ Gemini) or Gemini and a host-resident coding agent (`tether room ...` CLI via `$use-tether`) in multi-round debates using 25-second bounded-longpoll heartbeats, `readOnlyHint: true` turn passing, and `max_rounds` caps.
-- **Tailscale Funnel + Closed-by-Default OAuth 2.1 (`PKCE S256`):** Binds loopback `127.0.0.1:47502` behind a dedicated Tailscale Funnel port (`:8443`, avoiding `Gul` `:443` collisions), keeps `/oauth/authorize` locked (`403`) except during a 5-minute local `tether oauth pair` window, and preserves non-rotating Refresh Tokens.
+- **Interactive `tether init`, macOS `launchd` Auto-Start, & Managed Tailscale Funnel + OAuth 2.1 (`PKCE S256`):** Interactive `tether init` provides pure-Go `Tab` directory completion for multi-directory `workspace_roots`, re-run edit prompts, `~/Library/LaunchAgents/xyz.rootkernel.tether.plist` login/boot supervision, and collision-safe Tailscale Funnel port switching (`443` / `8443` / `10000`, protecting `Gul` `:443`) while keeping `/oauth/authorize` locked (`403`) outside a 5-minute `tether oauth pair` window.
 - **`tide v0.1.0` (`TIDE-CLI` / `TIDE-1`) Native Compliance (`0` Local STDIO MCP):** Implements `version`, zero-write `doctor` (`service_state: "running" | "stopped"`), `config`, `clean`, `daemon`, and `skills/use-tether` (`tide-tree-sha256/v1`) while keeping `surfaces.mcp.supported: false` so local coding hosts incur zero duplicate STDIO MCP overhead.
 
 ## CLI Surface (`v0.1.0`)
 
 ```bash
+# Interactive onboarding & re-configuration wizard (Tab directory autocomplete)
+tether init [--restart] [--no-launchd] [--no-funnel]
+
 # TIDE-CLI & TIDE-1 introspection
 tether version [--json | --contract --json]
 tether doctor [--json | --contract --json]
 tether config <show | init | reset [--dry-run | --yes]> [--json]
 tether clean (--older-than <Nd> | --all) [--dry-run] [--json]
 
-# Daemon & OAuth 2.1 single-owner pairing (for Tailscale Funnel + Gemini Custom MCP)
-tether daemon <run | start | stop | restart | status> [--json]
+# Daemon, macOS launchd auto-start, Funnel port switching, & OAuth 2.1 pairing
+tether daemon <run | start | stop | restart | status | install | uninstall> [--funnel-port <443|8443|10000>] [--no-funnel] [--funnel-off] [--json]
 tether oauth <init-client | pair | status | revoke> [--json]
 
 # Host-side Rendezvous Room CLI (for local coding agents via $use-tether)

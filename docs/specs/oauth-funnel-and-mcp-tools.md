@@ -5,11 +5,11 @@
 ## 1. Tailscale Funnel Topology and `Gul` Port Separation
 
 1. **Loopback-only daemon bind:** `tether daemon run` binds HTTP exclusively on `listen_addr` (default `127.0.0.1:47502`).
-2. **Dedicated Funnel HTTPS port (`8443` default):** Because `Gul` Cockpit serves on `:443` and Gemini Custom Connected Apps (`+ Custom` / `+ 맞춤`) reject registering two MCP servers on different paths of the same `host:port` origin, operators expose `tether` via a dedicated Funnel port (`8443` or `10000`):
+2. **Dedicated Funnel HTTPS port (`8443` default) & Managed Port Switching:** Because `Gul` Cockpit serves on `:443` and Gemini Custom Connected Apps (`+ Custom` / `+ 맞춤`) reject registering two MCP servers on different paths of the same `host:port` origin, `tether` exposes its loopback listener on a dedicated Funnel port (`8443` default, or `10000` / `443`):
    ```bash
    tailscale funnel --bg --https=8443 47502
    ```
-   This exposes `<tailnet-funnel-origin>/mcp` on port `8443` without colliding with `Gul`. `tether` never mutates `tailscale funnel` state automatically without an explicit operator command.
+   `tether init` and `tether daemon <start|restart|install> [--funnel-port <443|8443|10000>]` inspect `tailscale status --json` and `tailscale funnel status --json` automatically, refuse with `FUNNEL_PORT_IN_USE` if the target HTTPS port already forwards to another local service (protecting `Gul` on `:443`), cleanly disable only `tether`'s prior Funnel port on port migrations, and synchronize `tailscale funnel --bg --https=<funnel_port> <listen_port>` whenever `public_base_url` is configured.
 
 ## 2. Closed-by-Default Single-Owner OAuth 2.1 (`PKCE S256`)
 

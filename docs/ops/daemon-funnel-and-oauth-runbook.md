@@ -28,24 +28,20 @@ tailscale funnel status
 
 ## Bounded Procedures
 
-### Procedure A — First-Time Gemini `+ Custom` (`+ 맞춤`) Pairing
+### Procedure A — First-Time Setup (`tether init`), `launchd` Auto-Start, and Gemini `+ Custom` (`+ 맞춤`) Pairing
 
-1. Initialize configuration and set `workspace_roots` and `public_base_url` (`<your-tailscale-funnel-origin-on-8443>`) in `~/.root-kernel/tether/config.yaml`:
+1. Run the interactive onboarding wizard (`Tab` autocompletes multiple `workspace_roots` directories, auto-detects Tailscale MagicDNS and occupied Funnel ports, installs `~/Library/LaunchAgents/xyz.rootkernel.tether.plist` for macOS login/boot auto-start, starts the daemon, and activates Tailscale Funnel on `:8443` without touching `Gul` `:443`):
    ```bash
-   tether config init
+   tether init
    ```
-2. Start the local daemon and bind Tailscale Funnel on `:8443` (keeping `:443` free for `Gul`):
-   ```bash
-   tether daemon start
-   tailscale funnel --bg --https=8443 47502
-   ```
-3. In Gemini Web Connectors settings, click **`+ 맞춤` (`+ Custom`)**, paste `<your-tailscale-funnel-origin-on-8443>/mcp`, expand **Additional settings**, and copy the generated Google OAuth redirect URI (`<copied-google-redirect-uri>`).
-4. Register the static single-owner OAuth client and open a 5-minute pairing window on the Mac:
+   *(Re-run `tether init` anytime to inspect current values, edit settings, or switch Funnel ports with automatic `tether daemon restart`, or run `tether daemon restart --funnel-port 10000` directly.)*
+2. In Gemini Web Connectors settings, click **`+ 맞춤` (`+ Custom`)**, paste `<your-tailscale-funnel-origin-on-8443>/mcp`, expand **Additional settings**, and copy the generated Google OAuth redirect URI (`<copied-google-redirect-uri>`).
+3. Register the static single-owner OAuth client and open a 5-minute pairing window on the Mac:
    ```bash
    tether oauth init-client --redirect-uri "<copied-google-redirect-uri>"
    tether oauth pair
    ```
-5. Paste the printed `Client ID` and `Client Secret` into Gemini's dialog, click **Next**, enter the one-time pairing code shown in your Mac terminal on `/oauth/authorize`, and click **Connect**.
+4. Paste the printed `Client ID` and `Client Secret` into Gemini's dialog, click **Next**, enter the one-time pairing code shown in your Mac terminal on `/oauth/authorize`, and click **Connect**.
 
 ### Procedure B — Emergency External Shutoff & Token Revocation
 

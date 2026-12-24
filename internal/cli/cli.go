@@ -393,7 +393,7 @@ Usage:
   tether doctor [--json | --contract --json]
   tether config <show | init | reset [--dry-run | --yes]> [--json]
   tether clean (--older-than <Nd> | --all) [--dry-run] [--json]
-  tether daemon <run | start | stop | restart | status> [--json]
+  tether daemon <run | start | stop | restart | status | install | uninstall> [--funnel-port <443|8443|10000>] [--no-funnel] [--funnel-off] [--json]
   tether oauth <init-client | pair | status | revoke> [--json]
   tether room <open | turn | wait | read | list | close> [--json]
 `, Version)
@@ -412,7 +412,7 @@ func printSubcommandHelp(topic string, stdout, stderr io.Writer, jsonMode bool) 
 	case "clean":
 		_, _ = io.WriteString(stdout, "Usage: tether clean (--older-than <Nd> | --all) [--dry-run] [--json]\n")
 	case "daemon":
-		_, _ = io.WriteString(stdout, "Usage: tether daemon <run | start | stop | restart | status> [--json]\n")
+		_, _ = io.WriteString(stdout, "Usage: tether daemon <run | start | stop | restart | status | install | uninstall> [--funnel-port <443|8443|10000>] [--no-funnel] [--funnel-off] [--json]\n")
 	case "oauth":
 		_, _ = io.WriteString(stdout, "Usage: tether oauth <init-client | pair | status | revoke> [--json]\n")
 	case "room":
