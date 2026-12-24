@@ -38,11 +38,11 @@ Gemini Custom Connected Apps discover OAuth metadata at `/.well-known/oauth-auth
 | 2 | `fs_read` | `true` | `false` | Read UTF-8 file lines (`workspace`, `rel_path`, `start_line`, `end_line`) or directory entries inside `workspace_roots` |
 | 3 | `fs_edit` | `false` | `false` | Create a regular non-symlink file or atomically replace an exact target block (`workspace`, `rel_path`, `target`, `replacement`, `create`) |
 | 4 | `term_exec` | `false` | `true` | Run a one-shot host command (`workspace`, `command`, `timeout_sec`) with login `PATH`/`mise` and `task-commit` guard |
-| 5 | `herdr_list` | `true` | `false` | List panes/sessions, `OSC 7501` states, and `owned_by_tether` flags on `runtime` (`"tui"` default or `"core"`) |
-| 6 | `herdr_open` | `false` | `false` | Open a new `tether`-owned pane/terminal (`runtime`, `workspace`, `name`, `command`) using `--no-focus` on `tui` |
-| 7 | `herdr_read` | `true` | `false` | Read bounded unwrapped scrollback (`runtime`, `target`, `lines`) from a workspace-scoped `herdr` or `hc` pane |
-| 8 | `herdr_send` | `false` | `false` | Send command/prompt input (`runtime`, `target`, `input`, `wait`, `allow_external`) to an owned (or explicitly authorized) pane |
-| 9 | `herdr_close` | `false` | `true` | Close/terminate a `tether`-owned pane/terminal (`runtime`, `target`, `allow_external`) cleanly |
+| 5 | `herdr_list` | `true` | `false` | List discovered sessions (`sessions[]`), workspace-scoped panes/terminals, `OSC 7501` states, and `owned_by_tether` flags (`runtime`: `"all"` default, `"tui"`, or `"core"`, plus optional `session`) |
+| 6 | `herdr_open` | `false` | `false` | Open a new `tether`-owned pane/terminal (`runtime`, `session`, `workspace`, `workspace_id`, `name`, `command`) using project-`cwd` `tab create`/`workspace create --no-focus` on `tui` or `--label owner=tether` on `core`, failing closed with `HERDR_SESSION_REQUIRED` when ambiguous |
+| 7 | `herdr_read` | `true` | `false` | Read bounded unwrapped scrollback (`runtime`, `session`, `target`, `lines`) from an existing workspace-scoped `herdr` or `hc` pane |
+| 8 | `herdr_send` | `false` | `false` | Send command or multiline prompt input (`runtime`, `session`, `target`, `input`, `wait`, `allow_external`) to an owned (or explicitly authorized) pane |
+| 9 | `herdr_close` | `false` | `true` | Close/terminate a `tether`-owned pane/terminal (`runtime`, `session`, `target`, `allow_external`) cleanly |
 | 10 | `aquarium_load` | `true` | `false` | Read live host Aquarium `SKILL.md` or `references/*.md` (`skill`, `ref_path`) from `aquarium_plugin_root` |
 | 11 | `room_turn` | `true` | `false` | Open/join a Rendezvous debate room, post the caller's turn (`after_seq`), and hold up to `25s` for the peer's reply |
 | 12 | `room_wait` | `true` | `false` | Continue waiting up to `25s` after `"peer_thinking"` (or read the current room transcript immediately when `wait_sec == 0`) |

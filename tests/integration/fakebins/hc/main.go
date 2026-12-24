@@ -1,20 +1,32 @@
-// Fake herdr-core (hc) CLI binary used by tests/integration and tests/e2e via TETHER_HC_BIN.
+// Fake herdr-core (hc 0.1.20+) CLI binary used by tests/integration and tests/e2e via TETHER_HC_BIN.
 package main
 
 import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"regexp"
+	"slices"
 	"strings"
 )
 
+var slugRe = regexp.MustCompile(`^[a-z0-9_-]{1,32}$`)
+
+type hcStatus struct {
+	State string `json:"state"`
+	Kind  string `json:"kind,omitempty"`
+}
+
 type hcTerminal struct {
-	ID         string            `json:"id"`
-	Name       string            `json:"name"`
+	Address    string            `json:"address"`
+	Name       string            `json:"name,omitempty"`
+	State      string            `json:"state"`
+	Session    string            `json:"session"`
 	CWD        string            `json:"cwd"`
+	Argv       []string          `json:"argv,omitempty"`
 	Labels     map[string]string `json:"labels"`
-	OSC7501    string            `json:"osc_7501"`
-	Scrollback []string          `json:"scrollback"`
+	Status     hcStatus          `json:"status"`
+	Scrollback []string          `json:"scrollback,omitempty"`
 }
 
 type hcInvocation struct {
@@ -30,8 +42,10 @@ type hcState struct {
 
 func loadState(path string) hcState {
 	st := hcState{NextID: 1}
-	if raw, err := os.ReadFile(path); err == nil {
-		_ = json.Unmarshal(raw, &st)
+	if path != "" {
+		if raw, err := os.ReadFile(path); err == nil {
+			_ = json.Unmarshal(raw, &st)
+		}
 	}
 	if st.NextID < 1 {
 		st.NextID = 1
@@ -60,6 +74,19 @@ func captureEnv() map[string]string {
 	return out
 }
 
+func currentSession() string {
+	if s := strings.TrimSpace(os.Getenv("HC_SESSION")); s != "" {
+		return s
+	}
+	return "default"
+}
+
+func failHC(statePath string, st hcState, code int, msg string) {
+	_ = saveState(statePath, st)
+	_, _ = fmt.Fprintln(os.Stderr, "fake-hc: "+msg)
+	os.Exit(code)
+}
+
 func main() {
 	statePath := os.Getenv("FAKE_HC_STATE")
 	st := loadState(statePath)
@@ -70,83 +97,140 @@ func main() {
 		Env:  captureEnv(),
 	})
 
-	if len(args) > 0 && args[0] == "server" {
-		_ = saveState(statePath, st)
-		_, _ = fmt.Fprintln(os.Stderr, "fake-hc: forbidden `hc server` lifecycle mutation")
-		os.Exit(2)
+	if os.Getenv("FAKE_HC_OFFLINE") == "1" {
+		failHC(statePath, st, 1, "herdr-core server is not running")
 	}
 
-	var clean []string
+	if len(args) == 0 {
+		failHC(statePath, st, 2, "bare hc interactive picker is forbidden in tests")
+	}
+
+	// Reject deprecated v0.1.0 verbs/flags and forbidden lifecycle commands immediately.
+	if slices.Contains([]string{"server", "list", "close"}, args[0]) {
+		failHC(statePath, st, 2, fmt.Sprintf("forbidden or deprecated hc verb %q", args[0]))
+	}
 	for _, a := range args {
-		if a == "--json" {
-			continue
+		if a == "--" {
+			break
 		}
-		clean = append(clean, a)
-	}
-	if len(clean) == 0 {
-		_ = saveState(statePath, st)
-		_, _ = fmt.Fprintln(os.Stderr, "fake-hc: missing subcommand")
-		os.Exit(2)
+		if slices.Contains([]string{"--target", "--input", "--command", "--force"}, a) {
+			failHC(statePath, st, 2, fmt.Sprintf("forbidden or deprecated hc flag %q", a))
+		}
 	}
 
-	switch clean[0] {
-	case "list":
+	sess := currentSession()
+	verb := args[0]
+	rest := args[1:]
+
+	switch verb {
+	case "ls":
+		includeAll := slices.Contains(rest, "--all")
+		out := make([]hcTerminal, 0, len(st.Terminals))
+		for _, term := range st.Terminals {
+			termSess := term.Session
+			if termSess == "" {
+				termSess = "default"
+			}
+			if termSess != sess {
+				continue
+			}
+			if !includeAll && term.State == "finished" {
+				continue
+			}
+			out = append(out, term)
+		}
 		_ = saveState(statePath, st)
-		_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"terminals": st.Terminals})
+		_ = json.NewEncoder(os.Stdout).Encode(out)
+
+	case "get":
+		target := ""
+		for _, a := range rest {
+			if a == "--json" {
+				continue
+			}
+			if !strings.HasPrefix(a, "-") {
+				target = a
+			}
+		}
+		if target == "" {
+			failHC(statePath, st, 2, "hc get requires <TERMINAL>")
+		}
+		_ = saveState(statePath, st)
+		for _, term := range st.Terminals {
+			termSess := term.Session
+			if termSess == "" {
+				termSess = "default"
+			}
+			if termSess == sess && (term.Address == target || term.Name == target) {
+				_ = json.NewEncoder(os.Stdout).Encode(term)
+				return
+			}
+		}
+		failHC(statePath, st, 1, fmt.Sprintf("terminal %q not found in HC_SESSION=%s", target, sess))
 
 	case "run":
-		bg, noParent, noNotify := false, false, false
-		cwd, name, command := "", "", ""
+		bg, noParent, noNotify, jsonOut := false, false, false, false
+		cwd, name := "", ""
 		labels := map[string]string{}
-		for i := 1; i < len(clean); i++ {
-			switch clean[i] {
+		var argv []string
+		for i := 0; i < len(rest); i++ {
+			if rest[i] == "--" {
+				argv = append([]string{}, rest[i+1:]...)
+				break
+			}
+			switch rest[i] {
 			case "--bg":
 				bg = true
+			case "--json":
+				jsonOut = true
 			case "--no-parent":
 				noParent = true
 			case "--no-notify":
 				noNotify = true
 			case "--cwd":
-				if i+1 < len(clean) {
+				if i+1 < len(rest) {
 					i++
-					cwd = clean[i]
+					cwd = rest[i]
 				}
 			case "--name":
-				if i+1 < len(clean) {
+				if i+1 < len(rest) {
 					i++
-					name = clean[i]
-				}
-			case "--command":
-				if i+1 < len(clean) {
-					i++
-					command = clean[i]
+					name = rest[i]
 				}
 			case "--label":
-				if i+1 < len(clean) {
+				if i+1 < len(rest) {
 					i++
-					if k, v, ok := strings.Cut(clean[i], "="); ok {
+					if k, v, ok := strings.Cut(rest[i], "="); ok {
 						labels[k] = v
 					}
 				}
+			default:
+				if !strings.HasPrefix(rest[i], "-") {
+					argv = append(argv, rest[i])
+				}
 			}
 		}
-		if !bg || !noParent || !noNotify || labels["owner"] != "tether" {
-			_ = saveState(statePath, st)
-			_, _ = fmt.Fprintln(os.Stderr, "fake-hc: run requires --bg --no-parent --no-notify --label owner=tether")
-			os.Exit(2)
+		if !bg || !jsonOut || !noParent || !noNotify || labels["owner"] != "tether" {
+			failHC(statePath, st, 2, "hc run requires --bg --json --no-parent --no-notify --label owner=tether")
 		}
-		id := fmt.Sprintf("hc-%d", st.NextID)
+		if name != "" && !slugRe.MatchString(name) {
+			failHC(statePath, st, 2, fmt.Sprintf("invalid hc --name %q", name))
+		}
+		addr := fmt.Sprintf("t%d", st.NextID)
 		st.NextID++
 		var sb []string
-		if command != "" {
-			sb = append(sb, "$ "+command)
+		if len(argv) > 0 {
+			sb = append(sb, "$ "+strings.Join(argv, " "))
 		}
 		term := hcTerminal{
-			ID:         id,
+			Address:    addr,
 			Name:       name,
+			State:      "live",
+			Session:    sess,
 			CWD:        cwd,
+			Argv:       argv,
 			Labels:     labels,
-			OSC7501:    "running",
+			Status:     hcStatus{State: "running"},
 			Scrollback: sb,
 		}
 		st.Terminals = append(st.Terminals, term)
@@ -154,92 +238,138 @@ func main() {
 		_ = json.NewEncoder(os.Stdout).Encode(term)
 
 	case "read":
-		target := ""
 		lines := 500
-		for i := 1; i < len(clean); i++ {
-			switch clean[i] {
-			case "--target":
-				if i+1 < len(clean) {
-					i++
-					target = clean[i]
-				}
+		target := ""
+		for i := 0; i < len(rest); i++ {
+			switch rest[i] {
+			case "--json":
 			case "--lines":
-				if i+1 < len(clean) {
+				if i+1 < len(rest) {
 					i++
-					_, _ = fmt.Sscanf(clean[i], "%d", &lines)
+					_, _ = fmt.Sscanf(rest[i], "%d", &lines)
+				}
+			default:
+				if !strings.HasPrefix(rest[i], "-") {
+					target = rest[i]
 				}
 			}
 		}
+		if target == "" {
+			failHC(statePath, st, 2, "hc read requires <TERMINAL>")
+		}
 		_ = saveState(statePath, st)
 		for _, term := range st.Terminals {
-			if term.ID == target {
+			termSess := term.Session
+			if termSess == "" {
+				termSess = "default"
+			}
+			if termSess == sess && (term.Address == target || term.Name == target) {
 				sb := term.Scrollback
 				if lines > 0 && len(sb) > lines {
 					sb = sb[len(sb)-lines:]
 				}
 				_ = json.NewEncoder(os.Stdout).Encode(map[string]any{
-					"id":      term.ID,
-					"osc7501": term.OSC7501,
+					"address": term.Address,
+					"status":  term.Status,
 					"lines":   sb,
 					"text":    strings.Join(sb, "\n"),
 				})
 				return
 			}
 		}
-		_, _ = fmt.Fprintf(os.Stderr, "fake-hc: terminal %q not found\n", target)
-		os.Exit(1)
+		failHC(statePath, st, 1, fmt.Sprintf("terminal %q not found in HC_SESSION=%s", target, sess))
 
 	case "send":
-		target, input := "", ""
-		for i := 1; i < len(clean); i++ {
-			switch clean[i] {
-			case "--target":
-				if i+1 < len(clean) {
-					i++
-					target = clean[i]
-				}
-			case "--input":
-				if i+1 < len(clean) {
-					i++
-					input = clean[i]
+		var pos []string
+		afterSep := false
+		for i := 0; i < len(rest); i++ {
+			if !afterSep && rest[i] == "--" {
+				afterSep = true
+				continue
+			}
+			if !afterSep {
+				switch rest[i] {
+				case "--json", "--wait":
+					continue
+				case "--timeout", "--if":
+					if i+1 < len(rest) {
+						i++
+					}
+					continue
 				}
 			}
+			pos = append(pos, rest[i])
+		}
+		if len(pos) < 2 {
+			failHC(statePath, st, 2, "hc send requires <TERMINAL> <TEXT>")
+		}
+		target, text := pos[0], pos[1]
+		for idx := range st.Terminals {
+			termSess := st.Terminals[idx].Session
+			if termSess == "" {
+				termSess = "default"
+			}
+			if termSess == sess && (st.Terminals[idx].Address == target || st.Terminals[idx].Name == target) {
+				st.Terminals[idx].Scrollback = append(st.Terminals[idx].Scrollback, text)
+				_ = saveState(statePath, st)
+				_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"address": st.Terminals[idx].Address, "sent": true})
+				return
+			}
+		}
+		failHC(statePath, st, 1, fmt.Sprintf("terminal %q not found in HC_SESSION=%s", target, sess))
+
+	case "kill":
+		target := ""
+		for _, a := range rest {
+			if a != "--json" && !strings.HasPrefix(a, "-") {
+				target = a
+			}
+		}
+		if target == "" {
+			failHC(statePath, st, 2, "hc kill requires <TERMINAL>")
 		}
 		for idx := range st.Terminals {
-			if st.Terminals[idx].ID == target {
-				st.Terminals[idx].Scrollback = append(st.Terminals[idx].Scrollback, input)
+			termSess := st.Terminals[idx].Session
+			if termSess == "" {
+				termSess = "default"
+			}
+			if termSess == sess && (st.Terminals[idx].Address == target || st.Terminals[idx].Name == target) {
+				st.Terminals[idx].State = "finished"
 				_ = saveState(statePath, st)
-				_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"id": target, "sent": true})
+				_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"address": st.Terminals[idx].Address, "state": "finished"})
 				return
 			}
 		}
-		_ = saveState(statePath, st)
-		_, _ = fmt.Fprintf(os.Stderr, "fake-hc: terminal %q not found\n", target)
-		os.Exit(1)
+		failHC(statePath, st, 1, fmt.Sprintf("terminal %q not found in HC_SESSION=%s", target, sess))
 
-	case "close":
+	case "rm":
 		target := ""
-		for i := 1; i < len(clean); i++ {
-			if clean[i] == "--target" && i+1 < len(clean) {
-				i++
-				target = clean[i]
+		for _, a := range rest {
+			if a != "--json" && !strings.HasPrefix(a, "-") {
+				target = a
 			}
+		}
+		if target == "" {
+			failHC(statePath, st, 2, "hc rm requires <TERMINAL>")
 		}
 		for idx, term := range st.Terminals {
-			if term.ID == target {
+			termSess := term.Session
+			if termSess == "" {
+				termSess = "default"
+			}
+			if termSess == sess && (term.Address == target || term.Name == target) {
+				if term.State != "finished" {
+					failHC(statePath, st, 1, fmt.Sprintf("terminal %q is still live; run hc kill first", target))
+				}
 				st.Terminals = append(st.Terminals[:idx], st.Terminals[idx+1:]...)
 				_ = saveState(statePath, st)
-				_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"id": target, "closed": true})
+				_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"address": term.Address, "removed": true})
 				return
 			}
 		}
-		_ = saveState(statePath, st)
-		_, _ = fmt.Fprintf(os.Stderr, "fake-hc: terminal %q not found\n", target)
-		os.Exit(1)
+		failHC(statePath, st, 1, fmt.Sprintf("terminal %q not found in HC_SESSION=%s", target, sess))
 
 	default:
-		_ = saveState(statePath, st)
-		_, _ = fmt.Fprintf(os.Stderr, "fake-hc: unknown subcommand %q\n", clean[0])
-		os.Exit(2)
+		failHC(statePath, st, 2, fmt.Sprintf("unknown hc 0.1.20+ subcommand %q", verb))
 	}
 }

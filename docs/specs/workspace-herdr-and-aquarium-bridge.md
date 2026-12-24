@@ -24,15 +24,15 @@
 
 ## 3. Dual `herdr-tui` (Default) and `herdr-core` (`hc`) Runtime Contract (`internal/herdr`)
 
-`herdr-tui` (`~/.config/herdr/herdr.sock`) and `herdr-core` (`~/.local/state/herdr-core/...`, `hc`) are separate runtimes with distinct wire formats. `tether` implements both behind `internal/herdr.Runtime`, selecting `config.default_runtime` (`"tui"` by default) whenever a tool call omits `runtime`.
+`herdr-tui` (`herdr 0.9.5+`, supporting concurrent named TUI sessions such as `rk-aquarium` and `rk-product`) and `herdr-core` (`hc 0.1.20+`, the runtime backing **Herdr Desktop `Herdr.app`** via its `default` session and GUI `Spaces`) are separate runtimes with distinct wire formats. Behind a single `:8443` `tether` daemon, `herdr_list` defaults to `runtime: "all"` to aggregate all running `herdr-tui` sessions and Herdr Desktop `herdr-core` in one discovery call, while targeted mutations fail closed with `HERDR_SESSION_REQUIRED` whenever `runtime` / `session` are left ambiguous across two or more live candidate environments.
 
-| Invariant | `runtime: "tui"` (`herdr` CLI, `TETHER_HERDR_BIN` seam) | `runtime: "core"` (`hc` CLI, `TETHER_HC_BIN` seam) |
+| Invariant | `runtime: "tui"` (`herdr 0.9.5+`, `TETHER_HERDR_BIN` seam) | `runtime: "core"` (`hc 0.1.20+` / `Herdr.app`, `TETHER_HC_BIN` seam) |
 | --- | --- | --- |
-| **Environment hygiene** | Scrub inherited `HERDR_PANE_ID`, `HERDR_TAB_ID`, `HERDR_WORKSPACE_ID`; pass `--session <tui_session>` when configured | Scrub `AQUARIUM_CONTEXT` & `HERDR_*`; forward `HC_SESSION` / `HC_SOCKET` when configured; never run `hc server start\|stop` |
-| **Focus & creation safety** | **Never** omit target IDs (which would split/type into the user's focused pane); always pass explicit `workspace_id`/`pane_id` and **`--no-focus`** | Launch with `hc run --bg --no-parent --no-notify --label owner=tether --json` in resolved `workspace` `cwd` |
-| **Scoped read (`herdr_list`, `herdr_read`)** | Expose only panes whose `cwd` / `foreground_cwd` falls inside `workspace_roots` or panes recorded in `tether`'s ownership ledger | Expose only panes inside `workspace_roots`, `owner=tether` panes, or `aq:*` / `subagent_pane` agent panes |
-| **Ownership write isolation (`herdr_send`, `herdr_close`)** | Permitted by default **only** on `pane_id` entries recorded in `tether`'s ownership ledger; non-owned panes require explicit `allow_external: true` | Permitted by default **only** on terminals carrying label `owner=tether`; external terminals require explicit `allow_external: true` |
-| **Daemon restart survival** | Restarting `tether` leaves 100% of `herdr-tui` tabs and panes running undisturbed | Restarting `tether` leaves 100% of `hc` background terminals running (`hc attach <addr>` ready on Mac) |
+| **Environment & session routing** | Scrub `AQUARIUM_CONTEXT` and `HERDR_*`; validate optional `session` (`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$`), discover running sessions via `herdr session list --json`, and prepend `--session <name>` before nested groups | Scrub `AQUARIUM_CONTEXT` & `HERDR_*`; default to `Herdr.app`'s `default` session while forwarding optional `session` via `HC_SESSION` (plus `HC_SOCKET`); never run `hc server start\|stop\|restart` |
+| **Focus & project workspace placement** | Never split panes; match existing project-`cwd` workspaces via `tab create --workspace <wN> --cwd <dir> --no-focus` or create dedicated workspaces via `workspace create --cwd <dir> --label <slug> --no-focus` (plus optional `pane run`) | Launch via `hc run --bg --json --no-parent --no-notify --label owner=tether --cwd <dir> [--name <slug>] [-- /bin/zsh -lc <cmd>]` (landing in the matching `<dir>` Space inside `Herdr.app`) |
+| **Scoped read (`herdr_list`, `herdr_read`)** | Expose only panes inside `workspace_roots`, `(session, pane_id)` ledger-owned panes, or `aq:*` agent panes via `pane list` and `pane read --source recent-unwrapped --lines <n> <pane_id>` | Expose only live terminals inside `workspace_roots`, `owner=tether` terminals, or `aq:*` / `subagent_pane` agent terminals via `hc ls --json`, `hc get --json <t>`, and `hc read --json --lines <n> <t>` |
+| **Ownership & blocked-dialog isolation (`herdr_send`, `herdr_close`)** | Key `state/herdr-owned.json` by `<session>/<pane_id>` (preventing cross-session `w1:p1` collisions); single-line `pane run` (1-subprocess fast-path) vs. bracketed-paste `pane send-text` + `pane send-keys enter`; non-owned panes require `allow_external: true` | Require `owner=tether` label (or `allow_external: true`); refuse `hc send` with `HERDR_PANE_BLOCKED` when `status.state == "blocked"` (zero `--force`); terminate via `hc kill --json <t>` + best-effort `hc rm --json <t>` |
+| **Daemon restart survival** | Restarting `tether` leaves 100% of `herdr-tui` sessions, workspaces, tabs, and panes running undisturbed | Restarting `tether` leaves 100% of `hc` / `Herdr.app` terminals running undisturbed |
 
 ## 4. Hybrid Aquarium Bridge (`aquarium_load` & 4-Pattern Execution)
 
@@ -72,7 +72,7 @@ Use for `status`, `version`, `new-project`, `new-feature`, `refactor`, `war-room
 
 Use for `task-handler`, `epic-handler`, `epic-squad`, `epic-validator`, `release-handler`, and `initiative-commander`:
 
-- Open or reuse a `tether`-owned `herdr` pane (`herdr_open` / `herdr_send`, default `runtime: "tui"` with `--no-focus`), launch the host coding harness (`agy`, `claude`, `codex`, `zcode`), and monitor progress via `herdr_read`.
+- Inspect active environments first with `herdr_list()` (`runtime: "all"` discovers all running `herdr-tui` named sessions plus Herdr Desktop `runtime: "core"` `default` session). When multiple sessions are active and Master did not name one, ask Master which `(runtime, session)` target to use (`HERDR_SESSION_REQUIRED`), then open or reuse a `tether`-owned pane (`herdr_open` / `herdr_send` with `--no-focus`), launch the host coding harness (`agy`, `claude`, `codex`, `zcode`), and monitor progress via `herdr_read`.
 - Summarize plans, blockers, and closeout diffs to Master in chat before relaying Master's explicit approvals back to the pane.
 
 ## 3. Asynchronous Sorage Handoff and Memo Mode (`workspace: "architect"`)

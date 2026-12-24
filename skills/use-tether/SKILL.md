@@ -5,7 +5,7 @@ description: "Inspect Tether host-bridge readiness and participate in user-reque
 
 # Use Tether
 
-`tether` is a Mac-local infrastructure daemon (`~/.root-kernel/tether/run/tether.sock` `0600` UDS + loopback HTTP behind Tailscale Funnel, `0` local STDIO MCP) connecting remote **Gemini Web/App** sessions to the local Mac host, dual **`herdr-tui` / `herdr-core` (`hc`)** runtimes, and **Rendezvous `room`** multi-agent debates.
+`tether` is a Mac-local infrastructure daemon (`~/.root-kernel/tether/run/tether.sock` `0600` UDS + loopback HTTP behind Tailscale Funnel, `0` local STDIO MCP) connecting remote **Gemini Web/App** sessions to the local Mac host, multi-session **`herdr-tui` (`0.9.5+`)** and **Herdr Desktop / `herdr-core` (`hc 0.1.20+`)** runtimes, and **Rendezvous `room`** multi-agent debates.
 
 ## Safe Read-Only Diagnostics (Plan-Mode Safe)
 

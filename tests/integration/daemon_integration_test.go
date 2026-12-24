@@ -118,15 +118,21 @@ func TestFakeHerdrAndHCIntegrationSeamsCompiledOnce(t *testing.T) {
 		t.Fatalf("mkdir stateDir: %v", err)
 	}
 
-	herdrCmd := exec.Command(fakeHerdrBin, "list", "--json")
+	herdrCmd := exec.Command(fakeHerdrBin, "session", "list", "--json")
 	herdrCmd.Env = append(os.Environ(), "FAKE_HERDR_STATE="+stateDir+"/herdr.json")
 	if out, err := herdrCmd.CombinedOutput(); err != nil {
-		t.Fatalf("fake-herdr list failed: %v (%s)", err, string(out))
+		t.Fatalf("fake-herdr session list failed: %v (%s)", err, string(out))
+	}
+	if err := exec.Command(fakeHerdrBin, "list", "--json").Run(); err == nil {
+		t.Fatalf("expected deprecated v0.1.0 `herdr list` verb to fail on 0.9.5+ fake-herdr")
 	}
 
-	hcCmd := exec.Command(fakeHCBin, "list", "--json")
+	hcCmd := exec.Command(fakeHCBin, "ls", "--json")
 	hcCmd.Env = append(os.Environ(), "FAKE_HC_STATE="+stateDir+"/hc.json")
 	if out, err := hcCmd.CombinedOutput(); err != nil {
-		t.Fatalf("fake-hc list failed: %v (%s)", err, string(out))
+		t.Fatalf("fake-hc ls failed: %v (%s)", err, string(out))
+	}
+	if err := exec.Command(fakeHCBin, "list", "--json").Run(); err == nil {
+		t.Fatalf("expected deprecated v0.1.0 `hc list` verb to fail on 0.1.20+ fake-hc")
 	}
 }
