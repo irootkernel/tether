@@ -38,7 +38,7 @@ test:
 	@$(MAKE) --no-print-directory test-e2e
 
 test-prepare:
-	@test -z "$$(gofmt -l cmd internal)" || { echo "error: unformatted Go sources:"; gofmt -l cmd internal >&2; exit 1; }
+	@test -z "$$(gofmt -l cmd internal skills tests)" || { echo "error: unformatted Go sources:"; gofmt -l cmd internal skills tests >&2; exit 1; }
 	go vet ./...
 	$(PYTHON) -I -B scripts/check_markdown_links.py --repository .
 	@if command -v "$(RUFF)" >/dev/null 2>&1; then "$(RUFF)" format --check scripts tests && "$(RUFF)" check scripts tests; fi
@@ -47,7 +47,7 @@ test-prepare:
 
 test-unit:
 	@if command -v ginkgo >/dev/null 2>&1; then \
-		ginkgo --no-color --race -- -test.count=1 -test.v ./internal/...; \
+		ginkgo -r --no-color --race ./internal; \
 	else \
 		go test -race -count=1 ./internal/...; \
 	fi
@@ -55,7 +55,7 @@ test-unit:
 test-int:
 	@if [ -d tests/integration ] && find tests/integration -name '*_test.go' | grep -q .; then \
 		if command -v ginkgo >/dev/null 2>&1; then \
-			ginkgo --no-color --race -- -test.count=1 -test.v ./tests/integration/...; \
+			ginkgo --no-color --race ./tests/integration; \
 		else \
 			go test -race -count=1 ./tests/integration/...; \
 		fi; \
