@@ -124,7 +124,7 @@ func TestVersionAndContractZeroAccess(t *testing.T) {
 	}
 }
 
-func TestDoctorZeroWriteAndTargetRejection(t *testing.T) {
+func TestDoctorZeroWriteHumanFormatAndTargetRejection(t *testing.T) {
 	t.Parallel()
 
 	home := tempHome(t)
@@ -136,7 +136,19 @@ func TestDoctorZeroWriteAndTargetRejection(t *testing.T) {
 	}
 
 	var out, errBuf bytes.Buffer
-	code := cli.RunWithEnv([]string{"doctor", "--contract", "--json"}, &out, &errBuf, getenv, nil)
+	// Human `doctor` first line matches TIDE-CLI `"tether v0.1.0 — ready (service: stopped)"`.
+	code := cli.RunWithEnv([]string{"doctor"}, &out, &errBuf, getenv, nil)
+	if code != 0 || errBuf.Len() != 0 {
+		t.Fatalf("doctor human failed: code=%d out=%q err=%q", code, out.String(), errBuf.String())
+	}
+	firstLine := strings.SplitN(out.String(), "\n", 2)[0]
+	if firstLine != "tether v0.1.0 — ready (service: stopped)" {
+		t.Fatalf("unexpected doctor human first line: %q", firstLine)
+	}
+
+	out.Reset()
+	errBuf.Reset()
+	code = cli.RunWithEnv([]string{"doctor", "--contract", "--json"}, &out, &errBuf, getenv, nil)
 	if code != 0 || errBuf.Len() != 0 {
 		t.Fatalf("doctor --contract --json failed: code=%d out=%q err=%q", code, out.String(), errBuf.String())
 	}
@@ -175,10 +187,11 @@ func TestDoctorZeroWriteAndTargetRejection(t *testing.T) {
 	}
 }
 
-func TestConfigCLIShowInitAndReset(t *testing.T) {
+func TestConfigCLIShowInitAndResetWithYesAndDryRun(t *testing.T) {
 	t.Parallel()
 
 	home := tempHome(t)
+	cfgPath := config.ConfigPath(home)
 	getenv := func(k string) string {
 		if k == "TETHER_HOME" {
 			return home
@@ -188,8 +201,8 @@ func TestConfigCLIShowInitAndReset(t *testing.T) {
 
 	var out, errBuf bytes.Buffer
 	code := cli.RunWithEnv([]string{"config", "show"}, &out, &errBuf, getenv, nil)
-	if code != 0 || !strings.Contains(out.String(), `listen_addr: "127.0.0.1:47502"`) {
-		t.Fatalf("config show failed: code=%d out=%q err=%q", code, out.String(), errBuf.String())
+	if code != 0 || !strings.Contains(out.String(), cfgPath) || !strings.Contains(out.String(), `listen_addr: "127.0.0.1:47502"`) {
+		t.Fatalf("config show failed or omitted config path: code=%d out=%q err=%q", code, out.String(), errBuf.String())
 	}
 	if _, statErr := os.Lstat(home); !errors.Is(statErr, os.ErrNotExist) {
 		t.Fatalf("config show must not write to empty home")
@@ -211,7 +224,8 @@ func TestConfigCLIShowInitAndReset(t *testing.T) {
 	}
 
 	// Write non-loopback listen_addr directly and ensure config show and doctor fail closed (exit 1).
-	if err := os.WriteFile(config.ConfigPath(home), []byte("listen_addr: \"0.0.0.0:47502\"\n"), 0o600); err != nil {
+	badContent := []byte("listen_addr: \"0.0.0.0:47502\"\n")
+	if err := os.WriteFile(cfgPath, badContent, 0o600); err != nil {
 		t.Fatalf("write bad config: %v", err)
 	}
 	out.Reset()
@@ -225,16 +239,38 @@ func TestConfigCLIShowInitAndReset(t *testing.T) {
 		t.Fatalf("expected doctor exit 1 on 0.0.0.0 listen_addr, got %d", code)
 	}
 
-	// config reset repairs config.yaml to valid defaults.
+	// config reset --dry-run exits 0 without modifying config.yaml.
 	out.Reset()
 	errBuf.Reset()
-	if code := cli.RunWithEnv([]string{"config", "reset", "--json"}, &out, &errBuf, getenv, nil); code != 0 {
-		t.Fatalf("config reset --json failed: code=%d out=%q err=%q", code, out.String(), errBuf.String())
+	if code := cli.RunWithEnv([]string{"config", "reset", "--dry-run"}, &out, &errBuf, getenv, nil); code != 0 {
+		t.Fatalf("config reset --dry-run failed: code=%d out=%q err=%q", code, out.String(), errBuf.String())
+	}
+	rawAfterDry, _ := os.ReadFile(cfgPath)
+	if !bytes.Equal(rawAfterDry, badContent) {
+		t.Fatalf("config reset --dry-run mutated config.yaml: %q", string(rawAfterDry))
+	}
+
+	// config reset without --yes refuses (exit 2) without modifying config.yaml.
+	out.Reset()
+	errBuf.Reset()
+	if code := cli.RunWithEnv([]string{"config", "reset"}, &out, &errBuf, getenv, nil); code != 2 {
+		t.Fatalf("expected config reset without --yes to exit 2, got %d", code)
+	}
+	rawAfterRefusal, _ := os.ReadFile(cfgPath)
+	if !bytes.Equal(rawAfterRefusal, badContent) {
+		t.Fatalf("config reset without --yes mutated config.yaml: %q", string(rawAfterRefusal))
+	}
+
+	// config reset --yes repairs config.yaml to valid defaults.
+	out.Reset()
+	errBuf.Reset()
+	if code := cli.RunWithEnv([]string{"config", "reset", "--yes", "--json"}, &out, &errBuf, getenv, nil); code != 0 {
+		t.Fatalf("config reset --yes --json failed: code=%d out=%q err=%q", code, out.String(), errBuf.String())
 	}
 	out.Reset()
 	errBuf.Reset()
 	if code := cli.RunWithEnv([]string{"doctor", "--json"}, &out, &errBuf, getenv, nil); code != 0 {
-		t.Fatalf("doctor after config reset failed: code=%d out=%q", code, out.String())
+		t.Fatalf("doctor after config reset --yes failed: code=%d out=%q", code, out.String())
 	}
 }
 
@@ -250,6 +286,15 @@ func TestCleanAndDaemonStoppedCLI(t *testing.T) {
 	}
 
 	var out, errBuf bytes.Buffer
+
+	// Human daemon status matches TIDE-CLI `"tether daemon: stopped (socket: <path>)"`.
+	if code := cli.RunWithEnv([]string{"daemon", "status"}, &out, &errBuf, getenv, nil); code != 0 || errBuf.Len() != 0 {
+		t.Fatalf("daemon status human failed: code=%d out=%q err=%q", code, out.String(), errBuf.String())
+	}
+	wantStatusLine := "tether daemon: stopped (socket: " + config.SocketPath(home) + ")\n"
+	if out.String() != wantStatusLine {
+		t.Fatalf("unexpected daemon status human line:\n got: %q\nwant: %q", out.String(), wantStatusLine)
+	}
 
 	// Reject -C / --target and conflicting or missing clean scope flags with tide.error/v1 INVALID_USAGE.
 	for _, bad := range [][]string{

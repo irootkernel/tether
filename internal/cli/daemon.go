@@ -73,9 +73,9 @@ func runDaemon(args []string, jsonMode bool, stdout, stderr io.Writer, getenv fu
 			return 0
 		}
 		if st.ServiceState == "running" {
-			_, _ = fmt.Fprintf(stdout, "tether daemon: running (pid=%d, socket=%s, listen=%s)\n", st.PID, st.SocketPath, st.ListenAddr)
+			_, _ = fmt.Fprintf(stdout, "tether daemon: running (socket: %s, pid: %d)\n", st.SocketPath, st.PID)
 		} else {
-			_, _ = fmt.Fprintf(stdout, "tether daemon: stopped (socket=%s, listen=%s)\n", st.SocketPath, st.ListenAddr)
+			_, _ = fmt.Fprintf(stdout, "tether daemon: stopped (socket: %s)\n", st.SocketPath)
 		}
 		return 0
 

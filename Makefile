@@ -73,7 +73,8 @@ test-e2e:
 	fi
 
 test-deploy:
-	@DEPLOY_DIR="$$(mktemp -d /tmp/tt-deploy-XXXXXX)"; \
+	@set -eu; \
+	DEPLOY_DIR="$$(mktemp -d /tmp/tt-deploy-XXXXXX)"; \
 	trap 'rm -rf "$$DEPLOY_DIR"' EXIT; \
 	CGO_ENABLED=0 go build -trimpath -o "$$DEPLOY_DIR/tether" ./cmd/tether; \
 	(cd /tmp && HOME="$$DEPLOY_DIR/nohome" TETHER_HOME="$$DEPLOY_DIR/noth" "$$DEPLOY_DIR/tether" version --contract --json >/dev/null); \
@@ -89,5 +90,5 @@ build:
 	go build -trimpath -o bin/tether ./cmd/tether
 
 fmt:
-	gofmt -w cmd internal
+	gofmt -w cmd internal skills tests
 	@if command -v "$(RUFF)" >/dev/null 2>&1; then "$(RUFF)" format scripts tests; fi

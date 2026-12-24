@@ -32,7 +32,7 @@ TMPDIR=/tmp tide check ./bin/tether --cli --source-root .
    - Passing `-C` / `--target` fails with `INVALID_USAGE` (exit `2`).
    - In an empty home with no running daemon, `service_state` is `"stopped"`, `status` is `"ready"`, all `checks[]` pass without `"warn"`/`"fail"`, and exit code is `0`.
 4. **Config & Global Clean Surfaces:**
-   - `tether config show` (exit `0`, zero writes in empty home), `tether config init` (exit `0`, creates `0700` `<TETHER_HOME>` + `0600` `config.yaml`; exits `2` if already present), `tether config reset` (atomic rewrite to defaults).
+   - `tether config show` (exit `0`, zero writes in empty home, names `config.yaml` path on `stdout`), `tether config init` (exit `0`, creates `0700` `<TETHER_HOME>` + `0600` `config.yaml`; exits `2` if already present), `tether config reset --dry-run` (exit `0`, zero writes), and `tether config reset --yes` (atomic rewrite to defaults; refuses with exit `2` without `--yes`).
    - `tether clean (--older-than <Nd> | --all) [--dry-run] [--json]` rejects `-C` / `--target` (exit `2`), performs zero writes under `--dry-run`, and prunes stale `logs/audit*.jsonl` archives and dead `run/tether.sock` remnants (when `run/tether.lock` is unheld) while **preserving `config.yaml` and `oauth/` credentials**.
 
 ## 3. Normative `tide.*` JSON Schemas for `tether`

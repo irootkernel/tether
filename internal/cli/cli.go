@@ -230,7 +230,7 @@ func runDoctor(args []string, stdout, stderr io.Writer, getenv func(string) stri
 	if jsonMode {
 		_ = tide.WriteJSON(stdout, report)
 	} else {
-		_, _ = fmt.Fprintf(stdout, "tether doctor: %s (service: %s)\n", report.Status, report.ServiceState)
+		_, _ = fmt.Fprintf(stdout, "tether v%s — %s (service: %s)\n", Version, report.Status, report.ServiceState)
 		for _, chk := range report.Checks {
 			_, _ = fmt.Fprintf(stdout, "  [%s] %s: %s\n", chk.Status, chk.ID, chk.Summary)
 		}
@@ -247,11 +247,19 @@ func runDoctor(args []string, stdout, stderr io.Writer, getenv func(string) stri
 
 func runConfig(args []string, stdout, stderr io.Writer, getenv func(string) string, userHomeDir func() (string, error)) int {
 	jsonMode := hasJSONFlag(args)
-	var positionals []string
+	var (
+		dryRun      bool
+		yesFlag     bool
+		positionals []string
+	)
 	for _, tok := range args {
 		switch {
 		case tok == "--json":
 			jsonMode = true
+		case tok == "--dry-run":
+			dryRun = true
+		case tok == "--yes":
+			yesFlag = true
 		case strings.HasPrefix(tok, "-"):
 			return usageError(stdout, stderr, jsonMode, fmt.Sprintf("unsupported flag %q for config", tok))
 		default:
@@ -265,6 +273,9 @@ func runConfig(args []string, stdout, stderr io.Writer, getenv func(string) stri
 	action := positionals[0]
 	if action != "show" && action != "init" && action != "reset" {
 		return usageError(stdout, stderr, jsonMode, fmt.Sprintf("unknown config action %q (expected show, init, or reset)", action))
+	}
+	if (dryRun || yesFlag) && action != "reset" {
+		return usageError(stdout, stderr, jsonMode, fmt.Sprintf("--dry-run and --yes are only supported with `config reset` (got %q)", action))
 	}
 
 	home, err := config.ResolveHome(getenv, userHomeDir)
@@ -287,14 +298,14 @@ func runConfig(args []string, stdout, stderr io.Writer, getenv func(string) stri
 			})
 			return 0
 		}
-		_, _ = io.WriteString(stdout, cfg.FormatFlatYAML())
+		_, _ = fmt.Fprintf(stdout, "# config_path: %s\n%s", config.ConfigPath(home), cfg.FormatFlatYAML())
 		return 0
 
 	case "init":
 		cfg, err := config.Init(home)
 		if err != nil {
 			if errors.Is(err, config.ErrConfigAlreadyExists) {
-				return usageError(stdout, stderr, jsonMode, fmt.Sprintf("%s already exists; use `tether config reset` to restore defaults", config.ConfigPath(home)))
+				return usageError(stdout, stderr, jsonMode, fmt.Sprintf("%s already exists; use `tether config reset --yes` to restore defaults", config.ConfigPath(home)))
 			}
 			return runtimeError(stdout, stderr, jsonMode, "CONFIG_INIT_FAILED", err.Error())
 		}
@@ -311,6 +322,30 @@ func runConfig(args []string, stdout, stderr io.Writer, getenv func(string) stri
 		return 0
 
 	case "reset":
+		if _, _, err := config.ValidateSocketBudget(home); err != nil {
+			return runtimeError(stdout, stderr, jsonMode, "CONFIG_RESET_FAILED", err.Error())
+		}
+		if err := config.VerifyHomeReadOnly(home); err != nil {
+			return runtimeError(stdout, stderr, jsonMode, "CONFIG_RESET_FAILED", err.Error())
+		}
+		if dryRun {
+			defCfg := config.Default()
+			if jsonMode {
+				_ = tide.WriteEnvelopeOK(stdout, map[string]any{
+					"home":        home,
+					"config_path": config.ConfigPath(home),
+					"dry_run":     true,
+					"reset":       false,
+					"config":      defCfg,
+				})
+				return 0
+			}
+			_, _ = fmt.Fprintf(stdout, "dry-run: would reset %s\n", config.ConfigPath(home))
+			return 0
+		}
+		if !yesFlag {
+			return usageError(stdout, stderr, jsonMode, "config reset requires --yes (or --dry-run to preview without changes)")
+		}
 		cfg, err := config.Reset(home)
 		if err != nil {
 			return runtimeError(stdout, stderr, jsonMode, "CONFIG_RESET_FAILED", err.Error())
@@ -348,7 +383,7 @@ func printRootHelp(stdout io.Writer) {
 Usage:
   tether version [--json | --contract --json]
   tether doctor [--json | --contract --json]
-  tether config <show | init | reset> [--json]
+  tether config <show | init | reset [--dry-run | --yes]> [--json]
   tether clean (--older-than <Nd> | --all) [--dry-run] [--json]
   tether daemon <run | start | stop | restart | status> [--json]
   tether oauth <init-client | pair | status | revoke> [--json]
@@ -363,7 +398,7 @@ func printSubcommandHelp(topic string, stdout, stderr io.Writer, jsonMode bool) 
 	case "doctor":
 		_, _ = io.WriteString(stdout, "Usage: tether doctor [--json | --contract --json]\n")
 	case "config":
-		_, _ = io.WriteString(stdout, "Usage: tether config <show | init | reset> [--json]\n")
+		_, _ = io.WriteString(stdout, "Usage: tether config <show | init | reset [--dry-run | --yes]> [--json]\n")
 	case "clean":
 		_, _ = io.WriteString(stdout, "Usage: tether clean (--older-than <Nd> | --all) [--dry-run] [--json]\n")
 	case "daemon":

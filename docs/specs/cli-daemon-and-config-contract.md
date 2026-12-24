@@ -5,7 +5,7 @@
 ## 1. Home Directory, Permissions, and Socket Path Budget
 
 - **User-global home (`<TETHER_HOME>`):** Resolves `TETHER_HOME` first (when non-empty), then `${ROOT_KERNEL_HOME:-~/.root-kernel}/tether`.
-  - Created lazily with mode `0700` **only** by mutating commands (`tether config init|reset`, `tether oauth init-client`, `tether daemon run|start|restart`). Read-only commands (`version`, `doctor`, `config show`, `daemon status`, `oauth status`, `room list|read`, `clean --dry-run`) NEVER create directories or files.
+  - Created lazily with mode `0700` **only** by mutating commands (`tether config init`, `tether config reset --yes`, `tether oauth init-client`, `tether daemon run|start|restart`). Read-only commands (`version`, `doctor`, `config show`, `config reset --dry-run`, `daemon status`, `oauth status`, `room list|read`, `clean --dry-run`) NEVER create directories or files.
   - Every path segment inside `<TETHER_HOME>` (`run/`, `logs/`, `oauth/`, `config.yaml`, `tether.sock`) is verified via `lstat` and rejected if symlinked or group/world-accessible (`mode & 0o077 != 0`).
 - **Local UDS socket:** `<TETHER_HOME>/run/tether.sock` (`mode 0600` inside `0700` `run/`, ~`50` bytes on `/Users/<user>/.root-kernel/tether/run/tether.sock` — strictly `<= 103` UTF-8 bytes, enforcing macOS `LOCAL_PEERCRED` same-UID peer check).
 - **Loopback HTTP listener:** Configured by `listen_addr` (default `"127.0.0.1:47502"`). `tether` rejects any non-loopback IP (`!ip.IsLoopback()`) at config validation and daemon startup (`exit 1`) so external traffic can enter **only** via Tailscale Funnel TLS termination.
@@ -33,10 +33,10 @@ Non-`TIDE` operational commands emit `tether.envelope/v1` when `--json` is passe
 - Success: `{"schema":"tether.envelope/v1","ok":true,"data":<object>,"request_id":"<id>"}`
 - Error: `{"schema":"tether.envelope/v1","ok":false,"error":{"code":"<CODE>","message":"<msg>","retryable":false},"request_id":"<id>"}`
 
-1. **`tether version [--json | --contract --json]`** and **`tether doctor [--json | --contract --json]`**: Conform strictly to [`tide-and-aquarium-tobe.md`](tide-and-aquarium-tobe.md).
-2. **`tether config <show | init | reset> [--json]`** and **`tether clean (--older-than <Nd> | --all) [--dry-run] [--json]`**: Conform strictly to [`tide-and-aquarium-tobe.md`](tide-and-aquarium-tobe.md).
+1. **`tether version [--json | --contract --json]`** and **`tether doctor [--json | --contract --json]`**: Conform strictly to [`tide-and-aquarium-tobe.md`](tide-and-aquarium-tobe.md) (human first line `"tether v0.1.0 — <status> (service: <state>)"`).
+2. **`tether config <show | init | reset [--dry-run | --yes]> [--json]`** and **`tether clean (--older-than <Nd> | --all) [--dry-run] [--json]`**: Conform strictly to [`tide-and-aquarium-tobe.md`](tide-and-aquarium-tobe.md).
 3. **`tether daemon <run | start | stop | restart | status> [--json]`**:
    - `run`: Acquires `flock` on `run/tether.lock`, strips `AQUARIUM_CONTEXT`, unlinks stale `run/tether.sock`, binds `0600` UDS + loopback `listen_addr`, and drains cleanly on `SIGINT`/`SIGTERM` without touching `herdr`, `hc`, or `tailscale` processes.
-   - `start` / `stop` / `restart` / `status`: Idempotent background lifecycle supervision (`status` exits `0` in both `running` and `stopped` states, reporting `service_state`, `socket_path`, `listen_addr`, and `pid`).
+   - `start` / `stop` / `restart` / `status`: Idempotent background lifecycle supervision (`status` exits `0` in both `running` and `stopped` states, printing `"tether daemon: <running|stopped> (socket: <path>[, pid: <pid>])"` in human mode).
 4. **`tether oauth <init-client | pair | status | revoke> [--json]`**: Specified in [`oauth-funnel-and-mcp-tools.md`](oauth-funnel-and-mcp-tools.md).
 5. **`tether room <open | turn | wait | read | list | close> [--json]`**: Communicates with the running daemon over local `0600` UDS (`run/tether.sock`), specified in [`rendezvous-room-protocol.md`](rendezvous-room-protocol.md).
