@@ -136,14 +136,19 @@ func TestDoctorZeroWriteHumanFormatAndTargetRejection(t *testing.T) {
 	}
 
 	var out, errBuf bytes.Buffer
-	// Human `doctor` first line matches TIDE-CLI `"tether v0.1.0 — ready (service: stopped)"`.
+	// Human `doctor` matches TIDE-CLI header, `[pass] <id>: <summary>` rows, and `  fix: ...` lines.
 	code := cli.RunWithEnv([]string{"doctor"}, &out, &errBuf, getenv, nil)
 	if code != 0 || errBuf.Len() != 0 {
 		t.Fatalf("doctor human failed: code=%d out=%q err=%q", code, out.String(), errBuf.String())
 	}
-	firstLine := strings.SplitN(out.String(), "\n", 2)[0]
-	if firstLine != "tether v0.1.0 — ready (service: stopped)" {
-		t.Fatalf("unexpected doctor human first line: %q", firstLine)
+	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
+	if lines[0] != "tether v0.1.0 — ready (service: stopped)" {
+		t.Fatalf("unexpected doctor human first line: %q", lines[0])
+	}
+	for _, row := range lines[1:] {
+		if !strings.HasPrefix(row, "[pass] ") {
+			t.Fatalf("expected unindented `[pass] <id>: <summary>` row, got %q", row)
+		}
 	}
 
 	out.Reset()

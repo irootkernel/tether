@@ -232,10 +232,10 @@ func runDoctor(args []string, stdout, stderr io.Writer, getenv func(string) stri
 	} else {
 		_, _ = fmt.Fprintf(stdout, "tether v%s — %s (service: %s)\n", Version, report.Status, report.ServiceState)
 		for _, chk := range report.Checks {
-			_, _ = fmt.Fprintf(stdout, "  [%s] %s: %s\n", chk.Status, chk.ID, chk.Summary)
+			_, _ = fmt.Fprintf(stdout, "[%s] %s: %s\n", chk.Status, chk.ID, chk.Summary)
 		}
 		for _, rem := range report.Remediation {
-			_, _ = fmt.Fprintf(stdout, "  remediation: %s\n", rem)
+			_, _ = fmt.Fprintf(stdout, "  fix: %s\n", rem)
 		}
 	}
 
