@@ -99,7 +99,7 @@ func Catalog() []ToolDefinition {
 		{
 			Name:        "term_exec",
 			Title:       "Execute Host Terminal Command",
-			Description: "Run Mac/macOS shell commands (/bin/zsh -lc): sorage inbox/get/fetch/send/memo, git, make, gaori, mulgae, tide, seachart, with task-commit guard.",
+			Description: "Run Mac/macOS shell (/bin/zsh -lc): Sorage handoff (sorage inbox/get/fetch/send/memo), git, make, gaori, mulgae, tide, seachart, task-commit guard.",
 			InputSchema: objSchema(map[string]any{
 				"workspace":         map[string]any{"type": "string", "description": "Workspace alias, root-relative path, or canonical path."},
 				"command":           map[string]any{"type": "string", "description": "Shell command executed via /bin/zsh -lc."},
@@ -200,7 +200,7 @@ func Catalog() []ToolDefinition {
 		{
 			Name:        "room_wait",
 			Title:       "Wait for Rendezvous Room Reply",
-			Description: "Wait up to 25s for a live Rendezvous debate room peer reply after peer_thinking, or read the transcript immediately when wait_sec is 0.",
+			Description: "Wait up to 25s for a live Rendezvous debate reply (Mac coding sessions) after peer_thinking, or read transcript immediately when wait_sec is 0.",
 			InputSchema: objSchema(map[string]any{
 				"room":      map[string]any{"type": "string", "description": "Room slug matching ^[a-z0-9][a-z0-9._-]{0,63}$."},
 				"after_seq": map[string]any{"type": "integer", "minimum": 0, "description": "Last observed sequence number."},
