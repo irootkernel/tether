@@ -36,12 +36,12 @@ tailscale funnel status
    ```
    *(Re-run `tether init` anytime to inspect current values, edit settings, or switch Funnel ports with automatic `tether daemon restart`, or run `tether daemon restart --funnel-port 10000` directly.)*
 2. In Gemini Web Connectors settings, click **`+ 맞춤` (`+ Custom`)**, paste `<your-tailscale-funnel-origin-on-8443>/mcp`, expand **Additional settings**, and copy the generated Google OAuth redirect URI (`<copied-google-redirect-uri>`).
-3. Register the static single-owner OAuth client and open a 5-minute pairing window on the Mac:
+3. Register the static single-owner OAuth client and open a 10-minute (`<= 600s`) pairing window on the Mac:
    ```bash
    tether oauth init-client --redirect-uri "<copied-google-redirect-uri>"
    tether oauth pair
    ```
-4. Paste the printed `Client ID` and `Client Secret` into Gemini's dialog, click **Next**, enter the one-time pairing code shown in your Mac terminal on `/oauth/authorize`, and click **Connect**.
+4. Paste the printed `Client ID` and `Client Secret` into Gemini's dialog, click **Next**, enter your **Tether pairing password** (configured during `tether init` or `tether oauth set-password`, hashed in-browser via WebCrypto `PBKDF2-HMAC-SHA256` + single-use `HMAC-SHA256` challenge proof) on `/oauth/authorize`, and click **Connect**.
 
 ### Procedure B — Emergency External Shutoff & Token Revocation
 

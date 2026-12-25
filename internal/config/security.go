@@ -48,18 +48,19 @@ func ResolveHome(getenv func(string) string, userHomeDir func() (string, error))
 	return filepath.Join(filepath.Clean(home), ".root-kernel", "tether"), nil
 }
 
-func ConfigPath(home string) string      { return filepath.Join(home, "config.yaml") }
-func RunDir(home string) string          { return filepath.Join(home, "run") }
-func SocketPath(home string) string      { return filepath.Join(home, "run", "tether.sock") }
-func LockPath(home string) string        { return filepath.Join(home, "run", "tether.lock") }
-func PIDPath(home string) string         { return filepath.Join(home, "run", "tether.pid") }
-func OAuthDir(home string) string        { return filepath.Join(home, "oauth") }
-func OAuthClientPath(home string) string { return filepath.Join(home, "oauth", "client.json") }
-func LogsDir(home string) string         { return filepath.Join(home, "logs") }
-func AuditLogPath(home string) string    { return filepath.Join(home, "logs", "audit.jsonl") }
-func RoomsLogDir(home string) string     { return filepath.Join(home, "logs", "rooms") }
-func StateDir(home string) string        { return filepath.Join(home, "state") }
-func HerdrLedgerPath(home string) string { return filepath.Join(home, "state", "herdr-owned.json") }
+func ConfigPath(home string) string        { return filepath.Join(home, "config.yaml") }
+func RunDir(home string) string            { return filepath.Join(home, "run") }
+func SocketPath(home string) string        { return filepath.Join(home, "run", "tether.sock") }
+func LockPath(home string) string          { return filepath.Join(home, "run", "tether.lock") }
+func PIDPath(home string) string           { return filepath.Join(home, "run", "tether.pid") }
+func OAuthDir(home string) string          { return filepath.Join(home, "oauth") }
+func OAuthClientPath(home string) string   { return filepath.Join(home, "oauth", "client.json") }
+func OAuthPasswordPath(home string) string { return filepath.Join(home, "oauth", "password.json") }
+func LogsDir(home string) string           { return filepath.Join(home, "logs") }
+func AuditLogPath(home string) string      { return filepath.Join(home, "logs", "audit.jsonl") }
+func RoomsLogDir(home string) string       { return filepath.Join(home, "logs", "rooms") }
+func StateDir(home string) string          { return filepath.Join(home, "state") }
+func HerdrLedgerPath(home string) string   { return filepath.Join(home, "state", "herdr-owned.json") }
 
 // ValidateSocketBudget verifies `<TETHER_HOME>/run/tether.sock` fits within the 103-byte macOS sun_path limit.
 func ValidateSocketBudget(home string) (string, int, error) {
@@ -126,6 +127,7 @@ func VerifyHomeReadOnly(home string) error {
 	knownFiles := []string{
 		ConfigPath(home),
 		OAuthClientPath(home),
+		OAuthPasswordPath(home),
 		AuditLogPath(home),
 		LockPath(home),
 		PIDPath(home),

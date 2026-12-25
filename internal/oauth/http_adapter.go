@@ -163,7 +163,11 @@ func (p *Provider) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 		CodeChallengeMethod: r.FormValue("code_challenge_method"),
 		State:               r.FormValue("state"),
 		SubmittedPairCode:   r.FormValue("pairing_code"),
+		ChallengeNonce:      r.FormValue("challenge_nonce"),
+		PairingProof:        r.FormValue("pairing_proof"),
 	}
+
+	wantsJSON := r.Method == http.MethodPost && strings.Contains(r.Header.Get("Accept"), "application/json")
 
 	outcome, err := p.Authorize(in)
 	if err != nil {
@@ -196,12 +200,37 @@ func (p *Provider) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		w.WriteHeader(http.StatusInternalServerError)
+		_ = tide.WriteJSON(w, map[string]any{
+			"error":             "server_error",
+			"error_description": "internal authorization error",
+		})
 		return
 	}
 
 	if outcome.RenderForm {
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'")
+		if wantsJSON && outcome.IsRetryError {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusForbidden)
+			_ = tide.WriteJSON(w, map[string]any{
+				"ok":              false,
+				"retry":           true,
+				"error_message":   outcome.ErrorMessage,
+				"challenge_nonce": outcome.ChallengeNonce,
+				"salt_b64":        outcome.SaltB64,
+				"iterations":      outcome.Iterations,
+			})
+			return
+		}
+		if outcome.AuthMode == "password" {
+			renderPasswordChallengeForm(w, in, outcome)
+			return
+		}
+		// Omit `form-action 'self'` so browsers (Chromium/WebKit) never block the 302 redirect to the OAuth client's external redirect_uri.
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		if outcome.IsRetryError {
+			w.WriteHeader(http.StatusForbidden)
+		}
 		_, _ = fmt.Fprintf(w, `<!doctype html><html><head><meta charset="utf-8"><title>Tether OAuth Pairing</title></head><body><h1>Authorize Tether MCP Connection</h1><p>Enter the one-time pairing code displayed by <code>tether oauth pair</code> in your Mac terminal.</p><form method="post" action="/oauth/authorize"><input type="hidden" name="response_type" value="%s"><input type="hidden" name="client_id" value="%s"><input type="hidden" name="redirect_uri" value="%s"><input type="hidden" name="code_challenge" value="%s"><input type="hidden" name="code_challenge_method" value="%s"><input type="hidden" name="state" value="%s"><label>Pairing Code: <input type="password" name="pairing_code" autocomplete="off" required autofocus></label> <button type="submit">Connect</button></form></body></html>`,
 			html.EscapeString(in.ResponseType),
 			html.EscapeString(in.ClientID),
@@ -217,7 +246,207 @@ func (p *Provider) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
+	if wantsJSON {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_ = tide.WriteJSON(w, map[string]any{
+			"ok":          true,
+			"redirect_to": outcome.RedirectLocation,
+		})
+		return
+	}
 	http.Redirect(w, r, outcome.RedirectLocation, http.StatusFound)
+}
+
+func renderPasswordChallengeForm(w http.ResponseWriter, in AuthorizeInput, outcome AuthorizeOutcome) {
+	cspNonce, err := randomHex(16)
+	if err != nil {
+		cspNonce = "tetherfallbacknonce"
+	}
+	// Do NOT set `form-action 'self'`: in Chromium and Safari/WebKit, `form-action 'self'` blocks 302 redirects
+	// from `/oauth/authorize` to external OAuth callback origins (freezing the page on "Verifying...").
+	// `connect-src 'self'` allows same-origin fetch() proof verification followed by clean top-level navigation.
+	w.Header().Set("Content-Security-Policy", fmt.Sprintf("default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-%s'; connect-src 'self'", cspNonce))
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if outcome.IsRetryError {
+		w.WriteHeader(http.StatusForbidden)
+	}
+
+	errBanner := ""
+	if outcome.ErrorMessage != "" {
+		errBanner = fmt.Sprintf(`<div id="err-box" style="background:#fee2e2;color:#991b1b;padding:10px 14px;border-radius:8px;margin-bottom:16px;font-size:14px;">%s</div>`, html.EscapeString(outcome.ErrorMessage))
+	} else {
+		errBanner = `<div id="err-box" style="display:none;background:#fee2e2;color:#991b1b;padding:10px 14px;border-radius:8px;margin-bottom:16px;font-size:14px;"></div>`
+	}
+
+	_, _ = fmt.Fprintf(w, `<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Tether OAuth Pairing</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; max-width: 440px; margin: 56px auto; padding: 0 20px; color: #111827; }
+    h1 { font-size: 20px; margin-bottom: 8px; }
+    p { font-size: 14px; color: #4b5563; line-height: 1.5; margin-bottom: 18px; }
+    label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+    input[type="password"] { width: 100%%; box-sizing: border-box; padding: 10px 12px; font-size: 15px; border: 1px solid #d1d5db; border-radius: 8px; margin-bottom: 16px; }
+    button { width: 100%%; padding: 10px 16px; font-size: 15px; font-weight: 600; color: #fff; background: #111827; border: 0; border-radius: 8px; cursor: pointer; }
+    button:disabled { opacity: 0.6; cursor: default; }
+    .hint { font-size: 12px; color: #6b7280; margin-top: 12px; }
+    #ok-box { display: none; background: #dcfce7; color: #166534; padding: 10px 14px; border-radius: 8px; margin-bottom: 16px; font-size: 14px; }
+    #ok-box a { color: #166534; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <h1>Authorize Tether MCP Connection</h1>
+  <p>Enter your Tether pairing password configured during <code>tether init</code>. Your password is hashed locally in the browser via WebCrypto (<code>PBKDF2-HMAC-SHA256</code>) and never sent in plaintext.</p>
+  %s
+  <div id="ok-box">Approved. Redirecting to OAuth client... <a id="fallback-link" href="#">Continue</a></div>
+  <form id="pair-form" method="post" action="/oauth/authorize" data-salt="%s" data-iter="%d" data-nonce="%s">
+    <input type="hidden" id="response_type" name="response_type" value="%s">
+    <input type="hidden" id="client_id" name="client_id" value="%s">
+    <input type="hidden" id="redirect_uri" name="redirect_uri" value="%s">
+    <input type="hidden" id="code_challenge" name="code_challenge" value="%s">
+    <input type="hidden" id="code_challenge_method" name="code_challenge_method" value="%s">
+    <input type="hidden" id="state" name="state" value="%s">
+    <input type="hidden" id="challenge_nonce" name="challenge_nonce" value="%s">
+    <input type="hidden" id="pairing_proof" name="pairing_proof" value="">
+    <label for="pw-input">Pairing Password</label>
+    <input id="pw-input" type="password" autocomplete="current-password" required autofocus>
+    <button id="submit-btn" type="submit">Connect</button>
+  </form>
+  <div class="hint">End-to-end TLS + single-use HMAC-SHA256 challenge proof</div>
+  <script nonce="%s">
+  (function() {
+    var form = document.getElementById("pair-form");
+    var pwInput = document.getElementById("pw-input");
+    var nonceInput = document.getElementById("challenge_nonce");
+    var proofInput = document.getElementById("pairing_proof");
+    var btn = document.getElementById("submit-btn");
+    var errBox = document.getElementById("err-box");
+    var okBox = document.getElementById("ok-box");
+    var fallbackLink = document.getElementById("fallback-link");
+
+    function showError(msg) {
+      btn.disabled = false;
+      btn.textContent = "Connect";
+      errBox.style.display = "block";
+      errBox.textContent = msg;
+    }
+
+    function b64ToBytes(b64) {
+      var bin = atob(b64);
+      var out = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    }
+    function bytesToB64(buf) {
+      var bytes = new Uint8Array(buf);
+      var bin = "";
+      for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return btoa(bin);
+    }
+
+    form.addEventListener("submit", async function(ev) {
+      ev.preventDefault();
+      errBox.style.display = "none";
+      if (!window.crypto || !window.crypto.subtle) {
+        showError("WebCrypto requires an HTTPS or localhost secure context.");
+        return;
+      }
+      var pw = pwInput.value;
+      if (!pw) return;
+      btn.disabled = true;
+      btn.textContent = "Verifying...";
+      try {
+        var enc = new TextEncoder();
+        var salt = b64ToBytes(form.getAttribute("data-salt"));
+        var iter = parseInt(form.getAttribute("data-iter"), 10) || 210000;
+        var nonce = form.getAttribute("data-nonce");
+        var clientId = document.getElementById("client_id").value;
+        var challenge = document.getElementById("code_challenge").value;
+
+        var baseKey = await window.crypto.subtle.importKey("raw", enc.encode(pw), "PBKDF2", false, ["deriveBits"]);
+        var dkBits = await window.crypto.subtle.deriveBits({ name: "PBKDF2", salt: salt, iterations: iter, hash: "SHA-256" }, baseKey, 256);
+        var macKey = await window.crypto.subtle.importKey("raw", dkBits, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+        var msg = enc.encode(nonce + ":" + clientId + ":" + challenge);
+        var sig = await window.crypto.subtle.sign("HMAC", macKey, msg);
+        var proof = bytesToB64(sig);
+
+        proofInput.value = proof;
+        pwInput.value = "";
+
+        var params = new URLSearchParams();
+        params.set("response_type", document.getElementById("response_type").value);
+        params.set("client_id", clientId);
+        params.set("redirect_uri", document.getElementById("redirect_uri").value);
+        params.set("code_challenge", challenge);
+        params.set("code_challenge_method", document.getElementById("code_challenge_method").value);
+        params.set("state", document.getElementById("state").value);
+        params.set("challenge_nonce", nonce);
+        params.set("pairing_proof", proof);
+
+        var ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+        var timer = ctrl ? setTimeout(function() { ctrl.abort(); }, 15000) : null;
+        var resp;
+        try {
+          resp = await fetch("/oauth/authorize", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/x-www-form-urlencoded",
+              "Accept": "application/json"
+            },
+            body: params.toString(),
+            credentials: "same-origin",
+            signal: ctrl ? ctrl.signal : undefined
+          });
+        } finally {
+          if (timer) clearTimeout(timer);
+        }
+
+        var data = await resp.json();
+        if (resp.ok && data && data.redirect_to) {
+          btn.textContent = "Redirecting...";
+          fallbackLink.href = data.redirect_to;
+          okBox.style.display = "block";
+          window.location.replace(data.redirect_to);
+          return;
+        }
+        if (data && data.retry) {
+          if (data.challenge_nonce) {
+            form.setAttribute("data-nonce", data.challenge_nonce);
+            nonceInput.value = data.challenge_nonce;
+          }
+          if (data.salt_b64) {
+            form.setAttribute("data-salt", data.salt_b64);
+          }
+          showError(data.error_message || "Incorrect pairing password.");
+          pwInput.focus();
+          return;
+        }
+        showError((data && (data.error_description || data.error_message || data.error)) || ("Authorization failed (HTTP " + resp.status + ")."));
+      } catch (e) {
+        showError("Verification failed: " + (e && e.name === "AbortError" ? "Request timed out after 15s." : e));
+      }
+    });
+  })();
+  </script>
+</body>
+</html>`,
+		errBanner,
+		html.EscapeString(outcome.SaltB64),
+		outcome.Iterations,
+		html.EscapeString(outcome.ChallengeNonce),
+		html.EscapeString(in.ResponseType),
+		html.EscapeString(in.ClientID),
+		html.EscapeString(in.RedirectURI),
+		html.EscapeString(in.CodeChallenge),
+		html.EscapeString(in.CodeChallengeMethod),
+		html.EscapeString(in.State),
+		html.EscapeString(outcome.ChallengeNonce),
+		html.EscapeString(cspNonce),
+	)
 }
 
 func (p *Provider) handleToken(w http.ResponseWriter, r *http.Request) {

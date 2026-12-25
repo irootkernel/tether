@@ -314,3 +314,76 @@ func (e *InteractiveEditor) ReadLine(prompt string, tabCompleteDirs bool) (strin
 		}
 	}
 }
+
+// ReadPassword reads a secret password line without echoing plaintext characters (rendering '*' masks in raw TTY mode).
+func (e *InteractiveEditor) ReadPassword(prompt string) (string, error) {
+	if !e.rawMode {
+		_, _ = io.WriteString(e.out, prompt)
+		line, err := e.bufIn.ReadString('\n')
+		if err != nil {
+			if errors.Is(err, io.EOF) && len(line) > 0 {
+				return strings.TrimRight(line, "\r\n"), nil
+			}
+			if errors.Is(err, io.EOF) {
+				return "", ErrInitAborted
+			}
+			return "", err
+		}
+		return strings.TrimRight(line, "\r\n"), nil
+	}
+
+	var runes []rune
+	redraw := func() {
+		masked := strings.Repeat("*", len(runes))
+		_, _ = fmt.Fprintf(e.out, "\r\x1b[K%s%s", prompt, masked)
+	}
+
+	_, _ = io.WriteString(e.out, prompt)
+	for {
+		r, _, err := e.bufIn.ReadRune()
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				_, _ = io.WriteString(e.out, "\r\n")
+				if len(runes) > 0 {
+					return string(runes), nil
+				}
+				return "", ErrInitAborted
+			}
+			return "", err
+		}
+
+		switch r {
+		case '\x03': // Ctrl+C
+			_, _ = io.WriteString(e.out, "^C\r\n")
+			return "", ErrInitAborted
+		case '\x04': // Ctrl+D
+			if len(runes) == 0 {
+				_, _ = io.WriteString(e.out, "\r\n")
+				return "", ErrInitAborted
+			}
+		case '\r', '\n':
+			_, _ = io.WriteString(e.out, "\r\n")
+			return string(runes), nil
+		case '\x7f', '\b':
+			if len(runes) > 0 {
+				runes = runes[:len(runes)-1]
+				redraw()
+			}
+		case '\x15': // Ctrl+U
+			if len(runes) > 0 {
+				runes = runes[:0]
+				redraw()
+			}
+		case '\x1b': // Ignore arrow escape sequences during masked entry
+			next1, err1 := e.bufIn.ReadByte()
+			if err1 == nil && next1 == '[' {
+				_, _ = e.bufIn.ReadByte()
+			}
+		default:
+			if r >= 32 && r != 127 {
+				runes = append(runes, r)
+				redraw()
+			}
+		}
+	}
+}

@@ -9,6 +9,7 @@ import (
 
 	"tether/internal/cli"
 	"tether/internal/config"
+	"tether/internal/oauth"
 )
 
 func TestRawTabDirectoryCompletionAndEditingKeys(t *testing.T) {
@@ -56,14 +57,25 @@ func TestRawTabDirectoryCompletionAndEditingKeys(t *testing.T) {
 		t.Fatalf("raw editor Tab+Backspace failed: line=%q err=%v", line, err)
 	}
 
-	// 5. Ctrl+C aborts cleanly with ErrInitAborted.
+	// 5. Masked ReadPassword never echoes plaintext password characters!
+	var pwOut bytes.Buffer
+	edPw := cli.NewInteractiveEditor(bytes.NewBufferString("Secr3t!Pass#9X\x7f\r"), &pwOut, true, userHome)
+	pw, pwErr := edPw.ReadPassword("Password: ")
+	if pwErr != nil || pw != "Secr3t!Pass#9" {
+		t.Fatalf("ReadPassword failed: pw=%q err=%v", pw, pwErr)
+	}
+	if strings.Contains(pwOut.String(), "Secr3t") {
+		t.Fatalf("ReadPassword leaked plaintext password to terminal output: %q", pwOut.String())
+	}
+
+	// 6. Ctrl+C aborts cleanly with ErrInitAborted.
 	edAbort := cli.NewInteractiveEditor(bytes.NewBufferString("~/Proj\x03"), &termOut, true, userHome)
 	if _, err := edAbort.ReadLine("Dir: ", true); err != cli.ErrInitAborted {
 		t.Fatalf("expected ErrInitAborted on Ctrl+C, got %v", err)
 	}
 }
 
-func TestInteractiveInitMultiDirectoryGuardrailsAndReRunKeepOrChange(t *testing.T) {
+func TestInteractiveInitMultiDirectoryGuardrailsPasswordAndReRunKeepOrChange(t *testing.T) {
 	t.Parallel()
 
 	home := tempHome(t)
@@ -102,8 +114,8 @@ func TestInteractiveInitMultiDirectoryGuardrailsAndReRunKeepOrChange(t *testing.
 
 	// 2. First-run raw-mode `tether init --no-launchd --no-funnel`:
 	//    - Rejects raw $HOME ("~") as workspace root!
-	//    - Autocompletes wsA via <Tab>, adds wsB as second directory, finishes on empty Enter,
-	//      configures port 8443 + public_base_url, auto-detects aquarium_plugin_root, and declines daemon start ("n").
+	//    - Autocompletes wsA & wsB via <Tab>
+	//    - Rejects weak password ("short1!A"), accepts 12+ char complex password ("Str0ng!Pass#26") + confirm!
 	httpsPrefix := "https" + "://"
 	origin8443 := httpsPrefix + "localhost:8443"
 	origin10000 := httpsPrefix + "localhost:10000"
@@ -120,6 +132,9 @@ func TestInteractiveInitMultiDirectoryGuardrailsAndReRunKeepOrChange(t *testing.
 		"",               // default_runtime [tui]
 		"",               // tui_session [multi-session empty]
 		"",               // accept auto-detected aquarium_plugin_root
+		"short1!A",       // rejected (< 12 chars!)
+		"Str0ng!Pass#26", // valid 14-char complex password
+		"Str0ng!Pass#26", // confirm password
 		"y",              // Write configuration?
 		"n",              // Start tether daemon now?
 	}, "\r") + "\r"
@@ -145,8 +160,14 @@ func TestInteractiveInitMultiDirectoryGuardrailsAndReRunKeepOrChange(t *testing.
 	if code != 0 {
 		t.Fatalf("first-time tether init failed: code=%d out=%s stderr=%s", code, out.String(), errBuf.String())
 	}
-	if !strings.Contains(out.String(), "refusing home root") {
-		t.Fatalf("expected raw $HOME rejection message in init output: %s", out.String())
+	if !strings.Contains(out.String(), "refusing home root") || !strings.Contains(out.String(), "at least 12 characters") {
+		t.Fatalf("expected raw $HOME and <12-char password rejection messages in init output: %s", out.String())
+	}
+	if strings.Contains(out.String(), "Str0ng!Pass#26") {
+		t.Fatalf("tether init must never echo plaintext password: %s", out.String())
+	}
+	if !oauth.HasPairingPassword(home) {
+		t.Fatalf("expected oauth/password.json to be created by tether init")
 	}
 
 	saved1, exists, err := config.Show(home)
@@ -154,11 +175,11 @@ func TestInteractiveInitMultiDirectoryGuardrailsAndReRunKeepOrChange(t *testing.
 		t.Fatalf("config.Show after init failed: exists=%v err=%v", exists, err)
 	}
 	wantRoots := realWSA + ", " + realWSB
-	if saved1.WorkspaceRoots != wantRoots || saved1.FunnelPort != 10000 && saved1.FunnelPort != 8443 || saved1.PublicBaseURL != origin8443 || saved1.AquariumPluginRoot != realAqPlugin {
+	if saved1.WorkspaceRoots != wantRoots || saved1.FunnelPort != 8443 || saved1.PublicBaseURL != origin8443 || saved1.AquariumPluginRoot != realAqPlugin {
 		t.Fatalf("unexpected saved config after first init: %#v", saved1)
 	}
 
-	// 3. Re-running `tether init`: shows existing values, keeps workspace_roots ("n" to Change?), changes Funnel port to 10000 (auto-updating public_base_url to :10000!), and keeps Herdr & Aquarium defaults!
+	// 3. Re-running `tether init`: keeps workspace_roots ("n"), switches Funnel port to 10000, keeps Herdr ("n"), Aquarium ("n"), AND keeps existing password ("n")!
 	rerunInputs := strings.Join([]string{
 		"n",     // Change workspace_roots? [y/N] -> keep existing 2 roots!
 		"y",     // Change Funnel port or public_base_url? [y/N] -> yes!
@@ -166,6 +187,7 @@ func TestInteractiveInitMultiDirectoryGuardrailsAndReRunKeepOrChange(t *testing.
 		"",      // Accept rewritten :10000 URL!
 		"n",     // Change Herdr runtime defaults? [y/N]
 		"n",     // Change aquarium_plugin_root? [y/N]
+		"n",     // Change OAuth pairing password? [y/N]
 		"y",     // Write configuration?
 		"n",     // Start tether daemon now?
 	}, "\r") + "\r"
@@ -198,7 +220,6 @@ func TestInitAutoSuggestsFreePortAndDistinguishesTailscaleServe(t *testing.T) {
 	_ = os.MkdirAll(filepath.Join(ws, "repo", ".git"), 0o755)
 	realWS, _ := filepath.EvalSymlinks(ws)
 
-	// Fake tailscale script reporting :443 (Funnel) and :8443 (Tailscale Serve only, AllowFunnel omitted!) both occupied!
 	fakeTS := filepath.Join(sandbox, "fake-ts.sh")
 	httpPrefix := "http" + "://"
 	script := "#!/bin/sh\n" +
@@ -215,17 +236,18 @@ func TestInitAutoSuggestsFreePortAndDistinguishesTailscaleServe(t *testing.T) {
 		t.Fatalf("write fakeTS: %v", err)
 	}
 
-	// Pressing plain Enter ("") on Funnel port accepts the auto-suggested unused port [10000]!
 	inputs := strings.Join([]string{
-		realWS, // Directory #1
-		"",     // finish directories
-		"",     // Funnel HTTPS port -> accepts auto-suggested [10000]!
-		"",     // Public HTTPS base URL -> accepts :10000 URL!
-		"",     // default_runtime [tui]
-		"",     // tui_session
-		"-",    // skip aquarium_plugin_root
-		"y",    // Write configuration?
-		"n",    // Start daemon now?
+		realWS,           // Directory #1
+		"",               // finish directories
+		"",               // Funnel HTTPS port -> accepts auto-suggested [10000]!
+		"",               // Public HTTPS base URL -> accepts :10000 URL!
+		"",               // default_runtime [tui]
+		"",               // tui_session
+		"-",              // skip aquarium_plugin_root
+		"Str0ng!Pass#26", // OAuth pairing password
+		"Str0ng!Pass#26", // Confirm password
+		"y",              // Write configuration?
+		"n",              // Start daemon now?
 	}, "\r") + "\r"
 
 	var out, errBuf bytes.Buffer

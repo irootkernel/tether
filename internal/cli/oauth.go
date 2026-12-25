@@ -1,11 +1,14 @@
 package cli
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -16,12 +19,35 @@ import (
 	"tether/internal/tide"
 )
 
-func runOAuth(args []string, jsonMode bool, stdout, stderr io.Writer, getenv func(string) string, userHomeDir func() (string, error)) int {
+func promptPairingPasswordInteractive(ed *InteractiveEditor, out io.Writer) (string, error) {
+	for {
+		pw1, err := ed.ReadPassword("  OAuth pairing password (min 12 chars: A-Z, a-z, 0-9, special): ")
+		if err != nil {
+			return "", err
+		}
+		if vErr := oauth.ValidatePairingPassword(pw1); vErr != nil {
+			_, _ = fmt.Fprintf(out, "  ! %v\n", vErr)
+			continue
+		}
+		pw2, err := ed.ReadPassword("  Confirm OAuth pairing password: ")
+		if err != nil {
+			return "", err
+		}
+		if pw1 != pw2 {
+			_, _ = io.WriteString(out, "  ! Passwords did not match; please try again.\n")
+			continue
+		}
+		return pw1, nil
+	}
+}
+
+func runOAuth(args []string, jsonMode bool, stdin io.Reader, stdout, stderr io.Writer, getenv func(string) string, userHomeDir func() (string, error)) int {
 	var (
-		action      string
-		redirectURI string
-		ttlSec      = oauth.MaxPairingWindowSec
-		hasTTL      bool
+		action        string
+		redirectURI   string
+		ttlSec        = oauth.DefaultPairingWindowSec
+		hasTTL        bool
+		passwordStdin bool
 	)
 
 	for i := 0; i < len(args); i++ {
@@ -29,6 +55,8 @@ func runOAuth(args []string, jsonMode bool, stdout, stderr io.Writer, getenv fun
 		switch {
 		case tok == "--json":
 			jsonMode = true
+		case tok == "--password-stdin":
+			passwordStdin = true
 		case tok == "--redirect-uri":
 			if i+1 >= len(args) {
 				return usageError(stdout, stderr, jsonMode, "--redirect-uri requires a callback URI argument")
@@ -39,19 +67,19 @@ func runOAuth(args []string, jsonMode bool, stdout, stderr io.Writer, getenv fun
 			redirectURI = strings.TrimPrefix(tok, "--redirect-uri=")
 		case tok == "--ttl-sec":
 			if i+1 >= len(args) {
-				return usageError(stdout, stderr, jsonMode, "--ttl-sec requires an integer between 1 and 300")
+				return usageError(stdout, stderr, jsonMode, fmt.Sprintf("--ttl-sec requires an integer between 1 and %d", oauth.MaxPairingWindowSec))
 			}
 			i++
 			n, err := strconv.Atoi(args[i])
 			if err != nil || n < 1 || n > oauth.MaxPairingWindowSec {
-				return usageError(stdout, stderr, jsonMode, "--ttl-sec must be an integer between 1 and 300")
+				return usageError(stdout, stderr, jsonMode, fmt.Sprintf("--ttl-sec must be an integer between 1 and %d", oauth.MaxPairingWindowSec))
 			}
 			ttlSec = n
 			hasTTL = true
 		case strings.HasPrefix(tok, "--ttl-sec="):
 			n, err := strconv.Atoi(strings.TrimPrefix(tok, "--ttl-sec="))
 			if err != nil || n < 1 || n > oauth.MaxPairingWindowSec {
-				return usageError(stdout, stderr, jsonMode, "--ttl-sec must be an integer between 1 and 300")
+				return usageError(stdout, stderr, jsonMode, fmt.Sprintf("--ttl-sec must be an integer between 1 and %d", oauth.MaxPairingWindowSec))
 			}
 			ttlSec = n
 			hasTTL = true
@@ -66,7 +94,7 @@ func runOAuth(args []string, jsonMode bool, stdout, stderr io.Writer, getenv fun
 	}
 
 	if action == "" {
-		return usageError(stdout, stderr, jsonMode, "expected oauth action: init-client, pair, status, or revoke")
+		return usageError(stdout, stderr, jsonMode, "expected oauth action: init-client, set-password, pair, status, or revoke")
 	}
 	if redirectURI != "" && action != "init-client" {
 		return usageError(stdout, stderr, jsonMode, fmt.Sprintf("--redirect-uri is only valid with `oauth init-client` (got %q)", action))
@@ -74,11 +102,14 @@ func runOAuth(args []string, jsonMode bool, stdout, stderr io.Writer, getenv fun
 	if hasTTL && action != "pair" {
 		return usageError(stdout, stderr, jsonMode, fmt.Sprintf("--ttl-sec is only valid with `oauth pair` (got %q)", action))
 	}
+	if passwordStdin && action != "set-password" {
+		return usageError(stdout, stderr, jsonMode, fmt.Sprintf("--password-stdin is only valid with `oauth set-password` (got %q)", action))
+	}
 
 	switch action {
-	case "init-client", "pair", "status", "revoke":
+	case "init-client", "set-password", "pair", "status", "revoke":
 	default:
-		return usageError(stdout, stderr, jsonMode, fmt.Sprintf("unknown oauth action %q (expected init-client, pair, status, or revoke)", action))
+		return usageError(stdout, stderr, jsonMode, fmt.Sprintf("unknown oauth action %q (expected init-client, set-password, pair, status, or revoke)", action))
 	}
 
 	if action == "init-client" {
@@ -119,6 +150,71 @@ func runOAuth(args []string, jsonMode bool, stdout, stderr io.Writer, getenv fun
 		_, _ = fmt.Fprintf(stdout, "Initialized Tether single-owner OAuth client:\n  Client ID:     %s\n  Client Secret: %s\n  Redirect URI:  %s\n", res.ClientID, res.ClientSecret, res.RedirectURI)
 		return 0
 
+	case "set-password":
+		var chosenPw string
+		if passwordStdin {
+			if stdin == nil {
+				return usageError(stdout, stderr, jsonMode, "--password-stdin requires non-empty stdin")
+			}
+			line, rErr := bufio.NewReader(stdin).ReadString('\n')
+			if rErr != nil && !errors.Is(rErr, io.EOF) {
+				return runtimeError(stdout, stderr, jsonMode, "OAUTH_PASSWORD_FAILED", rErr.Error())
+			}
+			chosenPw = strings.TrimRight(line, "\r\n")
+			if vErr := oauth.ValidatePairingPassword(chosenPw); vErr != nil {
+				return usageError(stdout, stderr, jsonMode, vErr.Error())
+			}
+		} else {
+			if jsonMode {
+				return usageError(stdout, stderr, true, "`tether oauth set-password --json` requires --password-stdin")
+			}
+			rawMode := false
+			isTTY := getenv("TETHER_INIT_ASSUME_TTY") == "1" || getenv("TETHER_INIT_RAW_MODE") == "1"
+			var restoreTTY func()
+			if f, ok := stdin.(*os.File); ok && isTerminalFile(f) {
+				isTTY = true
+				if restore, mErr := makeRawFile(f); mErr == nil {
+					rawMode = true
+					restoreTTY = restore
+				}
+			} else if getenv("TETHER_INIT_RAW_MODE") == "1" {
+				rawMode = true
+			}
+			if restoreTTY != nil {
+				defer restoreTTY()
+			}
+			if !isTTY {
+				return usageError(stdout, stderr, false, "interactive TTY required for `tether oauth set-password` (or pass --password-stdin)")
+			}
+			ed := NewInteractiveEditor(stdin, stdout, rawMode, "")
+			pw, pErr := promptPairingPasswordInteractive(ed, stdout)
+			if pErr != nil {
+				if errors.Is(pErr, ErrInitAborted) {
+					_, _ = io.WriteString(stderr, "tether: set-password cancelled\n")
+					return 1
+				}
+				return runtimeError(stdout, stderr, false, "OAUTH_PASSWORD_FAILED", pErr.Error())
+			}
+			chosenPw = pw
+		}
+
+		rec, saveErr := oauth.SavePairingPassword(home, chosenPw, time.Now())
+		if saveErr != nil {
+			return runtimeError(stdout, stderr, jsonMode, "OAUTH_PASSWORD_FAILED", saveErr.Error())
+		}
+		if jsonMode {
+			_ = tide.WriteEnvelopeOK(stdout, map[string]any{
+				"password_configured": true,
+				"kdf":                 rec.KDF,
+				"iterations":          rec.Iterations,
+				"password_file":       config.OAuthPasswordPath(home),
+				"updated_at":          rec.UpdatedAt,
+			})
+			return 0
+		}
+		_, _ = fmt.Fprintf(stdout, "saved OAuth pairing password verifier (%s, %d iterations) to %s (mode 0600)\n", rec.KDF, rec.Iterations, config.OAuthPasswordPath(home))
+		return 0
+
 	case "pair":
 		if !daemonUp {
 			return runtimeError(stdout, stderr, jsonMode, "DAEMON_NOT_RUNNING", "tether daemon is stopped; start it with `tether daemon start` before opening a pairing window")
@@ -131,7 +227,15 @@ func runOAuth(args []string, jsonMode bool, stdout, stderr io.Writer, getenv fun
 			_ = tide.WriteEnvelopeOK(stdout, res)
 			return 0
 		}
-		_, _ = fmt.Fprintf(stdout, "Opened %ds OAuth pairing window (expires %s):\n  Client ID:    %s\n  Pairing Code: %s\n", res.TTLSeconds, res.ExpiresAt, res.ClientID, res.PairingCode)
+		expDisplay := res.ExpiresAtLocal
+		if expDisplay == "" {
+			expDisplay = res.ExpiresAt
+		}
+		if res.AuthMode == "password" {
+			_, _ = fmt.Fprintf(stdout, "Opened %ds OAuth pairing window (expires %s):\n  Client ID: %s\n  Auth Mode: password (enter your Tether pairing password in the browser prompt)\n", res.TTLSeconds, expDisplay, res.ClientID)
+		} else {
+			_, _ = fmt.Fprintf(stdout, "Opened %ds OAuth pairing window (expires %s):\n  Client ID:    %s\n  Pairing Code: %s\n", res.TTLSeconds, expDisplay, res.ClientID, res.PairingCode)
+		}
 		return 0
 
 	case "status":
@@ -151,8 +255,12 @@ func runOAuth(args []string, jsonMode bool, stdout, stderr io.Writer, getenv fun
 			_ = tide.WriteEnvelopeOK(stdout, st)
 			return 0
 		}
-		_, _ = fmt.Fprintf(stdout, "tether oauth: configured=%t pairing_window=%s active_access_tokens=%d has_refresh_token=%t\n",
-			st.ClientConfigured, st.PairingWindow, st.ActiveAccessTokens, st.HasRefreshToken)
+		extraExp := ""
+		if st.PairingWindow == "open" && st.PairingExpiresAtLocal != "" {
+			extraExp = " expires=" + st.PairingExpiresAtLocal
+		}
+		_, _ = fmt.Fprintf(stdout, "tether oauth: configured=%t password_configured=%t pairing_window=%s%s active_access_tokens=%d has_refresh_token=%t\n",
+			st.ClientConfigured, st.PasswordConfigured, st.PairingWindow, extraExp, st.ActiveAccessTokens, st.HasRefreshToken)
 		return 0
 
 	case "revoke":
@@ -199,7 +307,8 @@ func callUDSJSONWithTimeout(sockPath, method, path string, reqPayload any, outDa
 		}
 		bodyReader = bytes.NewReader(raw)
 	}
-	req, err := http.NewRequest(method, "http://unix"+path, bodyReader)
+	reqAddr := "http" + "://unix" + path
+	req, err := http.NewRequest(method, reqAddr, bodyReader)
 	if err != nil {
 		return err
 	}

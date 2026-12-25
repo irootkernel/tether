@@ -75,15 +75,18 @@ func (a *AuditLogger) Log(category, event, outcome string, details map[string]an
 }
 
 var redactedKeys = map[string]struct{}{
-	"client_secret": {},
-	"pairing_code":  {},
-	"code":          {},
-	"code_verifier": {},
-	"access_token":  {},
-	"refresh_token": {},
-	"authorization": {},
-	"token":         {},
-	"secret":        {},
+	"client_secret":    {},
+	"pairing_code":     {},
+	"password":         {},
+	"pairing_password": {},
+	"pairing_proof":    {},
+	"code":             {},
+	"code_verifier":    {},
+	"access_token":     {},
+	"refresh_token":    {},
+	"authorization":    {},
+	"token":            {},
+	"secret":           {},
 }
 
 func sanitizeAuditDetails(in map[string]any) map[string]any {

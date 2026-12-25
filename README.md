@@ -12,7 +12,7 @@ Like a deep-sea ROV umbilical cable (**tether**) linking a surface vessel (Gemin
 - **Multi-Session `herdr-tui` (`0.9.5+`) & Herdr Desktop `herdr-core` (`hc 0.1.20+`) Control:** Exposes `herdr_list` (`runtime: "all"` unified discovery across named TUI sessions and Herdr Desktop), `herdr_open`, `herdr_read`, `herdr_send`, and `herdr_close` with fail-closed `HERDR_SESSION_REQUIRED` ambiguity checks, project-`cwd` `tab create` / `workspace create --no-focus` placement, `<session>/<pane_id>` ownership-ledger isolation on `tui`, and `--label owner=tether` + `HERDR_PANE_BLOCKED` safety on `core`.
 - **Aquarium Hybrid Execution & `Sorage` `architect`-Project Compatibility:** Streams live installed Aquarium `SKILL.md` and `references/*.md` files on demand (`aquarium_load`), enforces Aquarium's roadmap `git commit` gate inside `term_exec`, runs planning/diagnosis skills directly from Gemini, delegates long-running `task-handler` / `epic-handler` / `epic-squad` sessions to `herdr` panes, and lets Gemini exchange `sorage` Handoffs and Project Memos natively on the host from a dedicated registered `architect` Project directory (`workspace: "architect"`).
 - **Rendezvous `Room` Live Debate Broker:** Connects two Gemini sessions (Gemini ↔ Gemini) or Gemini and a host-resident coding agent (`tether room ...` CLI via `$use-tether`) in multi-round debates using 25-second bounded-longpoll heartbeats, `readOnlyHint: true` turn passing, and `max_rounds` caps.
-- **Interactive `tether init`, macOS `launchd` Auto-Start, & Managed Tailscale Funnel + OAuth 2.1 (`PKCE S256`):** Interactive `tether init` provides pure-Go `Tab` directory completion for multi-directory `workspace_roots`, re-run edit prompts, `~/Library/LaunchAgents/xyz.rootkernel.tether.plist` login/boot supervision, and collision-safe Tailscale Funnel port switching (`443` / `8443` / `10000`, protecting `Gul` `:443`) while keeping `/oauth/authorize` locked (`403`) outside a 5-minute `tether oauth pair` window.
+- **Interactive `tether init`, macOS `launchd` Auto-Start, & Managed Tailscale Funnel + OAuth 2.1 (`PKCE S256`):** Interactive `tether init` provides pure-Go `Tab` directory completion for multi-directory `workspace_roots`, masked OAuth pairing password setup (`>= 12` chars with upper/lower/digit/special stored via `PBKDF2-HMAC-SHA256`), re-run edit prompts, `~/Library/LaunchAgents/xyz.rootkernel.tether.plist` login/boot supervision, and collision-safe Tailscale Funnel port switching (`443` / `8443` / `10000`, protecting `Gul` `:443`) while keeping `/oauth/authorize` locked (`403`) outside a 10-minute `tether oauth pair` window.
 - **`tide v0.1.0` (`TIDE-CLI` / `TIDE-1`) Native Compliance (`0` Local STDIO MCP):** Implements `version`, zero-write `doctor` (`service_state: "running" | "stopped"`), `config`, `clean`, `daemon`, and `skills/use-tether` (`tide-tree-sha256/v1`) while keeping `surfaces.mcp.supported: false` so local coding hosts incur zero duplicate STDIO MCP overhead.
 
 ## Installation & Quick Start
@@ -34,24 +34,25 @@ tether version
 tether init
 ```
 
-`tether init` walks through four prompts and handles daemon supervision and Tailscale Funnel setup automatically:
+`tether init` walks through five prompts and handles daemon supervision and Tailscale Funnel setup automatically:
 
 1. **Multi-directory `workspace_roots` (`<Tab>` path autocomplete):** Type a path prefix (supports `~/`) and press `<Tab>` to autocomplete directories or view matching folder candidates. Add one or more project parent directories—each entry previews how many Git repositories were discovered and rejects unsafe roots (`$HOME`, `~/.ssh`, `<TETHER_HOME>`)—then press `Enter` on an empty line to finish.
 2. **Tailscale Funnel port (`443`, `8443`, or `10000`):** Automatically inspects `tailscale status --json` and `tailscale funnel status --json`. Any port already forwarding to another local service (such as `Gul` on `:443`) is marked protected and refused (`FUNNEL_PORT_IN_USE`); choose an unused port (`8443` default or `10000`) and press `Enter` to accept the detected MagicDNS `public_base_url`.
 3. **Herdr runtime defaults:** Keep `default_runtime: tui` and leave `tui_session` empty so a single `tether` daemon discovers all named `herdr-tui` sessions and Herdr Desktop (`core`) terminals together.
 4. **Aquarium plugin root:** Accept the auto-detected `aquarium` plugin directory, `<Tab>`-complete a custom path, or enter `-` to skip.
+5. **OAuth pairing password:** Enter a masked pairing password (`>= 12` characters including uppercase, lowercase, digit, and special character). `tether` stores only a salted `PBKDF2-HMAC-SHA256` (`210,000` iterations) derived key in `~/.root-kernel/tether/oauth/password.json` (`0600`).
 
 After writing `~/.root-kernel/tether/config.yaml` (`0600`), confirm `[Y/n]` to install and load **`~/Library/LaunchAgents/xyz.rootkernel.tether.plist`** (`RunAtLoad` + `KeepAlive` with `mise`/Homebrew login `PATH` so `tether` starts automatically whenever macOS boots or logs in) and automatically run `tailscale funnel --bg --https=<funnel_port> <listen_port>`.
 
 ### 3. Connect Gemini Web / Desktop / Mobile (`+ Custom` / `+ 맞춤`)
 
-1. In Gemini **Settings → Connected Apps**, click **`+ Custom` (`+ 맞춤`)**, enter `<your-tailscale-funnel-origin-on-8443>/mcp` (printed at the end of `tether init`) as the MCP Server URL, expand **Additional settings**, and copy Google's generated OAuth Redirect URI.
-2. Register the single-owner OAuth 2.1 client and open a 5-minute (`<= 300s`) pairing window in your Mac terminal:
+1. In Gemini **Settings → Connected Apps (`Cloud MCP`)**, click **`+ Custom` (`+ 맞춤`)**, enter `<your-tailscale-funnel-origin-on-8443>/mcp` (printed at the end of `tether init`) as the MCP Server URL, expand **Additional settings**, and copy Google's generated OAuth Redirect URI.
+2. Register the single-owner OAuth 2.1 client and open a 10-minute (`<= 600s`) disk-persisted pairing window in your Mac terminal:
    ```bash
    tether oauth init-client --redirect-uri "<copied-google-redirect-uri>"
    tether oauth pair
    ```
-3. Paste the printed `Client ID` and `Client Secret` into Gemini, proceed to the browser authorization prompt, and enter the one-time `Pairing Code` shown in your terminal. Outside an active `tether oauth pair` window, `/oauth/authorize` remains closed (`403`).
+3. Paste the printed `Client ID` and `Client Secret` into Gemini, proceed to the browser authorization prompt, and enter your **Tether pairing password** (hashed locally in the browser via WebCrypto `PBKDF2-HMAC-SHA256` + single-use `HMAC-SHA256` challenge proof over TLS 1.3—never transmitted in plaintext). Outside an active `tether oauth pair` window, `/oauth/authorize` remains closed (`403`).
 
 ### 4. Re-Configuration, Port Switching, and Day-2 Operations
 
@@ -65,7 +66,8 @@ After writing `~/.root-kernel/tether/config.yaml` (`0600`), confirm `[Y/n]` to i
   tether daemon restart --funnel-port 10000   # Turns off tether's old Funnel port; leaves Gul :443 untouched
   tether daemon status                        # Inspect UDS socket, PID, and service_state
   tether doctor                               # Zero-write TIDE-1 health and 0700/0600 permission check
-  tether oauth status                         # Inspect OAuth client, pairing window, and token counts
+  tether oauth set-password                   # Rotate OAuth pairing password anytime (no daemon restart required)
+  tether oauth status                         # Inspect OAuth client, password status, pairing window, and token counts
   tether oauth revoke                         # Immediately revoke all active access and refresh tokens
   tether daemon install                       # Re-install/reload macOS LaunchAgent (xyz.rootkernel.tether)
   tether daemon uninstall --funnel-off        # Unload LaunchAgent, delete plist, stop daemon, disable tether Funnel
@@ -91,7 +93,7 @@ tether clean (--older-than <Nd> | --all) [--dry-run] [--json]
 
 # Daemon, macOS launchd auto-start, Funnel port switching, & OAuth 2.1 pairing
 tether daemon <run | start | stop | restart | status | install | uninstall> [--funnel-port <443|8443|10000>] [--no-funnel] [--funnel-off] [--json]
-tether oauth <init-client --redirect-uri <uri> | pair [--ttl-sec <1..300>] | status | revoke> [--json]
+tether oauth <init-client --redirect-uri <uri> | set-password [--password-stdin] | pair [--ttl-sec <1..600>] | status | revoke> [--json]
 
 # Host-side Rendezvous Room CLI (for local coding agents via $use-tether)
 tether room <open | turn | wait | read | list | close> [--json]

@@ -125,7 +125,7 @@ func RunWithIO(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv 
 	case "daemon":
 		return runDaemon(subArgs, jsonRequested, stdout, stderr, getenv, userHomeDir, buildHooks)
 	case "oauth":
-		return runOAuth(subArgs, jsonRequested, stdout, stderr, getenv, userHomeDir)
+		return runOAuth(subArgs, jsonRequested, stdin, stdout, stderr, getenv, userHomeDir)
 	case "room":
 		return runRoom(subArgs, jsonRequested, stdout, stderr, getenv, userHomeDir)
 	default:
@@ -394,7 +394,7 @@ Usage:
   tether config <show | init | reset [--dry-run | --yes]> [--json]
   tether clean (--older-than <Nd> | --all) [--dry-run] [--json]
   tether daemon <run | start | stop | restart | status | install | uninstall> [--funnel-port <443|8443|10000>] [--no-funnel] [--funnel-off] [--json]
-  tether oauth <init-client | pair | status | revoke> [--json]
+  tether oauth <init-client | set-password | pair | status | revoke> [--json]
   tether room <open | turn | wait | read | list | close> [--json]
 `, Version)
 }
@@ -414,7 +414,7 @@ func printSubcommandHelp(topic string, stdout, stderr io.Writer, jsonMode bool) 
 	case "daemon":
 		_, _ = io.WriteString(stdout, "Usage: tether daemon <run | start | stop | restart | status | install | uninstall> [--funnel-port <443|8443|10000>] [--no-funnel] [--funnel-off] [--json]\n")
 	case "oauth":
-		_, _ = io.WriteString(stdout, "Usage: tether oauth <init-client | pair | status | revoke> [--json]\n")
+		_, _ = io.WriteString(stdout, "Usage: tether oauth <init-client | set-password | pair | status | revoke> [--json]\n")
 	case "room":
 		_, _ = io.WriteString(stdout, "Usage: tether room <open | turn | wait | read | list | close> [--json]\n")
 	default:

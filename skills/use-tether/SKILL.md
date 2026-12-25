@@ -43,7 +43,7 @@ Invoke `tether room` mutations **only** when the user explicitly names a room an
 
 ## Separate Approval Boundaries
 
-- Mutating host state (`tether init`, `tether config init|reset`, `tether daemon start|stop|restart|install|uninstall`, `tether oauth init-client|pair|revoke`, `tether clean (--older-than <Nd> | --all)`) requires explicit user authorization (`tether clean` runs at `global` scope only, rejects `-C`/`--target`, and preserves `config.yaml` and OAuth client records).
+- Mutating host state (`tether init`, `tether config init|reset`, `tether daemon start|stop|restart|install|uninstall`, `tether oauth init-client|set-password|pair|revoke`, `tether clean (--older-than <Nd> | --all)`) requires explicit user authorization (`tether clean` runs at `global` scope only, rejects `-C`/`--target`, and preserves `config.yaml` and OAuth client/password records).
 - Never read `<TETHER_HOME>/oauth/` secret files directly or print OAuth secrets or tokens into logs or chat.
 
 ## References

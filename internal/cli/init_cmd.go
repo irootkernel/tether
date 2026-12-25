@@ -9,9 +9,11 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"tether/internal/config"
 	"tether/internal/daemon"
+	"tether/internal/oauth"
 	"tether/internal/workspace"
 )
 
@@ -131,7 +133,7 @@ func suggestAquariumPluginRoot(roots []string, userHome string) string {
 
 func promptMultiWorkspaceRoots(ed *InteractiveEditor, out io.Writer, existingRoots []string, exists bool, tetherHome, userHome string) ([]string, error) {
 	if exists && len(existingRoots) > 0 {
-		_, _ = io.WriteString(out, "\n[1/4] Workspace Roots (Tab autocompletes directories)\n")
+		_, _ = io.WriteString(out, "\n[1/5] Workspace Roots (Tab autocompletes directories)\n")
 		for idx, r := range existingRoots {
 			_, _ = fmt.Fprintf(out, "  current [%d]: %s (%d Git repos)\n", idx+1, r, countDiscoveredGitRepos(r))
 		}
@@ -143,7 +145,7 @@ func promptMultiWorkspaceRoots(ed *InteractiveEditor, out io.Writer, existingRoo
 			return existingRoots, nil
 		}
 	} else {
-		_, _ = io.WriteString(out, "\n[1/4] Workspace Roots (add one or more project directories; press Tab to autocomplete)\n")
+		_, _ = io.WriteString(out, "\n[1/5] Workspace Roots (add one or more project directories; press Tab to autocomplete)\n")
 	}
 
 	var selected []string
@@ -296,7 +298,7 @@ func runInit(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv fu
 	funnelSt, _ := daemon.InspectFunnel(ctx, getenv, nil)
 	listenPort, _ := daemon.ExtractListenTCPPort(nextCfg.ListenAddr)
 
-	_, _ = io.WriteString(stdout, "\n[2/4] Loopback Bind & Tailscale Funnel Port (443, 8443, or 10000)\n")
+	_, _ = io.WriteString(stdout, "\n[2/5] Loopback Bind & Tailscale Funnel Port (443, 8443, or 10000)\n")
 	if funnelSt.Available && funnelSt.DNSName != "" {
 		_, _ = fmt.Fprintf(stdout, "  detected Tailscale MagicDNS: %s\n", funnelSt.DNSName)
 		for _, p := range []int{443, 8443, 10000} {
@@ -408,7 +410,7 @@ func runInit(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv fu
 	}
 
 	// Step 3: Herdr runtime & multi-session defaults
-	_, _ = io.WriteString(stdout, "\n[3/4] Herdr Runtime Defaults\n")
+	_, _ = io.WriteString(stdout, "\n[3/5] Herdr Runtime Defaults\n")
 	editHerdr := !isConfigured
 	if isConfigured {
 		sessDesc := nextCfg.TUISession
@@ -478,7 +480,7 @@ func runInit(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv fu
 	}
 
 	// Step 4: Aquarium plugin root
-	_, _ = io.WriteString(stdout, "\n[4/4] Aquarium Plugin Root (Tab autocompletes directories)\n")
+	_, _ = io.WriteString(stdout, "\n[4/5] Aquarium Plugin Root (Tab autocompletes directories)\n")
 	suggestedAq := nextCfg.AquariumPluginRoot
 	if suggestedAq == "" {
 		suggestedAq = suggestAquariumPluginRoot(roots, userHome)
@@ -532,6 +534,35 @@ func runInit(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv fu
 		}
 	}
 
+	// Step 5: OAuth Pairing Password (used during 10-minute `tether oauth pair` window)
+	_, _ = io.WriteString(stdout, "\n[5/5] OAuth Pairing Password (used in browser during 10-minute `tether oauth pair` window)\n")
+	hasExistingPw := oauth.HasPairingPassword(home)
+	editPw := !hasExistingPw
+	if hasExistingPw {
+		_, _ = io.WriteString(stdout, "  current OAuth pairing password: <configured (PBKDF2-HMAC-SHA256)>\n")
+		ans, rErr := ed.ReadLine("  Change OAuth pairing password? [y/N]: ", false)
+		if rErr != nil {
+			if errors.Is(rErr, ErrInitAborted) {
+				_, _ = io.WriteString(stderr, "tether: init cancelled; no files were modified\n")
+				return 1
+			}
+			return runtimeError(stdout, stderr, false, "INIT_INPUT_FAILED", rErr.Error())
+		}
+		editPw = parseYesNo(ans, false)
+	}
+	var newPairingPassword string
+	if editPw {
+		pw, pErr := promptPairingPasswordInteractive(ed, stdout)
+		if pErr != nil {
+			if errors.Is(pErr, ErrInitAborted) {
+				_, _ = io.WriteString(stderr, "tether: init cancelled; no files were modified\n")
+				return 1
+			}
+			return runtimeError(stdout, stderr, false, "INIT_INPUT_FAILED", pErr.Error())
+		}
+		newPairingPassword = pw
+	}
+
 	if err := nextCfg.Validate(); err != nil {
 		return runtimeError(stdout, stderr, false, "CONFIG_INVALID", err.Error())
 	}
@@ -558,6 +589,14 @@ func runInit(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv fu
 		return runtimeError(stdout, stderr, false, "CONFIG_WRITE_FAILED", err.Error())
 	}
 	_, _ = fmt.Fprintf(stdout, "saved %s (mode 0600)\n", cfgPath)
+
+	if newPairingPassword != "" {
+		pwRec, pwErr := oauth.SavePairingPassword(home, newPairingPassword, time.Now())
+		if pwErr != nil {
+			return runtimeError(stdout, stderr, false, "OAUTH_PASSWORD_FAILED", pwErr.Error())
+		}
+		_, _ = fmt.Fprintf(stdout, "saved OAuth pairing password verifier (%s, %d iterations, mode 0600)\n", pwRec.KDF, pwRec.Iterations)
+	}
 
 	curStatus, _ := daemon.ProbeStatus(home, Version)
 	_, launchdInstalled := daemon.IsLaunchAgentInstalledForHome(home, getenv, userHomeDir)

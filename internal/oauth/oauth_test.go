@@ -318,3 +318,161 @@ func TestClientStoreStatCacheAndOfflineRevokeInvalidation(t *testing.T) {
 		t.Fatalf("expected stat-cached ClientStore to detect external RevokeTokensFile update immediately")
 	}
 }
+
+func TestPasswordComplexity10MinPersistentWindowAndWebCryptoChallengeProof(t *testing.T) {
+	t.Parallel()
+
+	// 1. Strict 12-char + uppercase + lowercase + digit + special policy enforcement.
+	for _, weak := range []string{
+		"Ab1!short",         // < 12 chars
+		"lowercase123!@#",   // missing uppercase
+		"UPPERCASE123!@#",   // missing lowercase
+		"NoDigitsHere!@#",   // missing digit
+		"NoSpecialChar123",  // missing special character
+		"BadControl\x071A!", // control char
+	} {
+		if err := oauth.ValidatePairingPassword(weak); err == nil {
+			t.Fatalf("weak password %q unexpectedly passed validation", weak)
+		}
+	}
+	validPw := "Tether#2026!Secure"
+	if err := oauth.ValidatePairingPassword(validPw); err != nil {
+		t.Fatalf("valid password rejected: %v", err)
+	}
+
+	home := shortOAuthHome(t)
+	now := time.Date(2026, 12, 25, 3, 20, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+
+	pwRec, err := oauth.SavePairingPassword(home, validPw, now)
+	if err != nil {
+		t.Fatalf("SavePairingPassword failed: %v", err)
+	}
+	pwDisk, err := os.ReadFile(config.OAuthPasswordPath(home))
+	if err != nil || strings.Contains(string(pwDisk), validPw) {
+		t.Fatalf("password.json must never contain plaintext password")
+	}
+
+	prov1 := oauth.NewProvider(home, clock)
+	cbURI := "http" + "://127.0.0.1:55125/cb"
+	initRes, err := prov1.InitClient(cbURI)
+	if err != nil {
+		t.Fatalf("InitClient: %v", err)
+	}
+
+	// 2. Default pairing window is 600s (10m), AuthMode is "password", and survives daemon restart (NewProvider)!
+	pairRes, err := prov1.OpenPairingWindow(0)
+	if err != nil {
+		t.Fatalf("OpenPairingWindow default failed: %v", err)
+	}
+	if pairRes.TTLSeconds != 600 || pairRes.AuthMode != "password" || pairRes.PairingCode != "" {
+		t.Fatalf("expected 600s password-mode pairing window, got %#v", pairRes)
+	}
+
+	// Advance 420s (7 minutes — past old 5m limit, inside new 10m limit!) AND simulate daemon restart with prov2!
+	now = now.Add(420 * time.Second)
+	prov2 := oauth.NewProvider(home, clock)
+	mux := http.NewServeMux()
+	prov2.RegisterHTTP(mux)
+
+	verifier := "webcrypto_challenge_pkce_verifier_0123456789_abcdefghijklmnop"
+	challenge := pkceChallenge(verifier)
+
+	// 3. GET /oauth/authorize renders WebCrypto challenge form with CSP connect-src 'self' and WITHOUT form-action 'self'
+	// (which would otherwise block 302 external callback redirects in Chromium/WebKit).
+	q := url.Values{
+		"response_type":         {"code"},
+		"client_id":             {initRes.ClientID},
+		"redirect_uri":          {cbURI},
+		"code_challenge":        {challenge},
+		"code_challenge_method": {"S256"},
+		"state":                 {"wc-state"},
+	}
+	getRec := httptest.NewRecorder()
+	mux.ServeHTTP(getRec, httptest.NewRequest(http.MethodGet, "/oauth/authorize?"+q.Encode(), nil))
+	if getRec.Code != http.StatusOK || !strings.Contains(getRec.Body.String(), "PBKDF2") {
+		t.Fatalf("expected 200 WebCrypto password form after 7m + restart, got %d %s", getRec.Code, getRec.Body.String())
+	}
+	csp := getRec.Header().Get("Content-Security-Policy")
+	if strings.Contains(csp, "form-action") || !strings.Contains(csp, "connect-src 'self'") {
+		t.Fatalf("expected CSP to omit form-action and include connect-src 'self', got %q", csp)
+	}
+
+	bodyHTML := getRec.Body.String()
+	nonceMarker := `name="challenge_nonce" value="`
+	nIdx := strings.Index(bodyHTML, nonceMarker)
+	if nIdx < 0 {
+		t.Fatalf("missing challenge_nonce hidden field in HTML")
+	}
+	rest := bodyHTML[nIdx+len(nonceMarker):]
+	challengeNonce := rest[:strings.IndexByte(rest, '"')]
+
+	// 4. Browser fetch() flow (`Accept: application/json`): wrong password returns 403 JSON with retry=true + fresh challenge_nonce.
+	wrongSalt, _ := base64.StdEncoding.DecodeString(pwRec.SaltB64)
+	wrongDK := oauth.DerivePBKDF2SHA256("Wrong#2026!Pass99", wrongSalt, pwRec.Iterations)
+	wrongProof := oauth.ComputeChallengeProof(wrongDK, challengeNonce, initRes.ClientID, challenge)
+
+	badForm := url.Values{
+		"response_type":         {"code"},
+		"client_id":             {initRes.ClientID},
+		"redirect_uri":          {cbURI},
+		"code_challenge":        {challenge},
+		"code_challenge_method": {"S256"},
+		"state":                 {"wc-state"},
+		"challenge_nonce":       {challengeNonce},
+		"pairing_proof":         {wrongProof},
+	}
+	badReq := httptest.NewRequest(http.MethodPost, "/oauth/authorize", strings.NewReader(badForm.Encode()))
+	badReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	badReq.Header.Set("Accept", "application/json")
+	badRec := httptest.NewRecorder()
+	mux.ServeHTTP(badRec, badReq)
+	if badRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 retry JSON on wrong password, got %d %s", badRec.Code, badRec.Body.String())
+	}
+	var retryPayload struct {
+		Retry          bool   `json:"retry"`
+		ErrorMessage   string `json:"error_message"`
+		ChallengeNonce string `json:"challenge_nonce"`
+	}
+	if err := json.Unmarshal(badRec.Body.Bytes(), &retryPayload); err != nil {
+		t.Fatalf("unmarshal retry JSON: %v (%s)", err, badRec.Body.String())
+	}
+	if !retryPayload.Retry || retryPayload.ChallengeNonce == "" || retryPayload.ChallengeNonce == challengeNonce {
+		t.Fatalf("expected retry=true with fresh single-use challenge_nonce, got %#v", retryPayload)
+	}
+
+	// 5. Browser fetch() flow (`Accept: application/json`): valid WebCrypto proof returns 200 JSON `{ok: true, redirect_to: ...}`
+	// so window.location.replace() navigates cleanly without CSP form-action redirect blocking.
+	rightDK := oauth.DerivePBKDF2SHA256(validPw, wrongSalt, pwRec.Iterations)
+	validProof := oauth.ComputeChallengeProof(rightDK, retryPayload.ChallengeNonce, initRes.ClientID, challenge)
+
+	goodForm := url.Values{
+		"response_type":         {"code"},
+		"client_id":             {initRes.ClientID},
+		"redirect_uri":          {cbURI},
+		"code_challenge":        {challenge},
+		"code_challenge_method": {"S256"},
+		"state":                 {"wc-state"},
+		"challenge_nonce":       {retryPayload.ChallengeNonce},
+		"pairing_proof":         {validProof},
+	}
+	goodReq := httptest.NewRequest(http.MethodPost, "/oauth/authorize", strings.NewReader(goodForm.Encode()))
+	goodReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	goodReq.Header.Set("Accept", "application/json")
+	goodRec := httptest.NewRecorder()
+	mux.ServeHTTP(goodRec, goodReq)
+	if goodRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 JSON redirect_to on valid WebCrypto proof, got %d (%s)", goodRec.Code, goodRec.Body.String())
+	}
+	var okPayload struct {
+		OK         bool   `json:"ok"`
+		RedirectTo string `json:"redirect_to"`
+	}
+	if err := json.Unmarshal(goodRec.Body.Bytes(), &okPayload); err != nil {
+		t.Fatalf("unmarshal ok JSON: %v", err)
+	}
+	if !okPayload.OK || !strings.HasPrefix(okPayload.RedirectTo, cbURI+"?") || !strings.Contains(okPayload.RedirectTo, "code=") {
+		t.Fatalf("unexpected redirect_to payload: %#v", okPayload)
+	}
+}

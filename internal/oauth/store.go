@@ -24,6 +24,9 @@ type ClientRecord struct {
 	ClientSecretSHA256 string              `json:"client_secret_sha256"`
 	RedirectURI        string              `json:"redirect_uri"`
 	CreatedAt          string              `json:"created_at"`
+	PairingExpiresAt   string              `json:"pairing_expires_at,omitempty"`
+	PairingCodeSHA256  string              `json:"pairing_code_sha256,omitempty"`
+	PairingFailures    int                 `json:"pairing_failures,omitempty"`
 	RefreshTokenSHA256 string              `json:"refresh_token_sha256,omitempty"`
 	AccessTokens       []AccessTokenRecord `json:"access_tokens,omitempty"`
 }
