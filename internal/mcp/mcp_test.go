@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -36,7 +37,7 @@ var _ = Describe("Streamable HTTP MCP server, bearer auth, and 12-tool catalog",
 		Expect(unauthRec.Code).To(Equal(http.StatusUnauthorized))
 		Expect(unauthRec.Header().Get("WWW-Authenticate")).To(HavePrefix("Bearer"))
 
-		for _, rev := range []string{mcp.Protocol20250618, mcp.Protocol20251125} {
+		for _, rev := range []string{mcp.Protocol20250618, mcp.Protocol20251125, "2025-03-26"} {
 			body := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"` + rev + `","capabilities":{},"clientInfo":{"name":"gemini","version":"1.0"}}}`
 			req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(body))
 			req.Header.Set("Authorization", "Bearer valid-secret-token")
@@ -47,10 +48,25 @@ var _ = Describe("Streamable HTTP MCP server, bearer auth, and 12-tool catalog",
 			var resp struct {
 				Result struct {
 					ProtocolVersion string `json:"protocolVersion"`
+					ServerInfo      struct {
+						Name    string `json:"name"`
+						Title   string `json:"title"`
+						Version string `json:"version"`
+					} `json:"serverInfo"`
+					Instructions string `json:"instructions"`
 				} `json:"result"`
 			}
 			Expect(json.Unmarshal(rec.Body.Bytes(), &resp)).To(Succeed())
-			Expect(resp.Result.ProtocolVersion).To(Equal(rev))
+			wantProto := rev
+			if rev == "2025-03-26" {
+				wantProto = mcp.Protocol20251125
+			}
+			Expect(resp.Result.ProtocolVersion).To(Equal(wantProto))
+			Expect(resp.Result.ServerInfo.Title).To(Equal(mcp.ServerTitle))
+			Expect(utf8.RuneCountInString(resp.Result.Instructions)).To(BeNumerically("<=", mcp.MaxServerInstructionsChars))
+			for _, kw := range []string{"macOS", "Herdr", "Aquarium", "Sorage", "architect", "Rendezvous", "gaori", "mulgae", "tide", "seachart"} {
+				Expect(resp.Result.Instructions).To(ContainSubstring(kw))
+			}
 		}
 
 		notifReq := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(`{"jsonrpc":"2.0","method":"notifications/initialized"}`))
@@ -65,6 +81,7 @@ var _ = Describe("Streamable HTTP MCP server, bearer auth, and 12-tool catalog",
 		listRec := httptest.NewRecorder()
 		srv.ServeHTTP(listRec, listReq)
 		Expect(listRec.Code).To(Equal(http.StatusOK))
+		Expect(listRec.Body.Len()).To(BeNumerically("<=", mcp.MaxToolsListBytes))
 
 		var listResp struct {
 			Result struct {
@@ -96,6 +113,8 @@ var _ = Describe("Streamable HTTP MCP server, bearer auth, and 12-tool catalog",
 		Expect(listResp.Result.Tools).To(HaveLen(len(expected)))
 		var gotHints []wantHint
 		for _, tool := range listResp.Result.Tools {
+			Expect(tool.Title).NotTo(BeEmpty())
+			Expect(tool.Title).To(Equal(tool.Annotations.Title))
 			gotHints = append(gotHints, wantHint{
 				name:        tool.Name,
 				readOnly:    tool.Annotations.ReadOnlyHint,

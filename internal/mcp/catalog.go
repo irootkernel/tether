@@ -1,5 +1,8 @@
 package mcp
 
+// MaxToolsListBytes bounds Tether's serialized `tools/list` JSON response to prevent internal schema bloat.
+const MaxToolsListBytes = 16 * 1024
+
 // ToolAnnotations carries MCP 2025-06-18 / 2025-11-25 behavioral hints used by Gemini confirmation UI.
 type ToolAnnotations struct {
 	Title           string `json:"title"`
@@ -12,6 +15,7 @@ type ToolAnnotations struct {
 // ToolDefinition represents one MCP tool schema advertised by `tools/list`.
 type ToolDefinition struct {
 	Name        string          `json:"name"`
+	Title       string          `json:"title,omitempty"`
 	Description string          `json:"description"`
 	InputSchema map[string]any  `json:"inputSchema"`
 	Annotations ToolAnnotations `json:"annotations"`
@@ -59,7 +63,8 @@ func Catalog() []ToolDefinition {
 	return []ToolDefinition{
 		{
 			Name:        "workspace_list",
-			Description: "List configured workspace_roots, discovered Git repository aliases (slug, path, branch, dirty), and optional directory entries.",
+			Title:       "List Workspaces",
+			Description: "Discover local macOS/Mac Git repositories, workspace_roots aliases (including architect for Sorage), branch/dirty status, and directory entries.",
 			InputSchema: objSchema(map[string]any{
 				"workspace": map[string]any{"type": "string", "description": "Optional project alias or path to inspect directory entries."},
 				"rel_path":  map[string]any{"type": "string", "description": "Optional relative directory path under workspace."},
@@ -68,7 +73,8 @@ func Catalog() []ToolDefinition {
 		},
 		{
 			Name:        "fs_read",
-			Description: "Read UTF-8 file lines or directory entries inside realpath-verified workspace_roots.",
+			Title:       "Read Workspace File or Directory",
+			Description: "Read local Mac/macOS workspace UTF-8 file lines or list directory entries inside realpath-verified workspace_roots (no separate fs_list).",
 			InputSchema: objSchema(map[string]any{
 				"workspace":  map[string]any{"type": "string", "description": "Workspace alias, root-relative path, or canonical path."},
 				"rel_path":   map[string]any{"type": "string", "description": "Relative file or directory path inside workspace."},
@@ -79,7 +85,8 @@ func Catalog() []ToolDefinition {
 		},
 		{
 			Name:        "fs_edit",
-			Description: "Create a regular non-symlink file or atomically replace an exact target block inside workspace_roots.",
+			Title:       "Edit Workspace File",
+			Description: "Edit local Mac/macOS workspace files: create a regular non-symlink file or atomically replace an exact target block inside workspace_roots.",
 			InputSchema: objSchema(map[string]any{
 				"workspace":   map[string]any{"type": "string", "description": "Workspace alias, root-relative path, or canonical path."},
 				"rel_path":    map[string]any{"type": "string", "description": "Relative file path inside workspace."},
@@ -91,7 +98,8 @@ func Catalog() []ToolDefinition {
 		},
 		{
 			Name:        "term_exec",
-			Description: "Run a one-shot host command inside workspace_roots inheriting login PATH/mise with Aquarium task-commit guard.",
+			Title:       "Execute Host Terminal Command",
+			Description: "Run Mac/macOS shell commands (/bin/zsh -lc): sorage inbox/get/fetch/send/memo, git, make, gaori, mulgae, tide, seachart, with task-commit guard.",
 			InputSchema: objSchema(map[string]any{
 				"workspace":         map[string]any{"type": "string", "description": "Workspace alias, root-relative path, or canonical path."},
 				"command":           map[string]any{"type": "string", "description": "Shell command executed via /bin/zsh -lc."},
@@ -102,7 +110,8 @@ func Catalog() []ToolDefinition {
 		},
 		{
 			Name:        "herdr_list",
-			Description: "List discovered sessions, workspace-scoped panes/terminals, OSC 7501/agent states, and owned_by_tether flags across herdr-tui and Herdr Desktop (herdr-core).",
+			Title:       "List Herdr Panes",
+			Description: "List Herdr (herdr-tui and Herdr Desktop Herdr.app/herdr-core/hc) sessions, coding-agent panes, OSC 7501 states, and owned_by_tether flags.",
 			InputSchema: objSchema(map[string]any{
 				"runtime": listRuntimeProp,
 				"session": sessionProp,
@@ -111,7 +120,8 @@ func Catalog() []ToolDefinition {
 		},
 		{
 			Name:        "herdr_open",
-			Description: "Open a new tether-owned non-focused tab/workspace on herdr-tui (--no-focus) or background terminal on Herdr Desktop / herdr-core (--label owner=tether), failing closed with HERDR_SESSION_REQUIRED when target session selection is ambiguous.",
+			Title:       "Open Herdr Pane",
+			Description: "Open a Herdr terminal (herdr-tui/Herdr.app/hc) for agy, claude, codex, or zcode with --no-focus and owner=tether; fails closed on ambiguity.",
 			InputSchema: objSchema(map[string]any{
 				"runtime":      runtimeProp,
 				"session":      sessionProp,
@@ -124,7 +134,8 @@ func Catalog() []ToolDefinition {
 		},
 		{
 			Name:        "herdr_read",
-			Description: "Read bounded unwrapped scrollback lines from an existing workspace-scoped or tether-owned herdr/hc pane without opening a new pane.",
+			Title:       "Read Herdr Scrollback",
+			Description: "Read Herdr (herdr-tui or Herdr Desktop/hc) scrollback lines from an existing workspace-scoped or tether-owned pane without opening a new pane.",
 			InputSchema: objSchema(map[string]any{
 				"runtime": runtimeProp,
 				"session": sessionProp,
@@ -135,7 +146,8 @@ func Catalog() []ToolDefinition {
 		},
 		{
 			Name:        "herdr_send",
-			Description: "Send command or prompt input to a tether-owned (or allow_external: true) herdr/hc pane without stealing focus.",
+			Title:       "Send Input to Herdr Pane",
+			Description: "Send prompts or commands to a Herdr (herdr-tui or Herdr.app/hc) coding-agent pane (agy, claude, codex, zcode) without stealing focus.",
 			InputSchema: objSchema(map[string]any{
 				"runtime":        runtimeProp,
 				"session":        sessionProp,
@@ -148,7 +160,8 @@ func Catalog() []ToolDefinition {
 		},
 		{
 			Name:        "herdr_close",
-			Description: "Close or terminate a tether-owned (or allow_external: true) herdr/hc pane cleanly.",
+			Title:       "Close Herdr Pane",
+			Description: "Close or terminate a tether-owned (or allow_external: true) Herdr (herdr-tui or Herdr.app/hc) pane or terminal cleanly.",
 			InputSchema: objSchema(map[string]any{
 				"runtime":        runtimeProp,
 				"session":        sessionProp,
@@ -159,7 +172,8 @@ func Catalog() []ToolDefinition {
 		},
 		{
 			Name:        "aquarium_load",
-			Description: "Read live host Aquarium SKILL.md or references/*.md from aquarium_plugin_root.",
+			Title:       "Load Live Aquarium Skill",
+			Description: "Load live host Aquarium SKILL.md or references/*.md (new-feature, task-commit, epic-handler, war-room) from aquarium_plugin_root.",
 			InputSchema: objSchema(map[string]any{
 				"skill":    map[string]any{"type": "string", "description": "Canonical Aquarium skill slug (e.g. task-commit, new-feature)."},
 				"ref_path": map[string]any{"type": "string", "description": "Optional relative reference Markdown path (e.g. references/guide.md)."},
@@ -168,7 +182,8 @@ func Catalog() []ToolDefinition {
 		},
 		{
 			Name:        "room_turn",
-			Description: "Open or join a Rendezvous debate room, post the caller's turn (after_seq), and hold up to 25s for the peer's reply.",
+			Title:       "Post Rendezvous Room Turn",
+			Description: "Post a turn in a live Rendezvous multi-agent debate room (Gemini and Mac coding sessions), holding up to 25s for the peer reply (after_seq).",
 			InputSchema: objSchema(map[string]any{
 				"room":                map[string]any{"type": "string", "description": "Room slug matching ^[a-z0-9][a-z0-9._-]{0,63}$."},
 				"handle":              map[string]any{"type": "string", "description": "Participant handle matching ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,31}$."},
@@ -184,7 +199,8 @@ func Catalog() []ToolDefinition {
 		},
 		{
 			Name:        "room_wait",
-			Description: "Continue waiting up to 25s after peer_thinking (or read the current room transcript immediately when wait_sec == 0).",
+			Title:       "Wait for Rendezvous Room Reply",
+			Description: "Wait up to 25s for a live Rendezvous debate room peer reply after peer_thinking, or read the transcript immediately when wait_sec is 0.",
 			InputSchema: objSchema(map[string]any{
 				"room":      map[string]any{"type": "string", "description": "Room slug matching ^[a-z0-9][a-z0-9._-]{0,63}$."},
 				"after_seq": map[string]any{"type": "integer", "minimum": 0, "description": "Last observed sequence number."},
