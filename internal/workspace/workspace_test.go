@@ -314,3 +314,51 @@ func TestTermExecCommitGateAndAquariumLoadInMemory(t *testing.T) {
 	_, err = mgr.AquariumLoad(ctx, workspace.AquariumLoadInput{Skill: "task-commit", RefPath: "references/escape.md"})
 	assertDomainErrCode(t, err, "AQUARIUM_UNSAFE_PATH")
 }
+
+func TestOverlappingNestedWorkspaceRootsDeduplicateRepositories(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	sandbox := t.TempDir()
+	topRoot := filepath.Join(sandbox, "vol")
+	midRoot := filepath.Join(topRoot, "org")
+	childArchitect := filepath.Join(midRoot, "agents", "architect")
+	childTether := filepath.Join(midRoot, "tools", "tether")
+	siblingRoot := filepath.Join(sandbox, "workspace")
+	siblingApp := filepath.Join(siblingRoot, "demo-app")
+
+	makeFakeGitRepo(t, childArchitect, "main")
+	makeFakeGitRepo(t, childTether, "main")
+	makeFakeGitRepo(t, siblingApp, "main")
+	_ = os.WriteFile(filepath.Join(childArchitect, "README.md"), []byte("# Architect\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(childTether, "README.md"), []byte("# Tether\n"), 0o644)
+
+	// Configure overlapping ancestor + descendant roots (childArchitect, midRoot, topRoot) plus siblingRoot.
+	mgr := workspace.NewManager(func() (config.Config, error) {
+		cfg := config.Default()
+		cfg.WorkspaceRoots = strings.Join([]string{childArchitect, midRoot, siblingRoot, topRoot}, ", ")
+		return cfg, nil
+	}, nil, nil)
+	mgr.SetDirtyProbe(func(context.Context, string) bool { return false })
+
+	listOut, err := mgr.ListWorkspaces(ctx, workspace.ListWorkspacesInput{})
+	if err != nil {
+		t.Fatalf("ListWorkspaces with overlapping roots failed: %v", err)
+	}
+	if len(listOut.Projects) != 3 {
+		t.Fatalf("expected 3 deduplicated projects across overlapping roots, got %d: %#v", len(listOut.Projects), listOut.Projects)
+	}
+	for _, p := range listOut.Projects {
+		if p.Ambiguous {
+			t.Fatalf("deduplicated project %q must NOT be marked ambiguous: %#v", p.Slug, p)
+		}
+	}
+
+	// Short aliases "architect" and "tether" resolve cleanly without false WORKSPACE_ALIAS_AMBIGUOUS!
+	for _, alias := range []string{"architect", "tether"} {
+		res, readErr := mgr.FSRead(ctx, workspace.FSReadInput{Workspace: alias, RelPath: "README.md"})
+		if readErr != nil || res.Content == "" {
+			t.Fatalf("FSRead via short alias %q failed under overlapping roots: %v", alias, readErr)
+		}
+	}
+}

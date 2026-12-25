@@ -198,7 +198,7 @@ func IsWithinRoots(realTarget string, canonicalRoots []string) bool {
 	return false
 }
 
-// DiscoverProjectPaths scans canonicalRoots up to depth 3 without spawning git subprocesses, serving from TTL cache when warm.
+// DiscoverProjectPaths scans canonicalRoots up to depth 3 without spawning git subprocesses, deduplicating identical canonical repository paths across nested/overlapping roots and serving from TTL cache when warm.
 func (m *Manager) DiscoverProjectPaths(canonicalRoots []string) ([]ProjectLocation, error) {
 	rootsKey := strings.Join(canonicalRoots, "\x00")
 	now := m.clock()
@@ -212,30 +212,33 @@ func (m *Manager) DiscoverProjectPaths(canonicalRoots []string) ([]ProjectLocati
 	}
 	m.cacheMu.Unlock()
 
-	var locations []ProjectLocation
-	slugCounts := make(map[string]int)
+	byPath := make(map[string]ProjectLocation)
 
 	for _, root := range canonicalRoots {
+		cleanRoot := filepath.Clean(root)
 		var walk func(dir string, depth int) error
 		walk = func(dir string, depth int) error {
-			if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
-				rel, relErr := filepath.Rel(root, dir)
+			cleanDir := filepath.Clean(dir)
+			if _, err := os.Lstat(filepath.Join(cleanDir, ".git")); err == nil {
+				rel, relErr := filepath.Rel(cleanRoot, cleanDir)
 				if relErr != nil || rel == "." {
-					rel = filepath.Base(dir)
+					rel = filepath.Base(cleanDir)
 				}
-				slug := filepath.Base(dir)
-				slugCounts[slug]++
-				locations = append(locations, ProjectLocation{
-					Slug:    slug,
+				cand := ProjectLocation{
+					Slug:    filepath.Base(cleanDir),
 					RelPath: filepath.ToSlash(rel),
-					Path:    dir,
-					Root:    root,
-				})
+					Path:    cleanDir,
+					Root:    cleanRoot,
+				}
+				// When overlapping parent/child roots discover the same repository, prefer the most specific (deepest) root.
+				if prev, exists := byPath[cleanDir]; !exists || len(cleanRoot) > len(prev.Root) {
+					byPath[cleanDir] = cand
+				}
 			}
 			if depth >= MaxDiscoveryDepth {
 				return nil
 			}
-			entries, err := os.ReadDir(dir)
+			entries, err := os.ReadDir(cleanDir)
 			if err != nil {
 				return nil
 			}
@@ -244,7 +247,7 @@ func (m *Manager) DiscoverProjectPaths(canonicalRoots []string) ([]ProjectLocati
 				if _, skip := skippedDiscoveryDirs[name]; skip || strings.HasPrefix(name, ".") {
 					continue
 				}
-				child := filepath.Join(dir, name)
+				child := filepath.Join(cleanDir, name)
 				fi, lerr := os.Lstat(child)
 				if lerr != nil || fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
 					continue
@@ -255,9 +258,16 @@ func (m *Manager) DiscoverProjectPaths(canonicalRoots []string) ([]ProjectLocati
 			}
 			return nil
 		}
-		if err := walk(root, 0); err != nil {
+		if err := walk(cleanRoot, 0); err != nil {
 			return nil, err
 		}
+	}
+
+	locations := make([]ProjectLocation, 0, len(byPath))
+	slugCounts := make(map[string]int, len(byPath))
+	for _, loc := range byPath {
+		slugCounts[loc.Slug]++
+		locations = append(locations, loc)
 	}
 
 	sort.Slice(locations, func(i, j int) bool {
@@ -421,19 +431,24 @@ func (m *Manager) ResolveWorkspace(_ context.Context, selector string) (string, 
 		}
 	}
 
-	// Tier 2b: Root-relative directory path across configured workspace_roots.
+	// Tier 2b: Root-relative directory path across configured workspace_roots (deduplicated by canonical realpath).
 	var dirMatches []string
+	seenRealDirs := make(map[string]struct{})
 	for _, root := range roots {
 		cand := filepath.Join(root, cleanedRel)
 		real, evalErr := filepath.EvalSymlinks(cand)
 		if evalErr != nil {
 			continue
 		}
+		real = filepath.Clean(real)
 		if !IsWithinRoots(real, roots) {
 			return "", roots, cfg, domain.NewError("WORKSPACE_OUTSIDE_ROOTS", fmt.Sprintf("workspace %q escapes configured workspace_roots via symlink", sel))
 		}
 		if fi, statErr := os.Stat(real); statErr == nil && fi.IsDir() {
-			dirMatches = append(dirMatches, real)
+			if _, dup := seenRealDirs[real]; !dup {
+				seenRealDirs[real] = struct{}{}
+				dirMatches = append(dirMatches, real)
+			}
 		}
 	}
 	if len(dirMatches) > 1 {
