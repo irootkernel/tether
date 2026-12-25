@@ -15,6 +15,68 @@
 - **대화형 `tether init`, macOS `launchd` 자동 시작 & 관리형 Tailscale Funnel + OAuth 2.1 (`PKCE S256`):** 순수 Go `Tab` 디렉터리 자동 완성 기반 복수 `workspace_roots` 설정, 재실행 시 기존 값 유지/변경 인터뷰, `~/Library/LaunchAgents/xyz.rootkernel.tether.plist` 부팅·로그인 자동 실행, `Gul`(`:443`) 충돌을 막는 안전한 Funnel 포트 자동 연결·변경(`443`/`8443`/`10000`)을 제공하며, 5분 `tether oauth pair` 시간 외에는 `/oauth/authorize`를 잠금(`403`) 상태로 유지합니다.
 - **`tide v0.1.0` (`TIDE-CLI` / `TIDE-1`) 네이티브 호환 (`0` 로컬 STDIO MCP):** `version`, 무쓰기 `doctor`(`service_state: "running" | "stopped"`), `config`, `clean`, `daemon` 및 `skills/use-tether`(`tide-tree-sha256/v1`)를 제공하며, 로컬 코딩 하네스의 MCP 토큰 예산을 소모하지 않도록 `surfaces.mcp.supported: false`를 선언합니다.
 
+## 설치 및 빠른 시작
+
+**사전 준비:** Apple Silicon macOS (`darwin/arm64`), Go `1.27.1+`, Tailscale 로그인 및 Funnel 활성화, (선택) `herdr` `0.9.5+` / Herdr Desktop (`hc 0.1.20+`) / `sorage`.
+
+### 1. 바이너리 및 페어 스킬 로컬 설치
+
+```bash
+make build
+install -m 0755 ./bin/tether ~/.local/bin/tether
+rm -rf ~/.agents/skills/use-tether && cp -R skills/use-tether ~/.agents/skills/use-tether
+tether version
+```
+
+### 2. 대화형 초기 설정 (`tether init`), `launchd` 자동 시작 및 Funnel 개방
+
+```bash
+tether init
+```
+
+`tether init`은 4단계 인터뷰를 통해 설정 파일 생성부터 `launchd` 자동 기동, Tailscale Funnel 연결까지 한 번에 처리합니다.
+
+1. **복수 `workspace_roots` 디렉터리 설정 (`<Tab>` 경로 자동 완성):** 경로 앞부분(`~/` 지원)을 입력하고 `<Tab>` 키를 누르면 디렉터리 자동 완성 및 후보 폴더 목록이 표시됩니다. 하나 이상의 프로젝트 상위 폴더를 순차 추가할 수 있으며(추가 시 하위 Git 저장소 개수 즉시 표시, `$HOME`·`~/.ssh`·`<TETHER_HOME>` 등 민감 경로는 차단), 빈 줄에서 `Enter`를 누르면 입력이 완료됩니다.
+2. **Tailscale Funnel 포트 선택 (`443`, `8443`, `10000`):** `tailscale status --json` 및 `tailscale funnel status --json`을 자동 조회해 MagicDNS 도메인과 이미 사용 중인 포트를 감지합니다. `Gul` 등 다른 로컬 서비스가 사용 중인 포트(`:443` 등)는 보호 대상으로 표시·차단(`FUNNEL_PORT_IN_USE`)되며, 비어 있는 포트(`8443` 기본값 또는 `10000`)를 선택하고 제안된 MagicDNS `public_base_url`에서 `Enter`를 누르면 확정됩니다.
+3. **Herdr 런타임 기본값:** `default_runtime: tui`를 유지하고 `tui_session`을 비워 두면 단일 `tether` 데몬이 여러 이름 지정 `herdr-tui` 세션(`rk-*`)과 Herdr Desktop(`core`) 터미널을 동시에 탐색합니다.
+4. **Aquarium 플러그인 경로:** 자동 감지된 `aquarium` 플러그인 경로를 `Enter`로 수락하거나 `<Tab>` 자동 완성으로 직접 지정합니다(생략 시 `-` 입력).
+
+`~/.root-kernel/tether/config.yaml`(`0600`) 저장 후 안내에 따라 `[Y/n]`에서 `Enter`를 누르면 **`~/Library/LaunchAgents/xyz.rootkernel.tether.plist`**(`RunAtLoad` + `KeepAlive`, `mise`/Homebrew 로그인 `PATH` 포함)가 등록되어 macOS 재부팅·로그인 시 자동 실행되며, `tailscale funnel --bg --https=<funnel_port> <listen_port>`까지 자동으로 활성화됩니다.
+
+### 3. Gemini Web / Desktop / Mobile (`+ 맞춤` / `+ Custom`) 연결
+
+1. Gemini **설정 → 연결된 앱**에서 **`+ 맞춤`(`+ Custom`)**을 클릭하고, `tether init` 마지막에 출력된 `<your-tailscale-funnel-origin-on-8443>/mcp`를 MCP 서버 URL에 입력한 뒤 **추가 설정**을 펼쳐 Google이 생성한 OAuth Redirect URI를 복사합니다.
+2. Mac 터미널에서 단일 소유자 OAuth 2.1 클라이언트를 등록하고 5분(`<= 300s`) 페어링 창을 엽니다.
+   ```bash
+   tether oauth init-client --redirect-uri "<복사한-google-redirect-uri>"
+   tether oauth pair
+   ```
+3. 출력된 `Client ID`와 `Client Secret`을 Gemini 창에 붙여넣고 다음 단계로 이동한 뒤, 브라우저 승인 화면(`/oauth/authorize`)에 터미널의 일회용 `Pairing Code`를 입력하면 연결이 완료됩니다(`tether oauth pair` 활성 시간 외에는 `/oauth/authorize`가 항상 `403` 잠금 상태를 유지합니다).
+
+### 4. 설정 변경, Funnel 포트 전환 및 일상 운영
+
+- **기존 설정 확인·수정 및 자동 재시작:**
+  ```bash
+  tether init
+  ```
+  이미 설정된 환경에서 `tether init`을 다시 실행하면 각 항목의 현재 값을 보여주고 변경 여부(`[y/N]`)만 묻습니다. 데몬 실행 중 설정이 바뀌면 `tether daemon restart`(`launchd` 환경에서는 `launchctl kickstart -k`)와 Tailscale Funnel 재동기화까지 자동으로 수행합니다.
+- **Funnel 포트 즉시 변경 (`8443` ↔ `10000`) 및 데몬·토큰 관리:**
+  ```bash
+  tether daemon restart --funnel-port 10000   # 기존 tether Funnel 포트만 끄고 새 포트로 전환 (Gul :443 보존)
+  tether daemon status                        # UDS 소켓, PID, 실행 상태 조회
+  tether doctor                               # 무쓰기 TIDE-1 상태 및 0700/0600 권한 점검
+  tether oauth status                         # OAuth 클라이언트·페어링 창·활성 토큰 상태 확인
+  tether oauth revoke                         # 발급된 모든 Access / Refresh 토큰 즉시 폐기
+  tether daemon install                       # macOS LaunchAgent (xyz.rootkernel.tether) 재설치/재적재
+  tether daemon uninstall --funnel-off        # LaunchAgent 해제, plist 삭제, 데몬 중지 및 tether Funnel 종료
+  ```
+- **선택 사항 — Sorage Handoff & Memo용 `architect` 전용 워크스페이스 등록:**
+  ```bash
+  mkdir -p <workspace_root>/architect && git -C <workspace_root>/architect init
+  sorage project add --name "Architect" --slug architect --dir <workspace_root>/architect
+  ```
+  `workspace_roots` 중 한 곳에 Git 초기화된 `architect` 폴더를 등록하면 Gemini가 `workspace: "architect"` 별칭으로 로컬 코딩 에이전트들과 `sorage` Handoff 및 Project Memo를 주고받을 수 있습니다. 상세 장애 조치 및 긴급 차단 절차는 [`docs/ops/daemon-funnel-and-oauth-runbook.md`](docs/ops/daemon-funnel-and-oauth-runbook.md)를 참조하세요.
+
 ## CLI 명령어 (`v0.1.0`)
 
 ```bash
@@ -29,19 +91,20 @@ tether clean (--older-than <Nd> | --all) [--dry-run] [--json]
 
 # 데몬, macOS launchd 자동 시작, Funnel 포트 변경 및 OAuth 2.1 페어링
 tether daemon <run | start | stop | restart | status | install | uninstall> [--funnel-port <443|8443|10000>] [--no-funnel] [--funnel-off] [--json]
-tether oauth <init-client | pair | status | revoke> [--json]
+tether oauth <init-client --redirect-uri <uri> | pair [--ttl-sec <1..300>] | status | revoke> [--json]
 
 # 호스트 코딩 에이전트용 실시간 토론방 CLI ($use-tether 연동)
 tether room <open | turn | wait | read | list | close> [--json]
 ```
 
-## 로컬 개발 시작하기
+## 로컬 개발 및 테스트
 
 필수 런타임: Go `1.27.1+`, Git `2.39+`, 블랙박스 E2E 및 링크 검증용 Python `3.11+` (`pytest`, `ruff` — [`mise.toml`](mise.toml) 참조).
 
 ```bash
 make test-prepare   # 읽기 전용 포맷·vet·Markdown 상대 링크/#앵커 무결성 검사
 make test           # 전체 로컬 테스트 게이트: prepare -> unit -> int -> e2e
+make test-deploy    # 독립 바이너리 빌드, tide check 계약 검증 및 블랙박스 E2E
 make build          # ./bin/tether 바이너리 빌드
 ```
 

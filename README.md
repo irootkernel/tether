@@ -15,6 +15,68 @@ Like a deep-sea ROV umbilical cable (**tether**) linking a surface vessel (Gemin
 - **Interactive `tether init`, macOS `launchd` Auto-Start, & Managed Tailscale Funnel + OAuth 2.1 (`PKCE S256`):** Interactive `tether init` provides pure-Go `Tab` directory completion for multi-directory `workspace_roots`, re-run edit prompts, `~/Library/LaunchAgents/xyz.rootkernel.tether.plist` login/boot supervision, and collision-safe Tailscale Funnel port switching (`443` / `8443` / `10000`, protecting `Gul` `:443`) while keeping `/oauth/authorize` locked (`403`) outside a 5-minute `tether oauth pair` window.
 - **`tide v0.1.0` (`TIDE-CLI` / `TIDE-1`) Native Compliance (`0` Local STDIO MCP):** Implements `version`, zero-write `doctor` (`service_state: "running" | "stopped"`), `config`, `clean`, `daemon`, and `skills/use-tether` (`tide-tree-sha256/v1`) while keeping `surfaces.mcp.supported: false` so local coding hosts incur zero duplicate STDIO MCP overhead.
 
+## Installation & Quick Start
+
+**Prerequisites:** Apple Silicon macOS (`darwin/arm64`), Go `1.27.1+`, Tailscale signed in with Funnel enabled on your tailnet, and (optional) `herdr` `0.9.5+`, Herdr Desktop (`hc 0.1.20+`), and `sorage`.
+
+### 1. Build and Install `tether` + Paired Host Skill
+
+```bash
+make build
+install -m 0755 ./bin/tether ~/.local/bin/tether
+rm -rf ~/.agents/skills/use-tether && cp -R skills/use-tether ~/.agents/skills/use-tether
+tether version
+```
+
+### 2. Run Interactive Setup (`tether init`), `launchd` Auto-Start, and Funnel
+
+```bash
+tether init
+```
+
+`tether init` walks through four prompts and handles daemon supervision and Tailscale Funnel setup automatically:
+
+1. **Multi-directory `workspace_roots` (`<Tab>` path autocomplete):** Type a path prefix (supports `~/`) and press `<Tab>` to autocomplete directories or view matching folder candidates. Add one or more project parent directories—each entry previews how many Git repositories were discovered and rejects unsafe roots (`$HOME`, `~/.ssh`, `<TETHER_HOME>`)—then press `Enter` on an empty line to finish.
+2. **Tailscale Funnel port (`443`, `8443`, or `10000`):** Automatically inspects `tailscale status --json` and `tailscale funnel status --json`. Any port already forwarding to another local service (such as `Gul` on `:443`) is marked protected and refused (`FUNNEL_PORT_IN_USE`); choose an unused port (`8443` default or `10000`) and press `Enter` to accept the detected MagicDNS `public_base_url`.
+3. **Herdr runtime defaults:** Keep `default_runtime: tui` and leave `tui_session` empty so a single `tether` daemon discovers all named `herdr-tui` sessions (`rk-*`) and Herdr Desktop (`core`) terminals together.
+4. **Aquarium plugin root:** Accept the auto-detected `aquarium` plugin directory, `<Tab>`-complete a custom path, or enter `-` to skip.
+
+After writing `~/.root-kernel/tether/config.yaml` (`0600`), confirm `[Y/n]` to install and load **`~/Library/LaunchAgents/xyz.rootkernel.tether.plist`** (`RunAtLoad` + `KeepAlive` with `mise`/Homebrew login `PATH` so `tether` starts automatically whenever macOS boots or logs in) and automatically run `tailscale funnel --bg --https=<funnel_port> <listen_port>`.
+
+### 3. Connect Gemini Web / Desktop / Mobile (`+ Custom` / `+ 맞춤`)
+
+1. In Gemini **Settings → Connected Apps**, click **`+ Custom` (`+ 맞춤`)**, enter `<your-tailscale-funnel-origin-on-8443>/mcp` (printed at the end of `tether init`) as the MCP Server URL, expand **Additional settings**, and copy Google's generated OAuth Redirect URI.
+2. Register the single-owner OAuth 2.1 client and open a 5-minute (`<= 300s`) pairing window in your Mac terminal:
+   ```bash
+   tether oauth init-client --redirect-uri "<copied-google-redirect-uri>"
+   tether oauth pair
+   ```
+3. Paste the printed `Client ID` and `Client Secret` into Gemini, proceed to the browser authorization prompt, and enter the one-time `Pairing Code` shown in your terminal. Outside an active `tether oauth pair` window, `/oauth/authorize` remains closed (`403`).
+
+### 4. Re-Configuration, Port Switching, and Day-2 Operations
+
+- **View or change settings anytime (with automatic restart):**
+  ```bash
+  tether init
+  ```
+  Re-running `tether init` displays your existing values section by section (`[y/N]` to keep or edit). When `config.yaml` changes while the daemon is running, `tether` restarts the daemon (`launchctl kickstart -k` under `launchd`) and syncs Tailscale Funnel automatically.
+- **Switch Funnel ports (`8443` ↔ `10000`) or manage daemon & OAuth lifecycle:**
+  ```bash
+  tether daemon restart --funnel-port 10000   # Turns off tether's old Funnel port; leaves Gul :443 untouched
+  tether daemon status                        # Inspect UDS socket, PID, and service_state
+  tether doctor                               # Zero-write TIDE-1 health and 0700/0600 permission check
+  tether oauth status                         # Inspect OAuth client, pairing window, and token counts
+  tether oauth revoke                         # Immediately revoke all active access and refresh tokens
+  tether daemon install                       # Re-install/reload macOS LaunchAgent (xyz.rootkernel.tether)
+  tether daemon uninstall --funnel-off        # Unload LaunchAgent, delete plist, stop daemon, disable tether Funnel
+  ```
+- **Optional — Enable dedicated `architect` Sorage Handoff & Memo workspace:**
+  ```bash
+  mkdir -p <workspace_root>/architect && git -C <workspace_root>/architect init
+  sorage project add --name "Architect" --slug architect --dir <workspace_root>/architect
+  ```
+  Once initialized inside one of your configured `workspace_roots`, Gemini resolves `workspace: "architect"` via `workspace_list` and can exchange `sorage` Handoffs and Project Memos with local coding agents. See [`docs/ops/daemon-funnel-and-oauth-runbook.md`](docs/ops/daemon-funnel-and-oauth-runbook.md) for troubleshooting and emergency procedures.
+
 ## CLI Surface (`v0.1.0`)
 
 ```bash
@@ -29,19 +91,20 @@ tether clean (--older-than <Nd> | --all) [--dry-run] [--json]
 
 # Daemon, macOS launchd auto-start, Funnel port switching, & OAuth 2.1 pairing
 tether daemon <run | start | stop | restart | status | install | uninstall> [--funnel-port <443|8443|10000>] [--no-funnel] [--funnel-off] [--json]
-tether oauth <init-client | pair | status | revoke> [--json]
+tether oauth <init-client --redirect-uri <uri> | pair [--ttl-sec <1..300>] | status | revoke> [--json]
 
 # Host-side Rendezvous Room CLI (for local coding agents via $use-tether)
 tether room <open | turn | wait | read | list | close> [--json]
 ```
 
-## Local Development Quick Start
+## Local Development
 
 Required runtimes: Go `1.27.1+`, Git `2.39+`, and Python `3.11+` (`pytest`, `ruff` — see [`mise.toml`](mise.toml)).
 
 ```bash
 make test-prepare   # Read-only gofmt, go vet, and Markdown relative-link/#anchor check
 make test           # Full local test gate: prepare -> unit -> int -> e2e
+make test-deploy    # Standalone binary build, tide check contract gate, and black-box E2E
 make build          # Build ./bin/tether
 ```
 
