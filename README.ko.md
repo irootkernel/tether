@@ -105,7 +105,7 @@ tether room <open | turn | wait | read | list | close> [--json]
 필수 런타임: Go `1.27.1+`, Git `2.39+`, 블랙박스 E2E 및 링크 검증용 Python `3.11+` (`pytest`, `ruff` — [`mise.toml`](mise.toml) 참조).
 
 ```bash
-make test-prepare   # 읽기 전용 mise 프리플라이트, 포맷·vet·ruff·Markdown 링크/#앵커 무결성 검사
+make test-prepare   # mise 프리플라이트, gofmt -w·go vet·ruff format/check·Markdown 링크/#앵커 검사
 make test           # Tier 1 일상 테스트 게이트: test-prepare -> test-unit -> test-int -> test-e2e
 make test-deploy    # Tier 2 배포 호환 게이트: 정적 바이너리 적합성, tide check --cli 및 네거티브 센티널
 make test-release   # Tier 3 릴리즈 게이트: 12개 룸 MCP <-> UDS 동시성 soak 및 공개 저장소 위생 검증

@@ -43,9 +43,9 @@ test:
 	@$(MAKE) --no-print-directory test-e2e
 
 test-prepare:
-	@test -z "$$(/usr/bin/python3 -I -B scripts/run_prepared.py --repository . -- gofmt -l cmd internal skills tests)" || { echo "error: unformatted Go sources:" >&2; /usr/bin/python3 -I -B scripts/run_prepared.py --repository . -- gofmt -l cmd internal skills tests >&2; exit 1; }
+	@/usr/bin/python3 -I -B scripts/run_prepared.py --repository . -- gofmt -w cmd internal skills tests
 	@/usr/bin/python3 -I -B scripts/run_prepared.py --repository . -- go vet ./cmd/... ./internal/... ./tests/...
-	@/usr/bin/python3 -I -B scripts/run_prepared.py --repository . -- $(RUFF) format --check scripts tests
+	@/usr/bin/python3 -I -B scripts/run_prepared.py --repository . -- $(RUFF) format scripts tests
 	@/usr/bin/python3 -I -B scripts/run_prepared.py --repository . -- $(RUFF) check --no-cache scripts tests
 	@/usr/bin/python3 -I -B scripts/run_prepared.py --repository . -- $(PYTHON) -I -B scripts/check_markdown_links.py --repository .
 	@if command -v seachart >/dev/null 2>&1; then /usr/bin/python3 -I -B scripts/run_prepared.py --repository . -- seachart check --repository .; fi

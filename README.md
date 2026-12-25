@@ -105,7 +105,7 @@ tether room <open | turn | wait | read | list | close> [--json]
 Required runtimes: Go `1.27.1+`, Git `2.39+`, and Python `3.11+` (`pytest`, `ruff` — see [`mise.toml`](mise.toml)).
 
 ```bash
-make test-prepare   # Read-only mise preflight, gofmt -l, go vet, ruff, and Markdown link/#anchor check
+make test-prepare   # mise preflight, gofmt -w, go vet, ruff format/check, and Markdown link/#anchor check
 make test           # Tier 1 everyday gate: test-prepare -> test-unit -> test-int -> test-e2e
 make test-deploy    # Tier 2 disjoint gate: static binary conformance, tide check --cli, & negative sentinels
 make test-release   # Tier 3 disjoint gate: 12-room MCP <-> UDS concurrency soak & public hygiene checks

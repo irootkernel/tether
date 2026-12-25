@@ -12,7 +12,7 @@ Automated tests verify CLI/`TIDE-1` wire contracts, UDS permissions (`0700`/`060
 ## Canonical Commands
 
 - Everyday complete serial gate (`prepare -> unit -> int -> e2e`): `make test`
-- Read-only static, runtime preflight, & structural preparation: `make test-prepare`
+- Auto-formatting, runtime preflight, & structural preparation: `make test-prepare`
 - Pure in-memory Go unit specs (`./internal/...`): `make test-unit`
 - Local UDS, ephemeral loopback HTTP, & fake-binary Go integration specs (`./tests/integration`): `make test-int`
 - Black-box CLI & daemon lifecycle Python E2E suite (`tests/e2e`): `make test-e2e`
@@ -21,7 +21,7 @@ Automated tests verify CLI/`TIDE-1` wire contracts, UDS permissions (`0700`/`060
 - Clean-tree `CHANGELOG.md` & version parity check: `make release-preflight`
 - Unified release verification & archive packaging (`release-preflight -> test -> test-deploy -> test-release -> release-package` into `RELEASE_DIR ?= release`): `make release`
 - Local binary build helper (outside test stages): `make build`
-- Authoring-only formatting target (never called by `test-prepare`): `make fmt`
+- Standalone formatting helper: `make fmt`
 
 `Makefile` executes every test and verification command through repository-owned `scripts/run_prepared.py` (`/usr/bin/python3 -I -B`, failing closed when `mise ls --current --missing --json` is non-empty) and exports non-interactive, zero-auto-install, offline `NO_NETWORK_ENV` guards (`MISE_AUTO_INSTALL=0`, `MISE_EXEC_AUTO_INSTALL=0`, `GOTOOLCHAIN=local`, `GOPROXY=off`, `GOSUMDB=off`, `GOFLAGS=-mod=readonly`, `GIT_TERMINAL_PROMPT=0`, `GIT_ALLOW_PROTOCOL=file`, `GIT_PAGER=cat`, `PAGER=cat`, `PIP_NO_INDEX=1`, `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1`, `PYTHONDONTWRITEBYTECODE=1`, `TETHER_IGNORE_LOCAL_CONFIG=1`, and empty `PYTEST_ADDOPTS`).
 
@@ -29,7 +29,7 @@ Automated tests verify CLI/`TIDE-1` wire contracts, UDS permissions (`0700`/`060
 
 | Stage | Boundary & Ownership |
 | --- | --- |
-| `test-prepare` | Strictly read-only `scripts/run_prepared.py` `mise` runtime preflight, `gofmt -l cmd internal skills tests`, all-package `go vet ./cmd/... ./internal/... ./tests/...`, `ruff format --check` and `ruff check --no-cache` over `scripts/` and `tests/`, full-repository Markdown relative-link and `#heading-anchor` reachability (`scripts/check_markdown_links.py`), conditional `seachart check --repository .`, and `git --no-pager diff --check` (`AQTEST-003`). |
+| `test-prepare` | `scripts/run_prepared.py` `mise` runtime preflight, auto-applying `gofmt -w cmd internal skills tests`, all-package `go vet ./cmd/... ./internal/... ./tests/...`, auto-applying `ruff format` and `ruff check --no-cache` over `scripts/` and `tests/`, full-repository Markdown relative-link and `#heading-anchor` reachability (`scripts/check_markdown_links.py`), conditional `seachart check --repository .`, and `git --no-pager diff --check` (`AQTEST-003`). |
 | `test-unit` | Pure in-memory Go Ginkgo v2 + Gomega (`-race`) unit suites (`./internal/...`) covering `TIDE-CLI` option parsing, `tide-tree-sha256/v1` golden vectors, OAuth 2.1 `PKCE S256` & 10-minute WebCrypto pairing state transitions over injected `Clock`, 2-tier `workspace_roots` + alias TTL caching, `task-commit` command guard classification, `herdr-tui`/`core` composite `(session, pane_id)` ledger rules, and `room` bounded-longpoll / `max_rounds` state machines over fake timers with zero sockets and zero subprocesses (`AQTEST-004`). |
 | `test-int` | Local-boundary Go Ginkgo v2 + Gomega (`-race`) integration suite (`./tests/integration`) exercising `< 103`-byte UDS sockets (`0700` dir, `0600` `tether.sock`, `LOCAL_PEERCRED`, `flock`), `127.0.0.1:0` Streamable HTTP MCP + OAuth 2.1 handshakes synchronized deterministically via `daemon.Hooks.OnReady` (zero `time.Sleep`), real `/bin/zsh -lc` subprocess `term_exec` & process-group timeout termination, 1x-compiled parameterized `fake-herdr` / `fake-hc` binaries (`BeforeSuite`), `TETHER_TAILSCALE_BIN` `init` port suggestion, and bounded 2-round single-room MCP ↔ UDS turn exchange (`AQTEST-005`). |
 | `test-e2e` | Primary black-box Python `pytest` suites (`tests/e2e/`) compiling `./cmd/tether` once per session (or honoring `TETHER_TEST_INSTALLED_BINARY`) across isolated `< 103`-byte `TETHER_HOME` roots for `version`, `doctor`, `config`, `clean`, `daemon`, `oauth`, `mcp`, `workspace`, `herdr`, `room`, and interactive `tether init` + `launchd`/Funnel flows (`AQTEST-006`). |
@@ -68,7 +68,7 @@ Outer-layer Gaori wraps root `Makefile` targets via tracked `.gaori/tester.yaml`
 | Gaori command ID | Handler | Output family | Parser | Timeout (s) |
 | --- | --- | --- | --- | --- |
 | `full` | `make test` | Mixed Make, Go Ginkgo, and Python pytest stages | `generic` | `1500` |
-| `prepare` | `make test-prepare` | Read-only format, vet, lint, link/anchor, and diff checks | `generic` | `300` |
+| `prepare` | `make test-prepare` | Auto-format (`gofmt -w`, `ruff format`), vet, lint, link/anchor, and diff checks | `generic` | `300` |
 | `unit` | `make test-unit` | Ginkgo v2 (`./internal`) | `ginkgo` | `300` |
 | `int` | `make test-int` | Ginkgo v2 (`./tests/integration`) | `ginkgo` | `300` |
 | `e2e` | `make test-e2e` | Python `pytest` (`tests/e2e`) | `pytest` | `600` |
@@ -83,10 +83,10 @@ Outer-layer Gaori wraps root `Makefile` targets via tracked `.gaori/tester.yaml`
 ## Language Diagnostics
 
 - `scripts/run_prepared.py` verifies `mise ls --current --missing --json` returns `{}` with zero auto-installation before invoking `mise exec --`.
-- `gofmt -l cmd internal skills tests` enforces canonical Go formatting in `test-prepare` without mutating tracked files (`make fmt` owns authoring writes).
+- `gofmt -w cmd internal skills tests` automatically applies canonical Go formatting during `test-prepare` (`make fmt` remains available as a standalone helper).
 - `go vet ./cmd/... ./internal/... ./tests/...` statically checks all production, integration, and fake-binary packages.
 - `-race` enables the Go race detector across all Ginkgo unit and integration suites on `darwin/arm64`.
-- `ruff format --check` and `ruff check --no-cache` validate Python scripts and test suites under `scripts/` and `tests/` without writing cache mutations.
+- `ruff format` automatically applies canonical Python formatting and `ruff check --no-cache` lints scripts and test suites under `scripts/` and `tests/`.
 
 ## Legacy Waivers
 
