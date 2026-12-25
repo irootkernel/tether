@@ -25,5 +25,5 @@ Exposing No-sandbox host command execution (`term_exec`), file mutation (`fs_edi
 
 ## Consequences
 
-- Read-only MCP tools (`workspace_list`, `fs_read`, `fs_list`, `herdr_list`, `herdr_read`, `aquarium_load`, `room_*`) carry `readOnlyHint: true`, while every host-mutating tool (`fs_edit`, `term_exec`, `herdr_open`, `herdr_send`, `herdr_close`) carries `readOnlyHint: false` so Gemini's UI confirmation card gates every mutation.
+- Read-only MCP tools (`workspace_list`, `fs_read`, `herdr_list`, `herdr_read`, `aquarium_load`, `room_*`) carry `readOnlyHint: true`, while every host-mutating tool (`fs_edit`, `term_exec`, `herdr_open`, `herdr_send`, `herdr_close`) carries `readOnlyHint: false` so Gemini's UI confirmation card gates every mutation.
 - Asynchronous host `sorage` CLI workflows (`sorage inbox`, `get`, `fetch`, `send --to <project>`, `comment set`, `processing start|complete`, `accept|decline`, and `memo list|show|add --project <project>`) work natively from Gemini Web and Desktop through `term_exec` operating in the registered `architect` Project directory (`workspace: "architect"`) with zero `sorage` code coupling.
