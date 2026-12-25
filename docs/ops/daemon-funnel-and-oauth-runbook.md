@@ -67,6 +67,16 @@ tailscale funnel status
 1. Keep a single `tether` daemon running on `:8443` with `tui_session: ""` in `~/.root-kernel/tether/config.yaml` when operating multiple named `herdr-tui` sessions (e.g., `work`, `backend`) alongside `Herdr.app` (`runtime: "core"`, `default` session).
 2. From Gemini, `herdr_list()` (`runtime: "all"` default) discovers all running `herdr-tui` sessions and Herdr Desktop terminals simultaneously; pass `runtime: "tui", session: "<name>"` to target a named TUI session or `runtime: "core"` to target Herdr Desktop (`default` session Spaces).
 
+### Procedure F — Gemini Web & App Fast-Load Tuning and MCP Metadata Cache Refresh
+
+Gemini Web (`gemini.google.com`) and Gemini App (macOS Desktop and Android/iOS Mobile) share the Google-account Connected Apps (`Cloud MCP`) registry; final eager- vs. deferred-tool routing remains controlled by Gemini's client-side policy. To reduce avoidable deferred-loading turns:
+
+1. **Encourage Turn-0 eager loading:** Mention `Tether` early in prompts targeting local repos, `Herdr`, `Sorage`, `Aquarium`, or `room`, and verify Tether is enabled in the chat's `+` / Tools / Connected Apps drawer.
+2. **Reduce schema contention:** Disable or remove unused Connected Apps on the shared Google account across Web and App.
+3. **Use the updated `tether-aquarium` User Skill:** Copy the canonical template from [`docs/specs/workspace-herdr-and-aquarium-bridge.md`](../specs/workspace-herdr-and-aquarium-bridge.md#canonical-tether-aquarium-gemini-user-skill-template) so unloaded deferred targets expand in parallel (`expand_tools` + `expand_skills`) when batching is available, with sequential fallback otherwise.
+4. **Keep the daemon and Funnel warm:** Keep `xyz.rootkernel.tether` (`launchd`) and Tailscale Funnel running so discovery does not stall on reconnects.
+5. **Refresh cached MCP metadata after upgrading `tether`:** When updated `initialize` instructions or `tools/list` titles/descriptions do not appear immediately in Gemini, toggle the Custom Connected App off/on or re-save its connection in Gemini Settings → Connected Apps.
+
 ## Success Verification, Rollback, and Escalation
 
 - **Success checks:** `tether doctor` reports `ready (service: running)`, `tether oauth status` shows 1 active paired client while `pairing_window` is `closed`, and `@Tether` in a regular Gemini chat lists workspaces cleanly via `workspace_list`.

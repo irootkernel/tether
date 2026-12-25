@@ -6,10 +6,12 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -132,6 +134,30 @@ var _ = Describe("OAuth 2.1 PKCE S256 and Streamable HTTP MCP over loopback and 
 		}
 		Expect(json.NewDecoder(tokResp.Body).Decode(&tokens)).To(Succeed())
 
+		initReq, _ := http.NewRequest(http.MethodPost, baseURL+"/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":9,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"int-test","version":"1.0"}}}`))
+		initReq.Header.Set("Authorization", "Bearer "+tokens.AccessToken)
+		initReq.Header.Set("Content-Type", "application/json")
+		initReq.Header.Set("MCP-Protocol-Version", mcp.Protocol20251125)
+		initResp, err := http.DefaultClient.Do(initReq)
+		Expect(err).NotTo(HaveOccurred())
+		defer func() { _ = initResp.Body.Close() }()
+		Expect(initResp.StatusCode).To(Equal(http.StatusOK))
+		var initRPC struct {
+			Result struct {
+				ServerInfo struct {
+					Title string `json:"title"`
+				} `json:"serverInfo"`
+				Instructions string `json:"instructions"`
+			} `json:"result"`
+		}
+		Expect(json.NewDecoder(initResp.Body).Decode(&initRPC)).To(Succeed())
+		Expect(initRPC.Result.ServerInfo.Title).To(Equal(mcp.ServerTitle))
+		Expect(utf8.RuneCountInString(initRPC.Result.Instructions)).To(BeNumerically(">", 0))
+		Expect(utf8.RuneCountInString(initRPC.Result.Instructions)).To(BeNumerically("<=", mcp.MaxServerInstructionsChars))
+		for _, kw := range []string{"macOS", "Herdr", "Aquarium", "Sorage", "architect", "Rendezvous", "gaori", "mulgae", "tide", "seachart"} {
+			Expect(initRPC.Result.Instructions).To(ContainSubstring(kw))
+		}
+
 		mcpReq, _ := http.NewRequest(http.MethodPost, baseURL+"/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":10,"method":"tools/list"}`))
 		mcpReq.Header.Set("Authorization", "Bearer "+tokens.AccessToken)
 		mcpReq.Header.Set("Content-Type", "application/json")
@@ -140,13 +166,30 @@ var _ = Describe("OAuth 2.1 PKCE S256 and Streamable HTTP MCP over loopback and 
 		Expect(err).NotTo(HaveOccurred())
 		defer func() { _ = mcpResp.Body.Close() }()
 		Expect(mcpResp.StatusCode).To(Equal(http.StatusOK))
+		rawListBody, err := io.ReadAll(mcpResp.Body)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(len(rawListBody)).To(BeNumerically("<=", mcp.MaxToolsListBytes))
 		var listRPC struct {
 			Result struct {
 				Tools []mcp.ToolDefinition `json:"tools"`
 			} `json:"result"`
 		}
-		Expect(json.NewDecoder(mcpResp.Body).Decode(&listRPC)).To(Succeed())
+		Expect(json.Unmarshal(rawListBody, &listRPC)).To(Succeed())
 		Expect(listRPC.Result.Tools).To(HaveLen(12))
+		wantKeywords := map[string][]string{
+			"workspace_list": {"macOS", "architect", "Sorage"},
+			"term_exec":      {"sorage", "gaori", "mulgae", "tide", "seachart", "task-commit"},
+			"herdr_open":     {"agy", "claude", "codex", "zcode"},
+			"aquarium_load":  {"Aquarium", "SKILL.md", "task-commit"},
+			"room_turn":      {"Rendezvous", "25s"},
+		}
+		for _, tool := range listRPC.Result.Tools {
+			Expect(tool.Title).NotTo(BeEmpty())
+			Expect(tool.Title).To(Equal(tool.Annotations.Title))
+			for _, kw := range wantKeywords[tool.Name] {
+				Expect(tool.Description).To(ContainSubstring(kw), "tool %s missing keyword %q", tool.Name, kw)
+			}
+		}
 
 		out.Reset()
 		errBuf.Reset()

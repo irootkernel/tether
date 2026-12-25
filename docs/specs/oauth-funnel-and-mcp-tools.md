@@ -29,7 +29,10 @@ Gemini Custom Connected Apps discover OAuth metadata at `/.well-known/oauth-auth
 
 ## 3. Streamable HTTP MCP Endpoint (`POST /mcp`) & Normative 12-Tool Catalog
 
-- **Transport & protocol:** Standard MCP **Streamable HTTP** (`POST /mcp`, accepting `application/json` and `text/event-stream`, MCP protocol revisions `2025-06-18` and `2025-11-25`). Rejects unauthenticated calls with `401 Unauthorized` + `WWW-Authenticate: Bearer`.
+- **Transport & protocol:** Standard MCP **Streamable HTTP** (`POST /mcp`, accepting `application/json` and `text/event-stream`, MCP protocol revisions `2025-06-18` and `2025-11-25`, negotiating `2025-11-25` when `2025-03-26` is requested). Rejects unauthenticated calls with `401 Unauthorized` + `WWW-Authenticate: Bearer`.
+- **Standard MCP Discovery Metadata & `16 KiB` Budget:**
+  - `initialize` returns `serverInfo.title` (`"Tether Mac Host, Herdr, Aquarium, Sorage, and Room Bridge"`) and concise `instructions` (`<= 400` Unicode characters) summarizing all five host domains (local macOS Git repos/files/zsh, `Herdr` `tui`/`core`/`hc` + coding agents, `Aquarium` skills/gates + `gaori`/`mulgae`/`tide`/`seachart`, `Sorage` Handoffs/Memos/`architect`, and `Rendezvous` rooms) using standard MCP fields only (`0` proprietary `_meta` keys).
+  - `tools/list` publishes top-level `Tool.title` matching `annotations.title`, front-loads domain trigger nouns in each tool description's opening clause, and enforces a serialized JSON ceiling of `<= 16,384` bytes (`16 KiB`). This ceiling is Tether's internal schema-bloat budget, not a hard guarantee against Gemini client-side deferred-tool routing or budget eviction.
 - **UI Confirmation Alignment (`readOnlyHint`):** Gemini prompts for manual user confirmation before invoking tools where `readOnlyHint` is `false`. `tether` marks inspection, live Aquarium skill reads, and non-host-mutating `room_*` debate tools `readOnlyHint: true`, while marking every file edit, host command, and `herdr` session mutation `readOnlyHint: false`.
 
 | # | Tool Name | `readOnlyHint` | `destructiveHint` | Purpose |

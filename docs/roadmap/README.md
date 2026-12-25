@@ -36,7 +36,7 @@ Epic status is independent of child task status. Completing every child task doe
 | EPIC-005 | Implement Rendezvous room multi-session debate broker (MCP + UDS CLI), finalize paired use-tether skill, and qualify v0.1.0 | Completed |
 | EPIC-006 | Align multi-session herdr-tui (0.9.5+) and Herdr Desktop herdr-core (hc 0.1.20+) runtime adapters | Completed |
 | EPIC-007 | Implement interactive tether init (Tab path completion), macOS launchd auto-start, and managed Tailscale Funnel port switching | Completed |
-| EPIC-008 | Optimize MCP discovery metadata and Gemini Web/App deferred-tool fast loading | In Progress |
+| EPIC-008 | Optimize MCP discovery metadata and Gemini Web/App deferred-tool fast loading | In Review |
 
 ## EPIC-000: Independent Tasks
 
@@ -179,7 +179,7 @@ Deliver an interactive `tether init` onboarding and re-configuration wizard with
 
 ## EPIC-008: Optimize MCP Discovery Metadata and Gemini Web/App Deferred-Tool Fast Loading
 
-**Status:** `In Progress`
+**Status:** `In Review`
 
 **Depends On:** EPIC-002; EPIC-003; EPIC-005
 
@@ -191,4 +191,4 @@ Improve Turn-0 eager-load matching and reduce deferred-tool (`expand_tools`) rou
 | --- | --- | --- | --- | --- |
 | TASK-030 | Enrich MCP `initialize` discovery instructions/titles and front-load budget-bounded 12-tool catalog descriptions | Populate standard MCP (`2025-06-18` / `2025-11-25`) `InitializeResult.instructions`, `serverInfo.title`, and top-level `Tool.title` in `internal/mcp`, front-load high-signal domain triggers (`macOS`/local Mac Git repos, `Sorage` Handoffs/Memos/`architect`, `Herdr` `tui`/`core`/`hc` + coding harnesses, `Aquarium` skills + `gaori`/`mulgae`/`tide`/`seachart`, Rendezvous `room` debates) across `Catalog()`, and enforce Tether's 16 KiB `tools/list` JSON payload budget. | Completed | TASK-006; TASK-029 |
 | TASK-031 | Upgrade canonical `tether-aquarium` Gemini User Skill template for parallel deferred expansion and repair bridge spec schema drift | Broaden `tether-aquarium` frontmatter `description` triggers beyond explicit `"Tether"` mentions, guide Turn-1 parallel `expand_tools` + `expand_skills` expansion only for unloaded targets (with sequential fallback when batching is unavailable), reconcile stale `fs_list`/`argv`/`path` references across `docs/specs/workspace-herdr-and-aquarium-bridge.md` (§2 prose and §4 template) and `ADR-0002`, and specify safe single-quoted `/bin/zsh -lc` argument handling for `sorage fetch` `localPath` reads. | Completed | TASK-018; TASK-030 |
-| TASK-032 | Qualify MCP discovery contracts across test tiers and promote Gemini Web & App fast-load specs, runbook, and READMEs | Add Ginkgo/Gomega unit/integration and `pytest` E2E assertions for `initialize` and `tools/list` discovery metadata and Tether's 16 KiB catalog budget passing `make test` + `make test-deploy` (`tide check --cli`), and promote AS-IS updates (including Gemini Connected Apps metadata cache refresh notes) across `docs/specs/*`, `docs/ops/daemon-funnel-and-oauth-runbook.md`, `README.md`, and `README.ko.md`. | Planned | TASK-030; TASK-031 |
+| TASK-032 | Qualify MCP discovery contracts across test tiers and promote Gemini Web & App fast-load specs, runbook, and READMEs | Add Ginkgo/Gomega unit/integration and `pytest` E2E assertions for `initialize` and `tools/list` discovery metadata and Tether's 16 KiB catalog budget passing `make test` + `make test-deploy` (`tide check --cli`), and promote AS-IS updates (including Gemini Connected Apps metadata cache refresh notes) across `docs/specs/*`, `docs/ops/daemon-funnel-and-oauth-runbook.md`, `README.md`, and `README.ko.md`. | Completed | TASK-030; TASK-031 |

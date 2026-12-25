@@ -78,6 +78,7 @@ After writing `~/.root-kernel/tether/config.yaml` (`0600`), confirm `[Y/n]` to i
   sorage project add --name "Architect" --slug architect --dir <workspace_root>/architect
   ```
   Once initialized inside one of your configured `workspace_roots`, Gemini resolves `workspace: "architect"` via `workspace_list` and can exchange `sorage` Handoffs and Project Memos with local coding agents. See [`docs/ops/daemon-funnel-and-oauth-runbook.md`](docs/ops/daemon-funnel-and-oauth-runbook.md) for troubleshooting and emergency procedures.
+- **Gemini Web & App Fast-Load and Metadata Refresh:** Tether publishes standard MCP `serverInfo.title`, concise `instructions` (`<= 400` chars), top-level `Tool.title`, and front-loaded descriptions within a `16 KiB` `tools/list` metadata budget (Gemini's client-side router still owns final eager vs. deferred placement). For snappier tool loading across Web, Desktop, and Mobile, mention `Tether` early or check it is enabled in the chat's Tools drawer, disable unused Connected Apps, install the updated `tether-aquarium` template from [`docs/specs/workspace-herdr-and-aquarium-bridge.md`](docs/specs/workspace-herdr-and-aquarium-bridge.md#canonical-tether-aquarium-gemini-user-skill-template), keep `xyz.rootkernel.tether` warm, and toggle/re-save the Custom Connected App in Gemini Settings after upgrading `tether` to refresh cached MCP metadata.
 
 ## CLI Surface (`v0.1.0`)
 

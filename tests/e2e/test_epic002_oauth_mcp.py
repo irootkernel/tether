@@ -134,7 +134,40 @@ def test_epic002_oauth_pkce_stable_refresh_and_mcp_12_tools(
             tok2 = json.loads(resp.read().decode("utf-8"))
         assert tok2["refresh_token"] == tok1["refresh_token"]
 
-        # 4. Streamable HTTP POST /mcp initialize + tools/list publishes exact 12 tools.
+        # 4. Streamable HTTP POST /mcp initialize + tools/list publishes discovery metadata and exact 12 tools within 16 KiB.
+        init_req = urllib.request.Request(
+            f"{base}/mcp",
+            data=json.dumps(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 0,
+                    "method": "initialize",
+                    "params": {
+                        "protocolVersion": "2025-11-25",
+                        "capabilities": {},
+                        "clientInfo": {"name": "e2e-test", "version": "1.0"},
+                    },
+                }
+            ).encode("utf-8"),
+            headers={
+                "Authorization": f"Bearer {tok2['access_token']}",
+                "Content-Type": "application/json",
+                "Accept": "application/json, text/event-stream",
+                "MCP-Protocol-Version": "2025-11-25",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(init_req) as resp:
+            init_payload = json.loads(resp.read().decode("utf-8"))
+        init_result = init_payload["result"]
+        assert (
+            init_result["serverInfo"]["title"]
+            == "Tether Mac Host, Herdr, Aquarium, Sorage, and Room Bridge"
+        )
+        assert 0 < len(init_result["instructions"]) <= 400
+        for kw in ("macOS", "Herdr", "Aquarium", "Sorage", "architect", "Rendezvous"):
+            assert kw in init_result["instructions"]
+
         mcp_req = urllib.request.Request(
             f"{base}/mcp",
             data=json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).encode(
@@ -149,8 +182,23 @@ def test_epic002_oauth_pkce_stable_refresh_and_mcp_12_tools(
             method="POST",
         )
         with urllib.request.urlopen(mcp_req) as resp:
-            tools_payload = json.loads(resp.read().decode("utf-8"))
-        tool_names = [t["name"] for t in tools_payload["result"]["tools"]]
+            raw_tools_bytes = resp.read()
+        assert len(raw_tools_bytes) <= 16384
+        tools_payload = json.loads(raw_tools_bytes.decode("utf-8"))
+        tools = tools_payload["result"]["tools"]
+        want_keywords = {
+            "workspace_list": ("macOS", "architect", "Sorage"),
+            "term_exec": ("sorage", "gaori", "mulgae", "tide", "seachart", "task-commit"),
+            "herdr_open": ("agy", "claude", "codex", "zcode"),
+            "aquarium_load": ("Aquarium", "SKILL.md", "task-commit"),
+            "room_turn": ("Rendezvous", "25s"),
+        }
+        for tool in tools:
+            assert tool.get("title")
+            assert tool["title"] == tool["annotations"]["title"]
+            for kw in want_keywords.get(tool["name"], ()):
+                assert kw in tool["description"], f"{tool['name']} missing {kw!r}"
+        tool_names = [t["name"] for t in tools]
         assert tool_names == [
             "workspace_list",
             "fs_read",

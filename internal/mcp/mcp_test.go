@@ -94,31 +94,40 @@ var _ = Describe("Streamable HTTP MCP server, bearer auth, and 12-tool catalog",
 			name        string
 			readOnly    bool
 			destructive bool
+			idempotent  bool
+			openWorld   bool
+			keywords    []string
 		}
 		expected := []wantHint{
-			{"workspace_list", true, false},
-			{"fs_read", true, false},
-			{"fs_edit", false, false},
-			{"term_exec", false, true},
-			{"herdr_list", true, false},
-			{"herdr_open", false, false},
-			{"herdr_read", true, false},
-			{"herdr_send", false, false},
-			{"herdr_close", false, true},
-			{"aquarium_load", true, false},
-			{"room_turn", true, false},
-			{"room_wait", true, false},
+			{"workspace_list", true, false, true, false, []string{"macOS", "Git", "architect", "Sorage"}},
+			{"fs_read", true, false, true, false, []string{"Mac", "macOS", "directory", "workspace_roots"}},
+			{"fs_edit", false, false, false, false, []string{"Mac", "macOS", "atomically", "workspace_roots"}},
+			{"term_exec", false, true, false, false, []string{"/bin/zsh -lc", "sorage", "gaori", "mulgae", "tide", "seachart", "task-commit"}},
+			{"herdr_list", true, false, true, false, []string{"Herdr", "herdr-tui", "Herdr.app", "herdr-core", "hc"}},
+			{"herdr_open", false, false, false, false, []string{"Herdr", "agy", "claude", "codex", "zcode", "--no-focus"}},
+			{"herdr_read", true, false, true, false, []string{"Herdr", "herdr-tui", "hc", "scrollback"}},
+			{"herdr_send", false, false, false, false, []string{"Herdr", "agy", "claude", "codex", "zcode"}},
+			{"herdr_close", false, true, false, false, []string{"Herdr", "allow_external"}},
+			{"aquarium_load", true, false, true, false, []string{"Aquarium", "SKILL.md", "new-feature", "task-commit", "epic-handler", "war-room"}},
+			{"room_turn", true, false, false, false, []string{"Rendezvous", "debate", "Gemini", "25s"}},
+			{"room_wait", true, false, true, false, []string{"Rendezvous", "peer_thinking", "25s"}},
 		}
 
 		Expect(listResp.Result.Tools).To(HaveLen(len(expected)))
 		var gotHints []wantHint
-		for _, tool := range listResp.Result.Tools {
+		for i, tool := range listResp.Result.Tools {
 			Expect(tool.Title).NotTo(BeEmpty())
 			Expect(tool.Title).To(Equal(tool.Annotations.Title))
+			for _, kw := range expected[i].keywords {
+				Expect(tool.Description).To(ContainSubstring(kw), "tool %s missing keyword %q", tool.Name, kw)
+			}
 			gotHints = append(gotHints, wantHint{
 				name:        tool.Name,
 				readOnly:    tool.Annotations.ReadOnlyHint,
 				destructive: tool.Annotations.DestructiveHint,
+				idempotent:  tool.Annotations.IdempotentHint,
+				openWorld:   tool.Annotations.OpenWorldHint,
+				keywords:    expected[i].keywords,
 			})
 		}
 		Expect(gotHints).To(Equal(expected))

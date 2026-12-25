@@ -78,6 +78,7 @@ tether init
   sorage project add --name "Architect" --slug architect --dir <workspace_root>/architect
   ```
   `workspace_roots` 중 한 곳에 Git 초기화된 `architect` 폴더를 등록하면 Gemini가 `workspace: "architect"` 별칭으로 로컬 코딩 에이전트들과 `sorage` Handoff 및 Project Memo를 주고받을 수 있습니다. 상세 장애 조치 및 긴급 차단 절차는 [`docs/ops/daemon-funnel-and-oauth-runbook.md`](docs/ops/daemon-funnel-and-oauth-runbook.md)를 참조하세요.
+- **Gemini Web & App 고속 로딩 및 메타데이터 갱신:** Tether는 `16 KiB` `tools/list` 메타데이터 예산 안에서 표준 MCP `serverInfo.title`, `<= 400`자 `instructions`, 최상위 `Tool.title`, 도메인 키워드를 전진 배치한 설명을 제공합니다(최종 즉시/지연 로딩 결정은 Gemini 클라이언트 정책이 소유). Web·Desktop·Mobile에서 로딩 지연을 줄이려면 프롬프트 앞에 `Tether`를 명시하거나 채팅 도구 서랍에서 활성 상태를 확인하고, 사용하지 않는 Connected Apps를 정리하며, [`docs/specs/workspace-herdr-and-aquarium-bridge.md`](docs/specs/workspace-herdr-and-aquarium-bridge.md#canonical-tether-aquarium-gemini-user-skill-template)의 최신 `tether-aquarium` 템플릿을 적용하고 `xyz.rootkernel.tether`(`launchd`)와 Tailscale Funnel을 상시 실행 상태로 유지하세요. `tether` 업그레이드 후 새 설명이 즉시 보이지 않으면 Gemini **설정 → 연결된 앱**에서 해당 커스텀 앱을 껐다 켜거나 다시 저장해 캐시된 MCP 메타데이터를 갱신하세요.
 
 ## CLI 명령어 (`v0.1.0`)
 
