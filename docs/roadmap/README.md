@@ -36,7 +36,7 @@ Epic status is independent of child task status. Completing every child task doe
 | EPIC-005 | Implement Rendezvous room multi-session debate broker (MCP + UDS CLI), finalize paired use-tether skill, and qualify v0.1.0 | Completed |
 | EPIC-006 | Align multi-session herdr-tui (0.9.5+) and Herdr Desktop herdr-core (hc 0.1.20+) runtime adapters | Completed |
 | EPIC-007 | Implement interactive tether init (Tab path completion), macOS launchd auto-start, and managed Tailscale Funnel port switching | Completed |
-| EPIC-008 | Optimize MCP discovery metadata and Gemini Web/App deferred-tool fast loading | In Review |
+| EPIC-008 | Optimize MCP discovery metadata and Gemini Web/App deferred-tool fast loading | Completed |
 
 ## EPIC-000: Independent Tasks
 
@@ -179,13 +179,13 @@ Deliver an interactive `tether init` onboarding and re-configuration wizard with
 
 ## EPIC-008: Optimize MCP Discovery Metadata and Gemini Web/App Deferred-Tool Fast Loading
 
-**Status:** `In Review`
+**Status:** `Completed`
 
 **Depends On:** EPIC-002; EPIC-003; EPIC-005
 
 Improve Turn-0 eager-load matching and reduce deferred-tool (`expand_tools`) round-trips toward a single parallel batch where supported across both Gemini Web and Gemini App (macOS Desktop and Android/iOS Mobile) by publishing standard MCP server-level discovery `instructions` and titles, front-loading high-signal domain triggers across the 12-tool `tools/list` catalog within Tether's 16 KiB schema size budget, upgrading the canonical `tether-aquarium` Gemini User Skill template and bridge spec to remove schema drift, and documenting Web/App fast-load and metadata-refresh practices.
 
-**Detailed SOT:** [MCP discovery metadata and Gemini Web/App fast-load execution dossier](../todo/TODO-TETHER-EPIC008-GEMINI-FAST-LOAD.md)
+**Canonical Outcomes:** [OAuth, Tailscale Funnel, and MCP tools](../specs/oauth-funnel-and-mcp-tools.md), [Workspace, Herdr, and Aquarium bridge](../specs/workspace-herdr-and-aquarium-bridge.md), [ADR-0002](../architecture-decision-records/0002-closed-oauth-pairing-dual-herdr-and-hybrid-aquarium.md), [Daemon, Tailscale Funnel, and OAuth runbook](../ops/daemon-funnel-and-oauth-runbook.md), [README.md](../../README.md), and [README.ko.md](../../README.ko.md)
 
 | Task | Title | Summary | Status | Depends On |
 | --- | --- | --- | --- | --- |
