@@ -104,13 +104,15 @@ tether room <open | turn | wait | read | list | close> [--json]
 필수 런타임: Go `1.27.1+`, Git `2.39+`, 블랙박스 E2E 및 링크 검증용 Python `3.11+` (`pytest`, `ruff` — [`mise.toml`](mise.toml) 참조).
 
 ```bash
-make test-prepare   # 읽기 전용 포맷·vet·Markdown 상대 링크/#앵커 무결성 검사
-make test           # 전체 로컬 테스트 게이트: prepare -> unit -> int -> e2e
-make test-deploy    # 독립 바이너리 빌드, tide check 계약 검증 및 블랙박스 E2E
+make test-prepare   # 읽기 전용 mise 프리플라이트, 포맷·vet·ruff·Markdown 링크/#앵커 무결성 검사
+make test           # Tier 1 일상 테스트 게이트: test-prepare -> test-unit -> test-int -> test-e2e
+make test-deploy    # Tier 2 배포 호환 게이트: 정적 바이너리 적합성, tide check --cli 및 네거티브 센티널
+make test-release   # Tier 3 릴리즈 게이트: 12개 룸 MCP <-> UDS 동시성 soak 및 공개 저장소 위생 검증
+make release        # 클린 트리 release-preflight -> test -> test-deploy -> test-release -> release/ 패키징
 make build          # ./bin/tether 바이너리 빌드
 ```
 
-상세 테스트 계약은 [`TESTING.md`](TESTING.md), 아키텍처·보안·도구 명세·운영 런북·ADR·로드맵은 [`docs/README.md`](docs/README.md)에서 확인할 수 있습니다.
+상세 `aquarium-test-contract/v2` 테스트 계약은 [`TESTING.md`](TESTING.md), 아키텍처·보안·도구 명세·운영 런북·ADR·로드맵은 [`docs/README.md`](docs/README.md)에서 확인할 수 있습니다.
 
 ## 라이선스
 

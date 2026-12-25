@@ -4,51 +4,43 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"strings"
-	"testing"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
 
 	"tether/internal/config"
 	"tether/internal/workspace"
 )
 
-func TestWorkspaceRealSubprocessTermExecAndProcessGroupTimeout(t *testing.T) {
-	sandbox := newShortHome(t)
-	wsRoot := filepath.Join(sandbox, "ws")
-	repoDir := filepath.Join(wsRoot, "demo-proj")
-	if err := os.MkdirAll(filepath.Join(repoDir, ".git"), 0o755); err != nil {
-		t.Fatalf("mkdir .git: %v", err)
-	}
-	_ = os.WriteFile(filepath.Join(repoDir, ".git", "HEAD"), []byte("ref: refs/heads/main\n"), 0o644)
+var _ = Describe("Workspace login-shell subprocess execution and process-group timeout", func() {
+	It("scrubs AQUARIUM_CONTEXT in real /bin/zsh -lc subprocesses and terminates timed-out process groups", func() {
+		sandbox := newShortHome()
+		wsRoot := filepath.Join(sandbox, "ws")
+		repoDir := filepath.Join(wsRoot, "demo-proj")
+		Expect(os.MkdirAll(filepath.Join(repoDir, ".git"), 0o755)).To(Succeed())
+		_ = os.WriteFile(filepath.Join(repoDir, ".git", "HEAD"), []byte("ref: refs/heads/main\n"), 0o644)
 
-	mgr := workspace.NewManager(func() (config.Config, error) {
-		cfg := config.Default()
-		cfg.WorkspaceRoots = wsRoot
-		return cfg, nil
-	}, nil, nil)
+		mgr := workspace.NewManager(func() (config.Config, error) {
+			cfg := config.Default()
+			cfg.WorkspaceRoots = wsRoot
+			return cfg, nil
+		}, nil, nil)
 
-	// Verify real /bin/zsh -lc subprocess execution and environment scrubbing.
-	t.Setenv("AQUARIUM_CONTEXT", "should-be-scrubbed")
-	res, err := mgr.TermExec(context.Background(), workspace.TermExecInput{
-		Workspace: "demo-proj",
-		Command:   `printf 'cwd=%s aq=%s' "$(pwd -P)" "${AQUARIUM_CONTEXT:-empty}"`,
+		GinkgoT().Setenv("AQUARIUM_CONTEXT", "should-be-scrubbed")
+		res, err := mgr.TermExec(context.Background(), workspace.TermExecInput{
+			Workspace: "demo-proj",
+			Command:   `printf 'cwd=%s aq=%s' "$(pwd -P)" "${AQUARIUM_CONTEXT:-empty}"`,
+		})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(res.ExitCode).To(Equal(0))
+		Expect(res.Stdout).To(ContainSubstring("aq=empty"))
+
+		timeoutRes, err := mgr.TermExec(context.Background(), workspace.TermExecInput{
+			Workspace:  "demo-proj",
+			Command:    "sleep 10",
+			TimeoutSec: 1,
+		})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(timeoutRes.TimedOut).To(BeTrue())
 	})
-	if err != nil {
-		t.Fatalf("TermExec real subprocess failed: %v", err)
-	}
-	if res.ExitCode != 0 || !strings.Contains(res.Stdout, "aq=empty") {
-		t.Fatalf("unexpected term_exec result: %#v", res)
-	}
-
-	// Verify timeout kills background child process group cleanly.
-	timeoutRes, err := mgr.TermExec(context.Background(), workspace.TermExecInput{
-		Workspace:  "demo-proj",
-		Command:    "sleep 10",
-		TimeoutSec: 1,
-	})
-	if err != nil {
-		t.Fatalf("TermExec timeout returned error instead of TimedOut result: %v", err)
-	}
-	if !timeoutRes.TimedOut {
-		t.Fatalf("expected TimedOut=true, got %#v", timeoutRes)
-	}
-}
+})

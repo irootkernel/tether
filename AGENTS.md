@@ -64,7 +64,7 @@ Tether repository guidance for AI coding agents (sole repository-managed root in
 - `docs/README.md`: `single-scope` documentation index, 8-role ownership map, directory `AGENTS.md` coverage, and documentation checks.
 - `docs/roadmap/README.md`: sole authority for `EPIC-NNN` / `TASK-NNN` identity, ordering, dependencies, and status (`docs/todo/README.md`: candidates & active dossiers; `docs/deferred-feedback/README.md`: postponed findings).
 - `docs/specs/` & `docs/architecture/`: `tide v0.1.0` (`tide.contract/v1`) contracts, Tailscale Funnel + closed-by-default OAuth 2.1 (`PKCE S256`) & 12-tool Streamable HTTP MCP catalog, 2-tier workspace containment, dual `herdr-tui`/`herdr-core` + Aquarium hybrid execution bridge, and bounded-longpoll Rendezvous `room` protocol.
-- `Makefile`, `TESTING.md`, `.gaori/tester.yaml`: executable verification (`aquarium-test-contract/v1`, `.NOTPARALLEL:`, `make test` & `make test-deploy`).
+- `Makefile`, `TESTING.md`, `.gaori/tester.yaml`: executable verification (`aquarium-test-contract/v2`, `.NOTPARALLEL:`, pairwise disjoint `make test` / `make test-deploy` / `make test-release`, and unified `make release`).
 - `config.template.yaml`: template for gitignored `/config.yaml` (`isolation_dir` for `< 103`-byte transient UDS test socket paths).
 - `README.md` & `README.ko.md`: synchronized English and Korean public product overviews.
 

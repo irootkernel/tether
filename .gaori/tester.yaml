@@ -27,13 +27,23 @@ commands:
     timeout_sec: 600
   deploy:
     command: ["make", "test-deploy"]
-    tags: [deploy, make]
-    parser: generic
+    tags: [deploy, make, python]
+    parser: pytest
     timeout_sec: 900
+  test-release:
+    command: ["make", "test-release"]
+    tags: [release, test, python]
+    parser: pytest
+    timeout_sec: 1800
+  release:
+    command: ["make", "release"]
+    tags: [release, package, make]
+    parser: generic
+    timeout_sec: 4500
 redaction:
   patterns:
     - name: credential-assignment
-      regex: '(?i)\b(authorization|api[_-]?key|token|secret|password|client[_-]?secret|refresh[_-]?token|pair[_-]?code)=\S+'
+      regex: '(?i)\b(authorization|api[_-]?key|token|secret|password|client[_-]?secret|refresh[_-]?token|pair[_-]?code|pairing[_-]?proof)=\S+'
       replace: '$1=<redacted>'
     - name: bearer-token
       regex: '(?i)(Bearer)\s+\S+'

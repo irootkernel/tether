@@ -259,7 +259,7 @@ def test_epic006_multi_session_tui_workspace_matching_and_desktop_core_isolation
         "TETHER_HERDR_BIN": str(fake_herdr),
         "TETHER_HC_BIN": str(fake_hc),
         "FAKE_HERDR_STATE": str(herdr_state),
-        "FAKE_HERDR_SESSIONS": "rk-aquarium,rk-product",
+        "FAKE_HERDR_SESSIONS": "work-alpha,work-beta",
         "FAKE_HC_STATE": str(hc_state),
     }
 
@@ -284,7 +284,7 @@ def test_epic006_multi_session_tui_workspace_matching_and_desktop_core_isolation
     try:
         token = _pair_and_get_token(tether_bin, short_tether_home, base, extra_env)
 
-        # 1. Omitting session on runtime="tui" with rk-aquarium + rk-product returns HERDR_SESSION_REQUIRED.
+        # 1. Omitting session on runtime="tui" with work-alpha + work-beta returns HERDR_SESSION_REQUIRED.
         tui_ambig = _mcp_call(
             base, token, "herdr_open", {"runtime": "tui", "workspace": "tether"}
         )
@@ -293,19 +293,19 @@ def test_epic006_multi_session_tui_workspace_matching_and_desktop_core_isolation
             tui_ambig["structuredContent"]["error"]["code"] == "HERDR_SESSION_REQUIRED"
         )
         assert set(tui_ambig["structuredContent"]["error"]["sessions"]) == {
-            "rk-aquarium",
-            "rk-product",
+            "work-alpha",
+            "work-beta",
         }
 
-        # 2. First open in rk-aquarium creates dedicated workspace w1; second open for same repo creates tab w1:t2 in w1;
-        #    opening a different repo ("aquarium") in rk-aquarium creates dedicated workspace w2 instead of polluting w1!
+        # 2. First open in work-alpha creates dedicated workspace w1; second open for same repo creates tab w1:t2 in w1;
+        #    opening a different repo ("aquarium") in work-alpha creates dedicated workspace w2 instead of polluting w1!
         aq_open1 = _mcp_call(
             base,
             token,
             "herdr_open",
             {
                 "runtime": "tui",
-                "session": "rk-aquarium",
+                "session": "work-alpha",
                 "workspace": "tether",
                 "name": "tether-main",
                 "command": "echo ready",
@@ -321,7 +321,7 @@ def test_epic006_multi_session_tui_workspace_matching_and_desktop_core_isolation
             "herdr_open",
             {
                 "runtime": "tui",
-                "session": "rk-aquarium",
+                "session": "work-alpha",
                 "workspace": "tether",
                 "name": "tether-tab2",
             },
@@ -336,7 +336,7 @@ def test_epic006_multi_session_tui_workspace_matching_and_desktop_core_isolation
             "herdr_open",
             {
                 "runtime": "tui",
-                "session": "rk-aquarium",
+                "session": "work-alpha",
                 "workspace": "aquarium",
                 "name": "aquarium-ws",
             },
@@ -366,8 +366,8 @@ def test_epic006_multi_session_tui_workspace_matching_and_desktop_core_isolation
             for s in all_list["structuredContent"]["sessions"]
         }
         assert sessions == {
-            ("tui", "rk-aquarium"),
-            ("tui", "rk-product"),
+            ("tui", "work-alpha"),
+            ("tui", "work-beta"),
             ("core", "default"),
         }
         assert len(all_list["structuredContent"]["panes"]) == 4
@@ -379,7 +379,7 @@ def test_epic006_multi_session_tui_workspace_matching_and_desktop_core_isolation
             "herdr_send",
             {
                 "runtime": "tui",
-                "session": "rk-aquarium",
+                "session": "work-alpha",
                 "target": "w1:p1",
                 "input": "prompt line 1\nprompt line 2",
                 "wait": True,

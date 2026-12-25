@@ -58,7 +58,7 @@ This repository explicitly adopts whole-repository directory `AGENTS.md` coverag
 - [`docs/specs/README.md`](specs/README.md) catalogs normative specifications and points to their owning Go packages (`cmd/`, `internal/`) and paired skill files (`skills/use-tether/`).
 - [`docs/architecture/README.md`](architecture/README.md) and [ADRs](architecture-decision-records/README.md) own structural boundaries and accepted design rationale.
 - [`docs/ops/README.md`](ops/README.md) owns operator runbooks, and [`docs/ops/release-policy.md`](ops/release-policy.md) (designated by root [`AGENTS.md`](../AGENTS.md)) owns normative release prerequisites and publication order.
-- [`Makefile`](../Makefile), [`TESTING.md`](../TESTING.md), and [`.gaori/tester.yaml`](../.gaori/tester.yaml) own executable verification behavior under `aquarium-test-contract/v1`.
+- [`Makefile`](../Makefile), [`TESTING.md`](../TESTING.md), and [`.gaori/tester.yaml`](../.gaori/tester.yaml) own executable verification behavior under `aquarium-test-contract/v2`.
 - [`CHANGELOG.md`](../CHANGELOG.md) owns cumulative release notes; [`README.md`](../README.md), [`README.ko.md`](../README.ko.md), and [`LICENSE`](../LICENSE) own public product and licensing contracts.
 
 ## Roadmap Identity

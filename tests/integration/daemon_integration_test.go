@@ -8,8 +8,12 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"testing"
+	"path/filepath"
+	"strings"
 	"time"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
 
 	"tether/internal/cli"
 	"tether/internal/config"
@@ -17,122 +21,165 @@ import (
 	"tether/internal/tide"
 )
 
-func TestDualListenerUDSPeerCredFlockAndDoctorRunningLifecycle(t *testing.T) {
-	home := newShortHome(t)
-	getenv := func(k string) string {
-		switch k {
-		case "TETHER_HOME":
-			return home
-		case "TETHER_HERDR_BIN":
-			return fakeHerdrBin
-		case "TETHER_HC_BIN":
-			return fakeHCBin
-		default:
-			return ""
+var _ = Describe("Daemon UDS/loopback listeners, flock exclusivity, and subprocess seams", func() {
+	It("binds 0600 UDS and ephemeral loopback HTTP listeners, enforces flock, and drains cleanly", func() {
+		home := newShortHome()
+		getenv := func(k string) string {
+			switch k {
+			case "TETHER_HOME":
+				return home
+			case "TETHER_HERDR_BIN":
+				return fakeHerdrBin
+			case "TETHER_HC_BIN":
+				return fakeHCBin
+			default:
+				return ""
+			}
 		}
-	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
 
-	runErrCh := make(chan error, 1)
-	go func() {
-		runErrCh <- daemon.Run(ctx, home, cli.Version, "127.0.0.1:0", daemon.Hooks{})
-	}()
+		readyCh := make(chan daemon.StatusInfo, 1)
+		runErrCh := make(chan error, 1)
+		go func() {
+			defer GinkgoRecover()
+			runErrCh <- daemon.Run(ctx, home, cli.Version, "127.0.0.1:0", daemon.Hooks{
+				OnReady: func(st daemon.StatusInfo) {
+					readyCh <- st
+				},
+			})
+		}()
 
-	// Wait for UDS socket readiness.
-	var st daemon.StatusInfo
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		cur, err := daemon.ProbeStatus(home, cli.Version)
-		if err == nil && cur.ServiceState == "running" {
-			st = cur
-			break
+		var st daemon.StatusInfo
+		select {
+		case st = <-readyCh:
+		case err := <-runErrCh:
+			Fail("daemon exited before ready: " + err.Error())
+		case <-time.After(5 * time.Second):
+			Fail("daemon did not enter running state")
 		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	if st.ServiceState != "running" {
-		t.Fatalf("daemon did not enter running state within budget")
-	}
+		Expect(st.ServiceState).To(Equal("running"))
 
-	// Verify 0700 run dir and 0600 socket permissions.
-	runInfo, err := os.Lstat(config.RunDir(home))
-	if err != nil || runInfo.Mode().Perm() != 0o700 {
-		t.Fatalf("expected 0700 run dir, got %v (err=%v)", runInfo, err)
-	}
-	sockInfo, err := os.Lstat(config.SocketPath(home))
-	if err != nil || sockInfo.Mode().Perm() != 0o600 {
-		t.Fatalf("expected 0600 UDS socket, got %v (err=%v)", sockInfo, err)
-	}
+		runInfo, err := os.Lstat(config.RunDir(home))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(runInfo.Mode().Perm()).To(Equal(os.FileMode(0o700)))
+		sockInfo, err := os.Lstat(config.SocketPath(home))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(sockInfo.Mode().Perm()).To(Equal(os.FileMode(0o600)))
 
-	// Concurrent second daemon.Run fails immediately with ErrAlreadyRunning via flock.
-	secondErr := daemon.Run(context.Background(), home, cli.Version, "127.0.0.1:0", daemon.Hooks{})
-	if !errors.Is(secondErr, daemon.ErrAlreadyRunning) {
-		t.Fatalf("expected second daemon.Run to fail with ErrAlreadyRunning, got %v", secondErr)
-	}
+		secondErr := daemon.Run(context.Background(), home, cli.Version, "127.0.0.1:0", daemon.Hooks{})
+		Expect(errors.Is(secondErr, daemon.ErrAlreadyRunning)).To(BeTrue())
 
-	// Loopback HTTP listener responds on ephemeral bound port.
-	httpResp, err := http.Get("http://" + st.ListenAddr + "/healthz")
-	if err != nil {
-		t.Fatalf("GET loopback /healthz (%s) failed: %v", st.ListenAddr, err)
-	}
-	_ = httpResp.Body.Close()
-	if httpResp.StatusCode != http.StatusOK {
-		t.Fatalf("expected 200 on /healthz, got %d", httpResp.StatusCode)
-	}
+		httpResp, err := http.Get("http://" + st.ListenAddr + "/healthz")
+		Expect(err).NotTo(HaveOccurred())
+		_ = httpResp.Body.Close()
+		Expect(httpResp.StatusCode).To(Equal(http.StatusOK))
 
-	// `tether doctor --contract --json` reports service_state == "running" and status == "ready".
-	var out, errBuf bytes.Buffer
-	code := cli.RunWithEnv([]string{"doctor", "--contract", "--json"}, &out, &errBuf, getenv, nil)
-	if code != 0 || errBuf.Len() != 0 {
-		t.Fatalf("doctor while running failed: code=%d out=%q err=%q", code, out.String(), errBuf.String())
-	}
-	var docRep tide.DoctorReport
-	if err := json.Unmarshal(out.Bytes(), &docRep); err != nil {
-		t.Fatalf("decode doctor report: %v", err)
-	}
-	if docRep.Status != "ready" || docRep.ServiceState != "running" {
-		t.Fatalf("expected ready/running doctor report, got %#v", docRep)
-	}
+		var out, errBuf bytes.Buffer
+		code := cli.RunWithEnv([]string{"doctor", "--contract", "--json"}, &out, &errBuf, getenv, nil)
+		Expect(code).To(Equal(0))
+		Expect(errBuf.Len()).To(Equal(0))
+		var docRep tide.DoctorReport
+		Expect(json.Unmarshal(out.Bytes(), &docRep)).To(Succeed())
+		Expect(docRep.Status).To(Equal("ready"))
+		Expect(docRep.ServiceState).To(Equal("running"))
 
-	// Trigger graceful drain and confirm socket and PID file are cleaned up.
-	cancel()
-	select {
-	case runErr := <-runErrCh:
-		if runErr != nil {
-			t.Fatalf("daemon.Run returned error on clean drain: %v", runErr)
+		cancel()
+		select {
+		case runErr := <-runErrCh:
+			Expect(runErr).NotTo(HaveOccurred())
+		case <-time.After(5 * time.Second):
+			Fail("timed out waiting for daemon.Run drain")
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatalf("timed out waiting for daemon.Run drain")
-	}
 
-	afterStop, err := daemon.ProbeStatus(home, cli.Version)
-	if err != nil || afterStop.ServiceState != "stopped" {
-		t.Fatalf("expected stopped status after drain, got %#v (err=%v)", afterStop, err)
-	}
-}
+		afterStop, err := daemon.ProbeStatus(home, cli.Version)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(afterStop.ServiceState).To(Equal("stopped"))
+	})
 
-func TestFakeHerdrAndHCIntegrationSeamsCompiledOnce(t *testing.T) {
-	stateDir := newShortHome(t)
-	if err := os.MkdirAll(stateDir, 0o700); err != nil {
-		t.Fatalf("mkdir stateDir: %v", err)
-	}
+	It("executes 1x-compiled fake-herdr and fake-hc binaries and rejects deprecated v0.1.0 flat verbs", func() {
+		stateDir := newShortHome()
+		Expect(os.MkdirAll(stateDir, 0o700)).To(Succeed())
 
-	herdrCmd := exec.Command(fakeHerdrBin, "session", "list", "--json")
-	herdrCmd.Env = append(os.Environ(), "FAKE_HERDR_STATE="+stateDir+"/herdr.json")
-	if out, err := herdrCmd.CombinedOutput(); err != nil {
-		t.Fatalf("fake-herdr session list failed: %v (%s)", err, string(out))
-	}
-	if err := exec.Command(fakeHerdrBin, "list", "--json").Run(); err == nil {
-		t.Fatalf("expected deprecated v0.1.0 `herdr list` verb to fail on 0.9.5+ fake-herdr")
-	}
+		herdrCmd := exec.Command(fakeHerdrBin, "session", "list", "--json")
+		herdrCmd.Env = append(os.Environ(), "FAKE_HERDR_STATE="+stateDir+"/herdr.json")
+		out, err := herdrCmd.CombinedOutput()
+		Expect(err).NotTo(HaveOccurred(), string(out))
+		Expect(exec.Command(fakeHerdrBin, "list", "--json").Run()).To(HaveOccurred())
 
-	hcCmd := exec.Command(fakeHCBin, "ls", "--json")
-	hcCmd.Env = append(os.Environ(), "FAKE_HC_STATE="+stateDir+"/hc.json")
-	if out, err := hcCmd.CombinedOutput(); err != nil {
-		t.Fatalf("fake-hc ls failed: %v (%s)", err, string(out))
-	}
-	if err := exec.Command(fakeHCBin, "list", "--json").Run(); err == nil {
-		t.Fatalf("expected deprecated v0.1.0 `hc list` verb to fail on 0.1.20+ fake-hc")
-	}
-}
+		hcCmd := exec.Command(fakeHCBin, "ls", "--json")
+		hcCmd.Env = append(os.Environ(), "FAKE_HC_STATE="+stateDir+"/hc.json")
+		out, err = hcCmd.CombinedOutput()
+		Expect(err).NotTo(HaveOccurred(), string(out))
+		Expect(exec.Command(fakeHCBin, "list", "--json").Run()).To(HaveOccurred())
+	})
+
+	It("auto-suggests free Funnel port 10000 when a TETHER_TAILSCALE_BIN subprocess reports occupied 443 and 8443", func() {
+		home := newShortHome()
+		sandbox := filepath.Dir(home)
+		userHome := filepath.Join(sandbox, "uh")
+		ws := filepath.Join(sandbox, "roots", "ws-main")
+		Expect(os.MkdirAll(filepath.Join(ws, "repo", ".git"), 0o755)).To(Succeed())
+		realWS, _ := filepath.EvalSymlinks(ws)
+
+		fakeTS := filepath.Join(sandbox, "fake-ts.sh")
+		httpPrefix := "http" + "://"
+		script := "#!/bin/sh\n" +
+			"if [ \"$1\" = \"status\" ]; then\n" +
+			"  echo '{\"Self\":{\"DNSName\":\"demo.example.\"}}'\n" +
+			"  exit 0\n" +
+			"fi\n" +
+			"if [ \"$1\" = \"funnel\" ] && [ \"$2\" = \"status\" ]; then\n" +
+			"  echo '{\"Web\":{\"demo.example:443\":{\"Handlers\":{\"/\":{\"Proxy\":\"" + httpPrefix + "127.0.0.1:7676\"}}},\"demo.example:8443\":{\"Handlers\":{\"/\":{\"Proxy\":\"" + httpPrefix + "127.0.0.1:8766\"}}}},\"AllowFunnel\":{\"demo.example:443\":true}}'\n" +
+			"  exit 0\n" +
+			"fi\n" +
+			"exit 0\n"
+		Expect(os.WriteFile(fakeTS, []byte(script), 0o755)).To(Succeed())
+
+		inputs := strings.Join([]string{
+			realWS,
+			"",
+			"",
+			"",
+			"",
+			"",
+			"-",
+			"Str0ng!Pass#26",
+			"Str0ng!Pass#26",
+			"y",
+			"n",
+		}, "\r") + "\r"
+
+		var out, errBuf bytes.Buffer
+		code := cli.RunWithIO(
+			[]string{"init", "--no-launchd", "--no-funnel"},
+			strings.NewReader(inputs),
+			&out,
+			&errBuf,
+			func(k string) string {
+				switch k {
+				case "TETHER_HOME":
+					return home
+				case "TETHER_INIT_RAW_MODE":
+					return "1"
+				case "TETHER_TAILSCALE_BIN":
+					return fakeTS
+				default:
+					return ""
+				}
+			},
+			func() (string, error) { return userHome, nil },
+			nil,
+		)
+		Expect(code).To(Equal(0), "stdout=%s stderr=%s", out.String(), errBuf.String())
+		rendered := out.String()
+		Expect(rendered).To(ContainSubstring("active Funnel :443"))
+		Expect(rendered).To(ContainSubstring("active Tailscale Serve :8443"))
+		Expect(rendered).To(ContainSubstring("[10000]:"))
+
+		saved, _, err := config.Show(home)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(saved.FunnelPort).To(Equal(10000))
+	})
+})

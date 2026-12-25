@@ -1,3 +1,5 @@
+RELEASE_DIR ?= release
+
 .NOTPARALLEL:
 
 override VENV_DIR := .venv
@@ -14,6 +16,7 @@ else
 override RUFF := ruff
 endif
 
+export PATH := $(PATH):$(HOME)/go/bin
 export MISE_AUTO_INSTALL := 0
 export MISE_EXEC_AUTO_INSTALL := 0
 export GOTOOLCHAIN := local
@@ -24,12 +27,14 @@ export GIT_TERMINAL_PROMPT := 0
 export GIT_ALLOW_PROTOCOL := file
 export GIT_PAGER := cat
 export PAGER := cat
+export PIP_NO_INDEX := 1
 export PYTEST_DISABLE_PLUGIN_AUTOLOAD := 1
+export PYTHONDONTWRITEBYTECODE := 1
 export TETHER_IGNORE_LOCAL_CONFIG := 1
 override PYTEST_ADDOPTS :=
 export PYTEST_ADDOPTS
 
-.PHONY: test test-prepare test-unit test-int test-e2e test-deploy build fmt
+.PHONY: test test-prepare test-unit test-int test-e2e test-deploy test-release release-preflight release-package release build fmt
 
 test:
 	@$(MAKE) --no-print-directory test-prepare
@@ -38,57 +43,46 @@ test:
 	@$(MAKE) --no-print-directory test-e2e
 
 test-prepare:
-	@test -z "$$(gofmt -l cmd internal skills tests)" || { echo "error: unformatted Go sources:"; gofmt -l cmd internal skills tests >&2; exit 1; }
-	go vet ./...
-	$(PYTHON) -I -B scripts/check_markdown_links.py --repository .
-	@if command -v "$(RUFF)" >/dev/null 2>&1; then "$(RUFF)" format --check scripts tests && "$(RUFF)" check scripts tests; fi
-	@if command -v seachart >/dev/null 2>&1; then seachart check --repository .; fi
-	git --no-pager diff --check
+	@test -z "$$(/usr/bin/python3 -I -B scripts/run_prepared.py --repository . -- gofmt -l cmd internal skills tests)" || { echo "error: unformatted Go sources:" >&2; /usr/bin/python3 -I -B scripts/run_prepared.py --repository . -- gofmt -l cmd internal skills tests >&2; exit 1; }
+	@/usr/bin/python3 -I -B scripts/run_prepared.py --repository . -- go vet ./cmd/... ./internal/... ./tests/...
+	@/usr/bin/python3 -I -B scripts/run_prepared.py --repository . -- $(RUFF) format --check scripts tests
+	@/usr/bin/python3 -I -B scripts/run_prepared.py --repository . -- $(RUFF) check --no-cache scripts tests
+	@/usr/bin/python3 -I -B scripts/run_prepared.py --repository . -- $(PYTHON) -I -B scripts/check_markdown_links.py --repository .
+	@if command -v seachart >/dev/null 2>&1; then /usr/bin/python3 -I -B scripts/run_prepared.py --repository . -- seachart check --repository .; fi
+	@/usr/bin/python3 -I -B scripts/run_prepared.py --repository . -- git --no-pager diff --check
 
 test-unit:
-	@if command -v ginkgo >/dev/null 2>&1; then \
-		ginkgo -r --no-color --race ./internal; \
-	else \
-		go test -race -count=1 ./internal/...; \
-	fi
+	@/usr/bin/python3 -I -B scripts/run_prepared.py --repository . -- ginkgo --no-color --race -r ./internal
 
 test-int:
-	@if [ -d tests/integration ] && find tests/integration -name '*_test.go' | grep -q .; then \
-		if command -v ginkgo >/dev/null 2>&1; then \
-			ginkgo --no-color --race ./tests/integration; \
-		else \
-			go test -race -count=1 ./tests/integration/...; \
-		fi; \
-	else \
-		go test -race -count=1 ./cmd/...; \
-	fi
+	@/usr/bin/python3 -I -B scripts/run_prepared.py --repository . -- ginkgo --no-color --race ./tests/integration
 
 test-e2e:
-	@if [ -x "$(VENV_DIR)/bin/python" ]; then \
-		$(VENV_DIR)/bin/python -m pytest --color=no --tb=short tests/e2e; \
-	elif $(PYTHON) -c "import pytest" >/dev/null 2>&1; then \
-		$(PYTHON) -m pytest --color=no --tb=short tests/e2e; \
-	else \
-		echo "error: pytest is unavailable; prepare $(VENV_DIR) with requirements.txt before running test-e2e" >&2; exit 2; \
-	fi
+	@/usr/bin/python3 -I -B scripts/run_prepared.py --repository . -- $(PYTHON) -m pytest --color=no --tb=short tests/e2e
 
 test-deploy:
-	@set -eu; \
-	DEPLOY_DIR="$$(mktemp -d /tmp/tt-deploy-XXXXXX)"; \
-	trap 'rm -rf "$$DEPLOY_DIR"' EXIT; \
-	CGO_ENABLED=0 go build -trimpath -o "$$DEPLOY_DIR/tether" ./cmd/tether; \
-	(cd /tmp && HOME="$$DEPLOY_DIR/nohome" TETHER_HOME="$$DEPLOY_DIR/noth" "$$DEPLOY_DIR/tether" version --contract --json >/dev/null); \
-	(cd /tmp && TETHER_HOME="$$DEPLOY_DIR/docth" "$$DEPLOY_DIR/tether" doctor --contract --json >/dev/null); \
-	if command -v tide >/dev/null 2>&1; then \
-		TMPDIR=/tmp tide check "$$DEPLOY_DIR/tether" --cli --source-root "$$(pwd -P)"; \
-	fi; \
-	go test -race -count=1 -run TestConcurrentMCPUDSRoomDebateStress ./tests/integration/...; \
-	TETHER_TEST_INSTALLED_BINARY="$$DEPLOY_DIR/tether" $(MAKE) --no-print-directory test-e2e
+	@/usr/bin/python3 -I -B scripts/run_prepared.py --repository . -- $(PYTHON) -m pytest --color=no --tb=short tests/deploy
+
+test-release:
+	@/usr/bin/python3 -I -B scripts/run_prepared.py --repository . -- $(PYTHON) -m pytest --color=no --tb=short tests/release
+
+release-preflight:
+	@/usr/bin/python3 -I -B scripts/run_prepared.py --repository . -- $(PYTHON) -I -B scripts/release_preflight.py --repository .
+
+release-package:
+	@/usr/bin/python3 -I -B scripts/run_prepared.py --repository . -- $(PYTHON) -I -B scripts/package_release.py --repository . --release-dir "$(RELEASE_DIR)"
+
+release:
+	@$(MAKE) --no-print-directory release-preflight
+	@$(MAKE) --no-print-directory test
+	@$(MAKE) --no-print-directory test-deploy
+	@$(MAKE) --no-print-directory test-release
+	@$(MAKE) --no-print-directory release-package
 
 build:
 	mkdir -p bin
-	go build -trimpath -o bin/tether ./cmd/tether
+	CGO_ENABLED=0 go build -trimpath -o bin/tether ./cmd/tether
 
 fmt:
 	gofmt -w cmd internal skills tests
-	@if command -v "$(RUFF)" >/dev/null 2>&1; then "$(RUFF)" format scripts tests; fi
+	$(RUFF) format scripts tests

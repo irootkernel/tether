@@ -12,9 +12,10 @@ This document is the normative release policy for `irootkernel/tether`, designat
 
 1. **Clean Git worktree & zero secret leakage:** Verify empty `git status --porcelain --untracked-files=all`, canonical `main` branch state, and zero tracked `.sock`, OAuth client secret, or token files.
 2. **Release notes & bilingual README alignment:** Reconcile [`CHANGELOG.md`](../../CHANGELOG.md) and confirm [`README.md`](../../README.md) and [`README.ko.md`](../../README.ko.md) match shipped behavior.
-3. **Full automated verification (`aquarium-test-contract/v1`):**
+3. **Full automated verification (`aquarium-test-contract/v2`):**
    - Pass `make test` (`test-prepare` -> `test-unit` -> `test-int` -> `test-e2e`) via `$use-gaori` (`full`).
    - Pass `make test-deploy` via `$use-gaori` (`deploy`).
+   - Pass `make test-release` via `$use-gaori` (`test-release`).
 4. **`tide v0.1.0` & Security Invariant Verification:**
    - Verify `tether version` outputs 1-line `tether v<version>`, `tether version --json` outputs bare SemVer `{"name":"tether","version":"<version>"}`, and neutral-`/tmp` `tether version --contract --json` exits `0` under zero-access conditions with all 6 required `surfaces` (`surfaces.mcp: {"supported": false}`, `surfaces.service: {"supported": true, "transport": "uds"}`) and exact `skills/use-tether` `tide-tree-sha256/v1` parity.
    - Verify `tether doctor --contract --json` reports `status: "ready", service_state: "stopped"` (`exit 0`, zero writes) in an isolated temp home when stopped.
@@ -23,10 +24,10 @@ This document is the normative release policy for `irootkernel/tether`, designat
 
 ## Bounded Release Procedure
 
-1. Settle [`CHANGELOG.md`](../../CHANGELOG.md) and version constant in one reviewed release diff.
-2. Build `CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath` in an out-of-worktree directory and record `SHA256SUMS`.
-3. Re-run `TETHER_TEST_INSTALLED_BINARY=<built-binary> make test-e2e` and `make test-deploy`.
-4. Commit `[REL] Release v<version>` via `$aquarium:task-commit` / `$aquarium:agent-commit` and, after separate publication approval, push annotated tag `v<version>` and publish release assets.
+1. Settle [`CHANGELOG.md`](../../CHANGELOG.md) (replacing `Unreleased` with the release date) and verify `internal/cli` `Version` parity in one reviewed release diff.
+2. Commit `[REL] Release v<version>` via `$aquarium:task-commit` / `$aquarium:agent-commit`.
+3. Run unified `make release` (executing `release-preflight` -> `make test` -> `make test-deploy` -> `make test-release` -> packaging `tether-v<version>-darwin-arm64.tar.gz` and `SHA256SUMS` into gitignored `RELEASE_DIR ?= release` and qualifying the packaged binary).
+4. After separate publication approval, push annotated tag `v<version>` and publish release assets from `release/`.
 
 ## Rollback and Escalation
 

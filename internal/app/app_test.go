@@ -10,52 +10,53 @@ import (
 	"strings"
 	"testing"
 
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+
 	"tether/internal/app"
 	"tether/internal/cli"
 	"tether/internal/room"
 )
 
-func shortAppHome(t *testing.T) string {
-	t.Helper()
+func TestApp(t *testing.T) {
+	RegisterFailHandler(Fail)
+	RunSpecs(t, "Internal App Composition Suite")
+}
+
+func shortAppHome() string {
 	base, err := os.MkdirTemp("/tmp", "tt-ap-*")
-	if err != nil {
-		t.Fatalf("MkdirTemp: %v", err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(base) })
+	Expect(err).NotTo(HaveOccurred())
+	DeferCleanup(func() { _ = os.RemoveAll(base) })
 	return filepath.Join(base, "th")
 }
 
-func TestAppCompositionHooksAndRoomUDSAdapterInMemory(t *testing.T) {
-	t.Parallel()
+var _ = Describe("App composition root", func() {
+	It("wires daemon hooks and the UDS room adapter in-memory", func() {
+		home := shortAppHome()
+		hooks, err := app.BuildDaemonHooks(home, cli.Version)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(hooks.RegisterUDS).NotTo(BeNil())
+		Expect(hooks.RegisterHTTP).NotTo(BeNil())
 
-	home := shortAppHome(t)
-	hooks, err := app.BuildDaemonHooks(home, cli.Version)
-	if err != nil || hooks.RegisterUDS == nil || hooks.RegisterHTTP == nil {
-		t.Fatalf("BuildDaemonHooks failed: hooks=%#v err=%v", hooks, err)
-	}
+		udsMux := http.NewServeMux()
+		hooks.RegisterUDS(udsMux)
 
-	udsMux := http.NewServeMux()
-	hooks.RegisterUDS(udsMux)
+		openRec := httptest.NewRecorder()
+		udsMux.ServeHTTP(openRec, httptest.NewRequest(http.MethodPost, "/v1/room/open", strings.NewReader(`{"room":"unit-room","max_rounds":2,"topic":"clean-arch"}`)))
+		Expect(openRec.Code).To(Equal(http.StatusOK))
 
-	// Open room via UDS adapter in-memory (zero real sockets).
-	openRec := httptest.NewRecorder()
-	udsMux.ServeHTTP(openRec, httptest.NewRequest(http.MethodPost, "/v1/room/open", strings.NewReader(`{"room":"unit-room","max_rounds":2,"topic":"clean-arch"}`)))
-	if openRec.Code != http.StatusOK {
-		t.Fatalf("POST /v1/room/open failed: %d %s", openRec.Code, openRec.Body.String())
-	}
+		var env struct {
+			OK   bool             `json:"ok"`
+			Data room.RoomSummary `json:"data"`
+		}
+		Expect(json.Unmarshal(openRec.Body.Bytes(), &env)).To(Succeed())
+		Expect(env.OK).To(BeTrue())
+		Expect(env.Data.Room).To(Equal("unit-room"))
+		Expect(env.Data.MaxTurns).To(Equal(4))
 
-	var env struct {
-		OK   bool             `json:"ok"`
-		Data room.RoomSummary `json:"data"`
-	}
-	if err := json.Unmarshal(openRec.Body.Bytes(), &env); err != nil || !env.OK || env.Data.Room != "unit-room" || env.Data.MaxTurns != 4 {
-		t.Fatalf("unexpected /v1/room/open payload: %s (err=%v)", openRec.Body.String(), err)
-	}
-
-	// Verify app.RunWithEnv forwards CLI commands cleanly.
-	var out, errBuf bytes.Buffer
-	code := app.RunWithEnv([]string{"version"}, &out, &errBuf, func(string) string { return "" }, nil)
-	if code != 0 || !strings.Contains(out.String(), "tether v0.1.0") {
-		t.Fatalf("app.RunWithEnv version failed: code=%d out=%q err=%q", code, out.String(), errBuf.String())
-	}
-}
+		var out, errBuf bytes.Buffer
+		code := app.RunWithEnv([]string{"version"}, &out, &errBuf, func(string) string { return "" }, nil)
+		Expect(code).To(Equal(0))
+		Expect(out.String()).To(ContainSubstring("tether v0.1.0"))
+	})
+})

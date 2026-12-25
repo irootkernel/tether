@@ -104,13 +104,15 @@ tether room <open | turn | wait | read | list | close> [--json]
 Required runtimes: Go `1.27.1+`, Git `2.39+`, and Python `3.11+` (`pytest`, `ruff` — see [`mise.toml`](mise.toml)).
 
 ```bash
-make test-prepare   # Read-only gofmt, go vet, and Markdown relative-link/#anchor check
-make test           # Full local test gate: prepare -> unit -> int -> e2e
-make test-deploy    # Standalone binary build, tide check contract gate, and black-box E2E
+make test-prepare   # Read-only mise preflight, gofmt -l, go vet, ruff, and Markdown link/#anchor check
+make test           # Tier 1 everyday gate: test-prepare -> test-unit -> test-int -> test-e2e
+make test-deploy    # Tier 2 disjoint gate: static binary conformance, tide check --cli, & negative sentinels
+make test-release   # Tier 3 disjoint gate: 12-room MCP <-> UDS concurrency soak & public hygiene checks
+make release        # Clean-tree release-preflight -> test -> test-deploy -> test-release -> release/ bundle
 make build          # Build ./bin/tether
 ```
 
-See [`TESTING.md`](TESTING.md) for the `aquarium-test-contract/v1` stage map and [`docs/README.md`](docs/README.md) for specifications, ADRs, operations runbooks, and roadmap status.
+See [`TESTING.md`](TESTING.md) for the `aquarium-test-contract/v2` stage map and [`docs/README.md`](docs/README.md) for specifications, ADRs, operations runbooks, and roadmap status.
 
 ## License
 

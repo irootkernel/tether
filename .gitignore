@@ -3,7 +3,7 @@ _workspace/
 aquarium-review-input-*.json
 
 /bin/
-/dist/
+/release/
 coverage.out
 *.test
 *.sock

@@ -40,6 +40,7 @@ type StatusInfo struct {
 type Hooks struct {
 	RegisterUDS  func(mux *http.ServeMux)
 	RegisterHTTP func(mux *http.ServeMux)
+	OnReady      func(status StatusInfo)
 }
 
 // BuildUDSMux constructs the local UDS control-plane HTTP mux (`GET /v1/status`, `POST /v1/shutdown`, plus hooks).
@@ -217,6 +218,10 @@ func Run(ctx context.Context, home, version, listenOverride string, hooks Hooks)
 			errCh <- fmt.Errorf("http server: %w", err)
 		}
 	}()
+
+	if hooks.OnReady != nil {
+		hooks.OnReady(statusSnap)
+	}
 
 	var serveErr error
 	select {

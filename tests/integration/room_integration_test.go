@@ -10,10 +10,11 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
-	"strings"
 	"sync"
-	"testing"
 	"time"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
 
 	"tether/internal/app"
 	"tether/internal/cli"
@@ -22,9 +23,9 @@ import (
 	"tether/internal/room"
 )
 
-func startPairedTestDaemon(t *testing.T) (string, string, func(string) string, func()) {
-	t.Helper()
-	home := newShortHome(t)
+func startPairedTestDaemon() (string, string, func(string) string, func()) {
+	GinkgoHelper()
+	home := newShortHome()
 	getenv := func(k string) string {
 		if k == "TETHER_HOME" {
 			return home
@@ -33,45 +34,40 @@ func startPairedTestDaemon(t *testing.T) (string, string, func(string) string, f
 	}
 
 	hooks, err := app.BuildDaemonHooks(home, cli.Version)
-	if err != nil {
-		t.Fatalf("BuildDaemonHooks: %v", err)
+	Expect(err).NotTo(HaveOccurred())
+
+	readyCh := make(chan daemon.StatusInfo, 1)
+	hooks.OnReady = func(st daemon.StatusInfo) {
+		readyCh <- st
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	runErrCh := make(chan error, 1)
 	go func() {
+		defer GinkgoRecover()
 		runErrCh <- daemon.Run(ctx, home, cli.Version, "127.0.0.1:0", hooks)
 	}()
 
 	var st daemon.StatusInfo
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		cur, err := daemon.ProbeStatus(home, cli.Version)
-		if err == nil && cur.ServiceState == "running" {
-			st = cur
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	if st.ServiceState != "running" {
+	select {
+	case st = <-readyCh:
+	case err := <-runErrCh:
 		cancel()
-		t.Fatalf("daemon did not reach running state")
+		Fail("daemon exited before ready: " + err.Error())
+	case <-time.After(5 * time.Second):
+		cancel()
+		Fail("daemon did not reach running state")
 	}
 
 	cleanup := func() {
 		cancel()
-		if err := <-runErrCh; err != nil {
-			t.Errorf("daemon drain error: %v", err)
-		}
+		Expect(<-runErrCh).NotTo(HaveOccurred())
 	}
 
 	baseURL := "http" + "://" + st.ListenAddr
 	cbURI := "http" + "://127.0.0.1:59111/cb"
 	var out, errBuf bytes.Buffer
-	if code := cli.RunWithEnv([]string{"oauth", "init-client", "--redirect-uri", cbURI, "--json"}, &out, &errBuf, getenv, nil); code != 0 {
-		cleanup()
-		t.Fatalf("oauth init-client failed: %s %s", out.String(), errBuf.String())
-	}
+	Expect(cli.RunWithEnv([]string{"oauth", "init-client", "--redirect-uri", cbURI, "--json"}, &out, &errBuf, getenv, nil)).To(Equal(0))
 	var initEnv struct {
 		Data oauth.InitClientResult `json:"data"`
 	}
@@ -79,16 +75,13 @@ func startPairedTestDaemon(t *testing.T) (string, string, func(string) string, f
 
 	out.Reset()
 	errBuf.Reset()
-	if code := cli.RunWithEnv([]string{"oauth", "pair", "--json"}, &out, &errBuf, getenv, nil); code != 0 {
-		cleanup()
-		t.Fatalf("oauth pair failed: %s %s", out.String(), errBuf.String())
-	}
+	Expect(cli.RunWithEnv([]string{"oauth", "pair", "--json"}, &out, &errBuf, getenv, nil)).To(Equal(0))
 	var pairEnv struct {
 		Data oauth.PairWindowResult `json:"data"`
 	}
 	_ = json.Unmarshal(out.Bytes(), &pairEnv)
 
-	verifier := "room_stress_pkce_verifier_0123456789_abcdefghijklmnopqrstuvwxyz"
+	verifier := "room_int_pkce_verifier_0123456789_abcdefghijklmnopqrstuvwxyz123"
 	sum := sha256.Sum256([]byte(verifier))
 	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
 
@@ -103,10 +96,7 @@ func startPairedTestDaemon(t *testing.T) (string, string, func(string) string, f
 		"code_challenge_method": {"S256"},
 		"pairing_code":          {pairEnv.Data.PairingCode},
 	})
-	if err != nil {
-		cleanup()
-		t.Fatalf("authorize failed: %v", err)
-	}
+	Expect(err).NotTo(HaveOccurred())
 	_ = authResp.Body.Close()
 	loc, _ := url.Parse(authResp.Header.Get("Location"))
 	code := loc.Query().Get("code")
@@ -119,10 +109,7 @@ func startPairedTestDaemon(t *testing.T) (string, string, func(string) string, f
 		"client_secret": {initEnv.Data.ClientSecret},
 		"code_verifier": {verifier},
 	})
-	if err != nil {
-		cleanup()
-		t.Fatalf("token failed: %v", err)
-	}
+	Expect(err).NotTo(HaveOccurred())
 	var tok struct {
 		AccessToken string `json:"access_token"`
 	}
@@ -132,8 +119,8 @@ func startPairedTestDaemon(t *testing.T) (string, string, func(string) string, f
 	return baseURL, tok.AccessToken, getenv, cleanup
 }
 
-func callMCPRoomTool(t *testing.T, baseURL, token, toolName string, args map[string]any) room.PollResponse {
-	t.Helper()
+func callMCPRoomTool(baseURL, token, toolName string, args map[string]any) room.PollResponse {
+	GinkgoHelper()
 	rpcBody, _ := json.Marshal(map[string]any{
 		"jsonrpc": "2.0",
 		"id":      1,
@@ -147,9 +134,7 @@ func callMCPRoomTool(t *testing.T, baseURL, token, toolName string, args map[str
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatalf("POST /mcp %s failed: %v", toolName, err)
-	}
+	Expect(err).NotTo(HaveOccurred())
 	defer func() { _ = resp.Body.Close() }()
 	var rpcResp struct {
 		Result struct {
@@ -157,129 +142,96 @@ func callMCPRoomTool(t *testing.T, baseURL, token, toolName string, args map[str
 			StructuredContent room.PollResponse `json:"structuredContent"`
 		} `json:"result"`
 	}
-	raw, _ := json.Marshal(nil)
-	_ = raw
 	var buf bytes.Buffer
 	_, _ = buf.ReadFrom(resp.Body)
-	if err := json.Unmarshal(buf.Bytes(), &rpcResp); err != nil {
-		t.Fatalf("decode MCP response (%s): %v", buf.String(), err)
-	}
-	if rpcResp.Result.IsError {
-		t.Fatalf("MCP tool %s returned isError=true: %s", toolName, buf.String())
-	}
+	Expect(json.Unmarshal(buf.Bytes(), &rpcResp)).To(Succeed(), buf.String())
+	Expect(rpcResp.Result.IsError).To(BeFalse(), buf.String())
 	return rpcResp.Result.StructuredContent
 }
 
-func TestConcurrentMCPUDSRoomDebateStress(t *testing.T) {
-	baseURL, token, getenv, cleanup := startPairedTestDaemon(t)
-	defer cleanup()
+var _ = Describe("Rendezvous room HTTP MCP and local UDS transport integration", func() {
+	It("exchanges bounded two-party room turns across Streamable HTTP MCP and local 0600 UDS", func() {
+		baseURL, token, getenv, cleanup := startPairedTestDaemon()
+		defer cleanup()
 
-	const numRooms = 8
-	const roundsPerRoom = 3 // 6 turns per room -> 48 concurrent MCP <-> UDS turns under -race
+		const roomSlug = "int-room-bridge"
+		const rounds = 2
 
-	var wg sync.WaitGroup
-	errCh := make(chan error, numRooms*2)
-
-	for r := 0; r < numRooms; r++ {
-		roomSlug := fmt.Sprintf("stress-room-%d", r)
+		var wg sync.WaitGroup
 		wg.Add(2)
 
-		// Goroutine A: Remote Gemini session speaking Streamable HTTP POST /mcp (`room_turn`).
-		go func(slug string) {
+		go func() {
+			defer GinkgoRecover()
 			defer wg.Done()
 			seq := 0
-			for round := 1; round <= roundsPerRoom; round++ {
-				res := callMCPRoomTool(t, baseURL, token, "room_turn", map[string]any{
-					"room":       slug,
+			for round := 1; round <= rounds; round++ {
+				res := callMCPRoomTool(baseURL, token, "room_turn", map[string]any{
+					"room":       roomSlug,
 					"handle":     "gemini-remote",
 					"body":       fmt.Sprintf("gemini proposal round %d", round),
 					"after_seq":  seq,
-					"max_rounds": roundsPerRoom,
+					"max_rounds": rounds,
 					"wait_sec":   10,
 				})
 				for res.Status == "peer_thinking" {
-					res = callMCPRoomTool(t, baseURL, token, "room_wait", map[string]any{
-						"room":      slug,
+					res = callMCPRoomTool(baseURL, token, "room_wait", map[string]any{
+						"room":      roomSlug,
 						"after_seq": res.CurrentSeq,
 						"wait_sec":  10,
 					})
 				}
-				if round < roundsPerRoom && res.Status != "turn_received" {
-					errCh <- fmt.Errorf("%s gemini round %d unexpected status %q (seq=%d)", slug, round, res.Status, res.CurrentSeq)
-					return
-				}
-				if round == roundsPerRoom && res.Status != "concluded" {
-					errCh <- fmt.Errorf("%s gemini final round expected concluded, got %q", slug, res.Status)
-					return
+				if round < rounds {
+					Expect(res.Status).To(Equal("turn_received"))
+				} else {
+					Expect(res.Status).To(Equal("concluded"))
 				}
 				seq = res.CurrentSeq
 			}
-		}(roomSlug)
+		}()
 
-		// Goroutine B: Host coding agent speaking `tether room wait|turn` over local 0600 UDS.
-		go func(slug string) {
+		go func() {
+			defer GinkgoRecover()
 			defer wg.Done()
 			seq := 0
-			for round := 1; round <= roundsPerRoom; round++ {
+			for round := 1; round <= rounds; round++ {
 				var out, errBuf bytes.Buffer
 				code := cli.RunWithEnv([]string{
 					"room", "wait",
-					"--room", slug,
+					"--room", roomSlug,
 					"--after-seq", strconv.Itoa(seq),
 					"--wait-sec", "10",
 					"--json",
 				}, &out, &errBuf, getenv, nil)
-				if code != 0 {
-					errCh <- fmt.Errorf("%s host wait round %d failed: %s %s", slug, round, out.String(), errBuf.String())
-					return
-				}
+				Expect(code).To(Equal(0), "%s %s", out.String(), errBuf.String())
 				var waitEnv struct {
 					Data room.PollResponse `json:"data"`
 				}
-				if err := json.Unmarshal(out.Bytes(), &waitEnv); err != nil {
-					errCh <- err
-					return
-				}
+				Expect(json.Unmarshal(out.Bytes(), &waitEnv)).To(Succeed())
 				seq = waitEnv.Data.CurrentSeq
 
 				out.Reset()
 				errBuf.Reset()
 				code = cli.RunWithEnv([]string{
 					"room", "turn",
-					"--room", slug,
+					"--room", roomSlug,
 					"--handle", "claude-host",
 					"--after-seq", strconv.Itoa(seq),
 					"--body", fmt.Sprintf("host critique round %d", round),
 					"--wait-sec", "10",
 					"--json",
 				}, &out, &errBuf, getenv, nil)
-				if code != 0 {
-					errCh <- fmt.Errorf("%s host turn round %d failed: %s %s", slug, round, out.String(), errBuf.String())
-					return
-				}
+				Expect(code).To(Equal(0), "%s %s", out.String(), errBuf.String())
 				var turnEnv struct {
 					Data room.PollResponse `json:"data"`
 				}
-				if err := json.Unmarshal(out.Bytes(), &turnEnv); err != nil {
-					errCh <- err
-					return
-				}
-				if round == roundsPerRoom && turnEnv.Data.Status != "concluded" {
-					errCh <- fmt.Errorf("%s host final round expected concluded, got %q", slug, turnEnv.Data.Status)
-					return
+				Expect(json.Unmarshal(out.Bytes(), &turnEnv)).To(Succeed())
+				if round == rounds {
+					Expect(turnEnv.Data.Status).To(Equal("concluded"))
 				}
 				seq = turnEnv.Data.CurrentSeq
 			}
-		}(roomSlug)
-	}
+		}()
 
-	wg.Wait()
-	close(errCh)
-	var errs []string
-	for e := range errCh {
-		errs = append(errs, e.Error())
-	}
-	if len(errs) > 0 {
-		t.Fatalf("concurrent MCP <-> UDS room stress errors:\n%s", strings.Join(errs, "\n"))
-	}
-}
+		wg.Wait()
+	})
+})
