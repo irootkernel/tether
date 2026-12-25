@@ -188,7 +188,14 @@ def test_epic002_oauth_pkce_stable_refresh_and_mcp_12_tools(
         tools = tools_payload["result"]["tools"]
         want_keywords = {
             "workspace_list": ("macOS", "architect", "Sorage"),
-            "term_exec": ("sorage", "gaori", "mulgae", "tide", "seachart", "task-commit"),
+            "term_exec": (
+                "sorage",
+                "gaori",
+                "mulgae",
+                "tide",
+                "seachart",
+                "task-commit",
+            ),
             "herdr_open": ("agy", "claude", "codex", "zcode"),
             "aquarium_load": ("Aquarium", "SKILL.md", "task-commit"),
             "room_turn": ("Rendezvous", "25s"),
