@@ -1,0 +1,5 @@
+schema: podway.workspace/v1
+procedure_paths:
+  - .podway/procedures
+ui:
+  show_stage_in_prompt: false
