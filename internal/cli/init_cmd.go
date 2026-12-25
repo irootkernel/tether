@@ -301,11 +301,15 @@ func runInit(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv fu
 		_, _ = fmt.Fprintf(stdout, "  detected Tailscale MagicDNS: %s\n", funnelSt.DNSName)
 		for _, p := range []int{443, 8443, 10000} {
 			if target, used := funnelSt.PortTargets[p]; used {
-				ownerTag := "other local service (protected)"
+				modeLabel := "active Tailscale Serve"
+				if funnelSt.FunnelEnabled[p] {
+					modeLabel = "active Funnel"
+				}
+				ownerTag := fmt.Sprintf("other local service (protected; clear with `tailscale serve --https=%d off` if stale)", p)
 				if target == listenPort {
 					ownerTag = "tether"
 				}
-				_, _ = fmt.Fprintf(stdout, "  active Funnel :%d -> %s (%s)\n", p, funnelSt.RawTargets[p], ownerTag)
+				_, _ = fmt.Fprintf(stdout, "  %s :%d -> %s (%s)\n", modeLabel, p, funnelSt.RawTargets[p], ownerTag)
 			}
 		}
 	}
@@ -330,7 +334,12 @@ func runInit(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv fu
 
 	if editFunnel {
 		for {
-			ans, rErr := ed.ReadLine(fmt.Sprintf("  Funnel HTTPS port (443, 8443, 10000) [%d]: ", nextCfg.FunnelPort), false)
+			defaultPort := daemon.SuggestAvailableFunnelPort(nextCfg.FunnelPort, listenPort, funnelSt)
+			portPrompt := "  Funnel HTTPS port (443, 8443, 10000 — all occupied; free one with `tailscale serve --https=<port> off` first): "
+			if defaultPort > 0 {
+				portPrompt = fmt.Sprintf("  Funnel HTTPS port (443, 8443, 10000) [%d]: ", defaultPort)
+			}
+			ans, rErr := ed.ReadLine(portPrompt, false)
 			if rErr != nil {
 				if errors.Is(rErr, ErrInitAborted) {
 					_, _ = io.WriteString(stderr, "tether: init cancelled; no files were modified\n")
@@ -338,7 +347,12 @@ func runInit(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv fu
 				}
 				return runtimeError(stdout, stderr, false, "INIT_INPUT_FAILED", rErr.Error())
 			}
-			chosenPort := nextCfg.FunnelPort
+			// Re-inspect live Tailscale table in case the operator cleared a stale Serve/Funnel port in another terminal tab!
+			if latestSt, iErr := daemon.InspectFunnel(ctx, getenv, nil); iErr == nil && latestSt.Available {
+				funnelSt = latestSt
+				defaultPort = daemon.SuggestAvailableFunnelPort(nextCfg.FunnelPort, listenPort, funnelSt)
+			}
+			chosenPort := defaultPort
 			if ans != "" {
 				parsed, pErr := strconv.Atoi(ans)
 				if pErr != nil || daemon.ValidateFunnelPort(parsed) != nil {
@@ -347,9 +361,13 @@ func runInit(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv fu
 				}
 				chosenPort = parsed
 			}
+			if chosenPort <= 0 {
+				_, _ = io.WriteString(stdout, "  ! All Funnel ports (443, 8443, 10000) are currently occupied; run `tailscale serve --https=<port> off` to free an unused port.\n")
+				continue
+			}
 			if funnelSt.Available {
 				if existingTarget, used := funnelSt.PortTargets[chosenPort]; used && existingTarget != listenPort {
-					_, _ = fmt.Fprintf(stdout, "  ! Port %d is already forwarding to %s; pick an unused port (8443 or 10000).\n", chosenPort, funnelSt.RawTargets[chosenPort])
+					_, _ = fmt.Fprintf(stdout, "  ! Port %d is already forwarding to %s; pick an unused port or clear it with `tailscale serve --https=%d off`.\n", chosenPort, funnelSt.RawTargets[chosenPort], chosenPort)
 					continue
 				}
 			}
@@ -429,7 +447,7 @@ func runInit(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv fu
 			break
 		}
 		for {
-			sessPrompt := "  Pinned herdr-tui session (leave empty for multi-session rk-* + Desktop mode): "
+			sessPrompt := "  Pinned herdr-tui session (leave empty for multi-session auto-discovery): "
 			if nextCfg.TUISession != "" {
 				sessPrompt = fmt.Sprintf("  Pinned herdr-tui session (type - to clear for multi-session mode) [%s]: ", nextCfg.TUISession)
 			}

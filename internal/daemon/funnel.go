@@ -70,10 +70,11 @@ func FormatPublicBaseURL(dnsName string, funnelPort int) string {
 	if host == "" {
 		return ""
 	}
+	httpsPrefix := "https" + "://"
 	if funnelPort == 443 {
-		return "https://" + host
+		return httpsPrefix + host
 	}
-	return fmt.Sprintf("https://%s:%d", host, funnelPort)
+	return fmt.Sprintf("%s%s:%d", httpsPrefix, host, funnelPort)
 }
 
 // RewritePublicBaseURLPort updates an existing public_base_url (or synthesizes one from dnsFallback) for funnelPort.
@@ -90,12 +91,32 @@ func RewritePublicBaseURLPort(existingURL, dnsFallback string, funnelPort int) s
 	return trimmed
 }
 
-// FunnelStatus summarizes local Tailscale MagicDNS identity and active HTTPS Funnel port mappings.
+// FunnelStatus summarizes local Tailscale MagicDNS identity and active HTTPS Serve/Funnel port mappings.
 type FunnelStatus struct {
-	Available   bool           `json:"available"`
-	DNSName     string         `json:"dns_name,omitempty"`
-	PortTargets map[int]int    `json:"port_targets,omitempty"`
-	RawTargets  map[int]string `json:"raw_targets,omitempty"`
+	Available     bool           `json:"available"`
+	DNSName       string         `json:"dns_name,omitempty"`
+	PortTargets   map[int]int    `json:"port_targets,omitempty"`
+	RawTargets    map[int]string `json:"raw_targets,omitempty"`
+	FunnelEnabled map[int]bool   `json:"funnel_enabled,omitempty"`
+}
+
+// SuggestAvailableFunnelPort returns preferred if unused (or already owned by listenPort); otherwise picks the first free port in [8443, 10000, 443] (or 0 if all three are occupied by other services).
+func SuggestAvailableFunnelPort(preferred, listenPort int, st FunnelStatus) int {
+	if ValidateFunnelPort(preferred) != nil {
+		preferred = 8443
+	}
+	if !st.Available {
+		return preferred
+	}
+	if target, used := st.PortTargets[preferred]; !used || (listenPort > 0 && target == listenPort) {
+		return preferred
+	}
+	for _, cand := range []int{8443, 10000, 443} {
+		if target, used := st.PortTargets[cand]; !used || (listenPort > 0 && target == listenPort) {
+			return cand
+		}
+	}
+	return 0
 }
 
 // FunnelSyncReport summarizes an applied Tailscale Funnel port synchronization.
@@ -176,10 +197,11 @@ func InspectFunnel(ctx context.Context, getenv func(string) string, runner Comma
 	dns := strings.TrimSuffix(strings.TrimSpace(tsStatus.Self.DNSName), ".")
 
 	out := FunnelStatus{
-		Available:   true,
-		DNSName:     dns,
-		PortTargets: map[int]int{},
-		RawTargets:  map[int]string{},
+		Available:     true,
+		DNSName:       dns,
+		PortTargets:   map[int]int{},
+		RawTargets:    map[int]string{},
+		FunnelEnabled: map[int]bool{},
 	}
 
 	funnelOut, _, fErr := runner(ctx, bin, []string{"funnel", "status", "--json"}, env)
@@ -193,6 +215,7 @@ func InspectFunnel(ctx context.Context, getenv func(string) string, runner Comma
 				Proxy string `json:"Proxy"`
 			} `json:"Handlers"`
 		} `json:"Web"`
+		AllowFunnel map[string]bool `json:"AllowFunnel"`
 	}
 	if json.Unmarshal(funnelOut, &serveCfg) != nil {
 		return out, nil
@@ -218,11 +241,26 @@ func InspectFunnel(ctx context.Context, getenv func(string) string, runner Comma
 		if lp, ok := parseProxyLocalPort(chosenProxy); ok {
 			out.PortTargets[extPort] = lp
 		}
+		if serveCfg.AllowFunnel != nil && serveCfg.AllowFunnel[hostKey] {
+			out.FunnelEnabled[extPort] = true
+		}
 	}
 	return out, nil
 }
 
-// SyncFunnel validates port collisions (protecting Gul :443), disables any prior tether-owned Funnel port, and activates `tailscale funnel --bg --https=<funnelPort> <listenPort>`.
+// disableTetherPort disables both Tailscale Funnel (`AllowFunnel`) and the underlying `tailscale serve` `Web` handler for an owned port so no stale Serve proxy remains.
+func disableTetherPort(ctx context.Context, bin string, port int, env []string, runner CommandRunner) error {
+	httpsFlag := fmt.Sprintf("--https=%d", port)
+	_, fStderr, fErr := runner(ctx, bin, []string{"funnel", httpsFlag, "off"}, env)
+	_, sStderr, sErr := runner(ctx, bin, []string{"serve", httpsFlag, "off"}, env)
+	if fErr != nil && sErr != nil {
+		msg := firstNonEmptyStr(string(sStderr), string(fStderr), sErr.Error(), fErr.Error())
+		return domain.NewError("FUNNEL_EXEC_FAILED", fmt.Sprintf("tailscale funnel/serve %s off failed: %s", httpsFlag, msg))
+	}
+	return nil
+}
+
+// SyncFunnel validates port collisions (protecting Gul :443 and active Serve rules), disables any prior tether-owned Funnel+Serve port, and activates `tailscale funnel --bg --https=<funnelPort> <listenPort>`.
 func SyncFunnel(ctx context.Context, funnelPort, listenPort int, getenv func(string) string, runner CommandRunner) (FunnelSyncReport, error) {
 	if err := ValidateFunnelPort(funnelPort); err != nil {
 		return FunnelSyncReport{}, err
@@ -240,9 +278,13 @@ func SyncFunnel(ctx context.Context, funnelPort, listenPort int, getenv func(str
 	}
 
 	if existingLocal, occupied := st.PortTargets[funnelPort]; occupied && existingLocal != listenPort {
+		kind := "Tailscale Serve"
+		if st.FunnelEnabled[funnelPort] {
+			kind = "Tailscale Funnel"
+		}
 		return FunnelSyncReport{}, domain.NewError(
 			"FUNNEL_PORT_IN_USE",
-			fmt.Sprintf("Tailscale Funnel HTTPS port %d is already forwarding to %s (local port %d != tether port %d); choose an unused Funnel port (8443 or 10000)", funnelPort, st.RawTargets[funnelPort], existingLocal, listenPort),
+			fmt.Sprintf("%s HTTPS port %d is already forwarding to %s (local port %d != tether port %d); choose an unused Funnel port or clear it with `tailscale serve --https=%d off`", kind, funnelPort, st.RawTargets[funnelPort], existingLocal, listenPort, funnelPort),
 		)
 	}
 
@@ -259,10 +301,8 @@ func SyncFunnel(ctx context.Context, funnelPort, listenPort int, getenv func(str
 
 	var disabled []int
 	for _, oldPort := range priorPorts {
-		_, stderr, offErr := runner(ctx, bin, []string{"funnel", fmt.Sprintf("--https=%d", oldPort), "off"}, env)
-		if offErr != nil {
-			msg := firstNonEmptyStr(string(stderr), offErr.Error())
-			return FunnelSyncReport{}, domain.NewError("FUNNEL_EXEC_FAILED", fmt.Sprintf("tailscale funnel --https=%d off failed: %s", oldPort, msg))
+		if err := disableTetherPort(ctx, bin, oldPort, env, runner); err != nil {
+			return FunnelSyncReport{}, err
 		}
 		disabled = append(disabled, oldPort)
 	}
@@ -288,7 +328,7 @@ func SyncFunnel(ctx context.Context, funnelPort, listenPort int, getenv func(str
 	}, nil
 }
 
-// DisableFunnel turns off `tailscale funnel --https=<funnelPort> off` strictly when that port forwards to tether's listenPort.
+// DisableFunnel turns off both `tailscale funnel --https=<funnelPort> off` and `tailscale serve --https=<funnelPort> off` strictly when that port forwards to tether's listenPort.
 func DisableFunnel(ctx context.Context, funnelPort, listenPort int, getenv func(string) string, runner CommandRunner) (bool, error) {
 	if err := ValidateFunnelPort(funnelPort); err != nil {
 		return false, err
@@ -306,10 +346,8 @@ func DisableFunnel(ctx context.Context, funnelPort, listenPort int, getenv func(
 	}
 
 	bin := tailscaleBin(getenv)
-	_, stderr, offErr := runner(ctx, bin, []string{"funnel", fmt.Sprintf("--https=%d", funnelPort), "off"}, ScrubEnv(os.Environ()))
-	if offErr != nil {
-		msg := firstNonEmptyStr(string(stderr), offErr.Error())
-		return false, domain.NewError("FUNNEL_EXEC_FAILED", fmt.Sprintf("tailscale funnel --https=%d off failed: %s", funnelPort, msg))
+	if err := disableTetherPort(ctx, bin, funnelPort, ScrubEnv(os.Environ()), runner); err != nil {
+		return false, err
 	}
 	return true, nil
 }

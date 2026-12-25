@@ -38,7 +38,7 @@ tether init
 
 1. **복수 `workspace_roots` 디렉터리 설정 (`<Tab>` 경로 자동 완성):** 경로 앞부분(`~/` 지원)을 입력하고 `<Tab>` 키를 누르면 디렉터리 자동 완성 및 후보 폴더 목록이 표시됩니다. 하나 이상의 프로젝트 상위 폴더를 순차 추가할 수 있으며(추가 시 하위 Git 저장소 개수 즉시 표시, `$HOME`·`~/.ssh`·`<TETHER_HOME>` 등 민감 경로는 차단), 빈 줄에서 `Enter`를 누르면 입력이 완료됩니다.
 2. **Tailscale Funnel 포트 선택 (`443`, `8443`, `10000`):** `tailscale status --json` 및 `tailscale funnel status --json`을 자동 조회해 MagicDNS 도메인과 이미 사용 중인 포트를 감지합니다. `Gul` 등 다른 로컬 서비스가 사용 중인 포트(`:443` 등)는 보호 대상으로 표시·차단(`FUNNEL_PORT_IN_USE`)되며, 비어 있는 포트(`8443` 기본값 또는 `10000`)를 선택하고 제안된 MagicDNS `public_base_url`에서 `Enter`를 누르면 확정됩니다.
-3. **Herdr 런타임 기본값:** `default_runtime: tui`를 유지하고 `tui_session`을 비워 두면 단일 `tether` 데몬이 여러 이름 지정 `herdr-tui` 세션(`rk-*`)과 Herdr Desktop(`core`) 터미널을 동시에 탐색합니다.
+3. **Herdr 런타임 기본값:** `default_runtime: tui`를 유지하고 `tui_session`을 비워 두면 단일 `tether` 데몬이 여러 이름 지정 `herdr-tui` 세션과 Herdr Desktop(`core`) 터미널을 동시에 탐색합니다.
 4. **Aquarium 플러그인 경로:** 자동 감지된 `aquarium` 플러그인 경로를 `Enter`로 수락하거나 `<Tab>` 자동 완성으로 직접 지정합니다(생략 시 `-` 입력).
 
 `~/.root-kernel/tether/config.yaml`(`0600`) 저장 후 안내에 따라 `[Y/n]`에서 `Enter`를 누르면 **`~/Library/LaunchAgents/xyz.rootkernel.tether.plist`**(`RunAtLoad` + `KeepAlive`, `mise`/Homebrew 로그인 `PATH` 포함)가 등록되어 macOS 재부팅·로그인 시 자동 실행되며, `tailscale funnel --bg --https=<funnel_port> <listen_port>`까지 자동으로 활성화됩니다.

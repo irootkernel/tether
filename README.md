@@ -38,7 +38,7 @@ tether init
 
 1. **Multi-directory `workspace_roots` (`<Tab>` path autocomplete):** Type a path prefix (supports `~/`) and press `<Tab>` to autocomplete directories or view matching folder candidates. Add one or more project parent directories—each entry previews how many Git repositories were discovered and rejects unsafe roots (`$HOME`, `~/.ssh`, `<TETHER_HOME>`)—then press `Enter` on an empty line to finish.
 2. **Tailscale Funnel port (`443`, `8443`, or `10000`):** Automatically inspects `tailscale status --json` and `tailscale funnel status --json`. Any port already forwarding to another local service (such as `Gul` on `:443`) is marked protected and refused (`FUNNEL_PORT_IN_USE`); choose an unused port (`8443` default or `10000`) and press `Enter` to accept the detected MagicDNS `public_base_url`.
-3. **Herdr runtime defaults:** Keep `default_runtime: tui` and leave `tui_session` empty so a single `tether` daemon discovers all named `herdr-tui` sessions (`rk-*`) and Herdr Desktop (`core`) terminals together.
+3. **Herdr runtime defaults:** Keep `default_runtime: tui` and leave `tui_session` empty so a single `tether` daemon discovers all named `herdr-tui` sessions and Herdr Desktop (`core`) terminals together.
 4. **Aquarium plugin root:** Accept the auto-detected `aquarium` plugin directory, `<Tab>`-complete a custom path, or enter `-` to skip.
 
 After writing `~/.root-kernel/tether/config.yaml` (`0600`), confirm `[Y/n]` to install and load **`~/Library/LaunchAgents/xyz.rootkernel.tether.plist`** (`RunAtLoad` + `KeepAlive` with `mise`/Homebrew login `PATH` so `tether` starts automatically whenever macOS boots or logs in) and automatically run `tailscale funnel --bg --https=<funnel_port> <listen_port>`.

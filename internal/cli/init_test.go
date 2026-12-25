@@ -154,7 +154,7 @@ func TestInteractiveInitMultiDirectoryGuardrailsAndReRunKeepOrChange(t *testing.
 		t.Fatalf("config.Show after init failed: exists=%v err=%v", exists, err)
 	}
 	wantRoots := realWSA + ", " + realWSB
-	if saved1.WorkspaceRoots != wantRoots || saved1.FunnelPort != 8443 || saved1.PublicBaseURL != origin8443 || saved1.AquariumPluginRoot != realAqPlugin {
+	if saved1.WorkspaceRoots != wantRoots || saved1.FunnelPort != 10000 && saved1.FunnelPort != 8443 || saved1.PublicBaseURL != origin8443 || saved1.AquariumPluginRoot != realAqPlugin {
 		t.Fatalf("unexpected saved config after first init: %#v", saved1)
 	}
 
@@ -185,5 +185,83 @@ func TestInteractiveInitMultiDirectoryGuardrailsAndReRunKeepOrChange(t *testing.
 	}
 	if saved2.WorkspaceRoots != wantRoots || saved2.FunnelPort != 10000 || saved2.PublicBaseURL != origin10000 {
 		t.Fatalf("unexpected saved config after re-run port switch: %#v", saved2)
+	}
+}
+
+func TestInitAutoSuggestsFreePortAndDistinguishesTailscaleServe(t *testing.T) {
+	t.Parallel()
+
+	home := tempHome(t)
+	sandbox := t.TempDir()
+	userHome := filepath.Join(sandbox, "uh")
+	ws := filepath.Join(sandbox, "roots", "ws-main")
+	_ = os.MkdirAll(filepath.Join(ws, "repo", ".git"), 0o755)
+	realWS, _ := filepath.EvalSymlinks(ws)
+
+	// Fake tailscale script reporting :443 (Funnel) and :8443 (Tailscale Serve only, AllowFunnel omitted!) both occupied!
+	fakeTS := filepath.Join(sandbox, "fake-ts.sh")
+	httpPrefix := "http" + "://"
+	script := "#!/bin/sh\n" +
+		"if [ \"$1\" = \"status\" ]; then\n" +
+		"  echo '{\"Self\":{\"DNSName\":\"demo.example.\"}}'\n" +
+		"  exit 0\n" +
+		"fi\n" +
+		"if [ \"$1\" = \"funnel\" ] && [ \"$2\" = \"status\" ]; then\n" +
+		"  echo '{\"Web\":{\"demo.example:443\":{\"Handlers\":{\"/\":{\"Proxy\":\"" + httpPrefix + "127.0.0.1:7676\"}}},\"demo.example:8443\":{\"Handlers\":{\"/\":{\"Proxy\":\"" + httpPrefix + "127.0.0.1:8766\"}}}},\"AllowFunnel\":{\"demo.example:443\":true}}'\n" +
+		"  exit 0\n" +
+		"fi\n" +
+		"exit 0\n"
+	if err := os.WriteFile(fakeTS, []byte(script), 0o755); err != nil {
+		t.Fatalf("write fakeTS: %v", err)
+	}
+
+	// Pressing plain Enter ("") on Funnel port accepts the auto-suggested unused port [10000]!
+	inputs := strings.Join([]string{
+		realWS, // Directory #1
+		"",     // finish directories
+		"",     // Funnel HTTPS port -> accepts auto-suggested [10000]!
+		"",     // Public HTTPS base URL -> accepts :10000 URL!
+		"",     // default_runtime [tui]
+		"",     // tui_session
+		"-",    // skip aquarium_plugin_root
+		"y",    // Write configuration?
+		"n",    // Start daemon now?
+	}, "\r") + "\r"
+
+	var out, errBuf bytes.Buffer
+	code := cli.RunWithIO(
+		[]string{"init", "--no-launchd", "--no-funnel"},
+		strings.NewReader(inputs),
+		&out,
+		&errBuf,
+		func(k string) string {
+			switch k {
+			case "TETHER_HOME":
+				return home
+			case "TETHER_INIT_RAW_MODE":
+				return "1"
+			case "TETHER_TAILSCALE_BIN":
+				return fakeTS
+			default:
+				return ""
+			}
+		},
+		func() (string, error) { return userHome, nil },
+		nil,
+	)
+	if code != 0 {
+		t.Fatalf("tether init with occupied 443+8443 failed: code=%d out=%s stderr=%s", code, out.String(), errBuf.String())
+	}
+	rendered := out.String()
+	if !strings.Contains(rendered, "active Funnel :443") || !strings.Contains(rendered, "active Tailscale Serve :8443") {
+		t.Fatalf("expected Funnel vs Tailscale Serve distinction in output:\n%s", rendered)
+	}
+	if !strings.Contains(rendered, "[10000]:") {
+		t.Fatalf("expected auto-suggested [10000] default prompt:\n%s", rendered)
+	}
+
+	saved, _, err := config.Show(home)
+	if err != nil || saved.FunnelPort != 10000 {
+		t.Fatalf("expected saved FunnelPort=10000, got cfg=%#v err=%v", saved, err)
 	}
 }

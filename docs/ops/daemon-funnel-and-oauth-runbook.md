@@ -64,7 +64,7 @@ tailscale funnel status
 
 ### Procedure E — Operating Multiple `herdr-tui` Sessions Alongside Herdr Desktop (`Herdr.app`)
 
-1. Keep a single `tether` daemon running on `:8443` with `tui_session: ""` in `~/.root-kernel/tether/config.yaml` when operating multiple named `herdr-tui` sessions (e.g., `rk-aquarium`, `rk-product`) alongside `Herdr.app` (`runtime: "core"`, `default` session).
+1. Keep a single `tether` daemon running on `:8443` with `tui_session: ""` in `~/.root-kernel/tether/config.yaml` when operating multiple named `herdr-tui` sessions (e.g., `work`, `backend`) alongside `Herdr.app` (`runtime: "core"`, `default` session).
 2. From Gemini, `herdr_list()` (`runtime: "all"` default) discovers all running `herdr-tui` sessions and Herdr Desktop terminals simultaneously; pass `runtime: "tui", session: "<name>"` to target a named TUI session or `runtime: "core"` to target Herdr Desktop (`default` session Spaces).
 
 ## Success Verification, Rollback, and Escalation

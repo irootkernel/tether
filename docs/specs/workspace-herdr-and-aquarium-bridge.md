@@ -24,7 +24,7 @@
 
 ## 3. Dual `herdr-tui` (Default) and `herdr-core` (`hc`) Runtime Contract (`internal/herdr`)
 
-`herdr-tui` (`herdr 0.9.5+`, supporting concurrent named TUI sessions such as `rk-aquarium` and `rk-product`) and `herdr-core` (`hc 0.1.20+`, the runtime backing **Herdr Desktop `Herdr.app`** via its `default` session and GUI `Spaces`) are separate runtimes with distinct wire formats. Behind a single `:8443` `tether` daemon, `herdr_list` defaults to `runtime: "all"` to aggregate all running `herdr-tui` sessions and Herdr Desktop `herdr-core` in one discovery call, while targeted mutations fail closed with `HERDR_SESSION_REQUIRED` whenever `runtime` / `session` are left ambiguous across two or more live candidate environments.
+`herdr-tui` (`herdr 0.9.5+`, supporting concurrent named TUI sessions such as `work` and `backend`) and `herdr-core` (`hc 0.1.20+`, the runtime backing **Herdr Desktop `Herdr.app`** via its `default` session and GUI `Spaces`) are separate runtimes with distinct wire formats. Behind a single `:8443` `tether` daemon, `herdr_list` defaults to `runtime: "all"` to aggregate all running `herdr-tui` sessions and Herdr Desktop `herdr-core` in one discovery call, while targeted mutations fail closed with `HERDR_SESSION_REQUIRED` whenever `runtime` / `session` are left ambiguous across two or more live candidate environments.
 
 | Invariant | `runtime: "tui"` (`herdr 0.9.5+`, `TETHER_HERDR_BIN` seam) | `runtime: "core"` (`hc 0.1.20+` / `Herdr.app`, `TETHER_HC_BIN` seam) |
 | --- | --- | --- |

@@ -9,7 +9,7 @@ import (
 	"tether/internal/domain"
 )
 
-func TestFunnelInspectGulCollisionGuardAndSafePortSwitching(t *testing.T) {
+func TestFunnelInspectServeVsFunnelSuggestionAndCleanTeardown(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 
@@ -24,11 +24,14 @@ func TestFunnelInspectGulCollisionGuardAndSafePortSwitching(t *testing.T) {
 			return []byte(`{"Self":{"DNSName":"` + dnsHost + `."}}`), nil, nil
 		}
 		if len(args) >= 3 && args[0] == "funnel" && args[1] == "status" {
-			// Port 443 is occupied by Gul (127.0.0.1:3847), while port 8443 currently forwards to tether (127.0.0.1:47502).
+			// Port 443 is a tailnet-only Serve rule (3847, omitted from AllowFunnel), while port 8443 is an active Funnel rule for tether (47502).
 			return []byte(`{
 				"Web": {
 					"` + dnsHost + `:443": {"Handlers": {"/": {"Proxy": "` + httpPrefix + `127.0.0.1:3847"}}},
 					"` + dnsHost + `:8443": {"Handlers": {"/": {"Proxy": "` + httpPrefix + `127.0.0.1:47502"}}}
+				},
+				"AllowFunnel": {
+					"` + dnsHost + `:8443": true
 				}
 			}`), nil, nil
 		}
@@ -49,8 +52,20 @@ func TestFunnelInspectGulCollisionGuardAndSafePortSwitching(t *testing.T) {
 	if st.PortTargets[443] != 3847 || st.PortTargets[8443] != 47502 {
 		t.Fatalf("unexpected PortTargets: %#v", st.PortTargets)
 	}
+	if st.FunnelEnabled[443] || !st.FunnelEnabled[8443] {
+		t.Fatalf("expected :443 FunnelEnabled=false (Serve-only) and :8443 FunnelEnabled=true, got %#v", st.FunnelEnabled)
+	}
 
-	// 1. Attempting to bind Funnel port 443 fails closed with FUNNEL_PORT_IN_USE (protecting Gul!).
+	// SuggestAvailableFunnelPort: when 443 and 8443 are occupied by OTHER services (listenPort=49999), automatically suggests 10000!
+	if got := daemon.SuggestAvailableFunnelPort(8443, 49999, st); got != 10000 {
+		t.Fatalf("expected SuggestAvailableFunnelPort to pick free port 10000 when 443 & 8443 are foreign, got %d", got)
+	}
+	// When 8443 is already owned by tether (listenPort=47502), keeps 8443.
+	if got := daemon.SuggestAvailableFunnelPort(8443, 47502, st); got != 8443 {
+		t.Fatalf("expected SuggestAvailableFunnelPort to keep owned 8443, got %d", got)
+	}
+
+	// 1. Attempting to bind Funnel port 443 fails closed with FUNNEL_PORT_IN_USE (protecting Gul / Serve rule!).
 	_, err = daemon.SyncFunnel(ctx, 443, 47502, getenv, runner)
 	if de, ok := domain.AsError(err); !ok || de.Code != "FUNNEL_PORT_IN_USE" {
 		t.Fatalf("expected FUNNEL_PORT_IN_USE on port 443, got %v", err)
@@ -62,7 +77,7 @@ func TestFunnelInspectGulCollisionGuardAndSafePortSwitching(t *testing.T) {
 		t.Fatalf("DisableFunnel must never disable foreign Gul port 443: disabled=%v err=%v", disabledGul, err)
 	}
 
-	// 3. Switching tether from 8443 -> 10000 turns off 8443 (leaving 443 untouched!) and enables --bg --https=10000 47502.
+	// 3. Switching tether from 8443 -> 10000 turns off BOTH funnel AND serve on 8443 (leaving 443 untouched!) and enables --bg --https=10000 47502.
 	tailscaleCalls = nil
 	rep, err := daemon.SyncFunnel(ctx, 10000, 47502, getenv, runner)
 	if err != nil {
@@ -72,20 +87,24 @@ func TestFunnelInspectGulCollisionGuardAndSafePortSwitching(t *testing.T) {
 	if !rep.Applied || rep.PublicBaseURL != wantOrigin || !slices.Equal(rep.DisabledPorts, []int{8443}) {
 		t.Fatalf("unexpected SyncFunnel report: %#v", rep)
 	}
-	saw8443Off := false
+	saw8443FunnelOff := false
+	saw8443ServeOff := false
 	saw10000On := false
 	for _, c := range tailscaleCalls {
-		if slices.Equal(c, []string{"funnel", "--https=443", "off"}) {
-			t.Fatalf("must NEVER disable Gul's :443 Funnel!")
+		if slices.Equal(c, []string{"funnel", "--https=443", "off"}) || slices.Equal(c, []string{"serve", "--https=443", "off"}) {
+			t.Fatalf("must NEVER disable Gul's :443 Funnel/Serve!")
 		}
 		if slices.Equal(c, []string{"funnel", "--https=8443", "off"}) {
-			saw8443Off = true
+			saw8443FunnelOff = true
+		}
+		if slices.Equal(c, []string{"serve", "--https=8443", "off"}) {
+			saw8443ServeOff = true
 		}
 		if slices.Equal(c, []string{"funnel", "--bg", "--https=10000", "47502"}) {
 			saw10000On = true
 		}
 	}
-	if !saw8443Off || !saw10000On {
-		t.Fatalf("expected 8443 off + 10000 on calls, got %#v", tailscaleCalls)
+	if !saw8443FunnelOff || !saw8443ServeOff || !saw10000On {
+		t.Fatalf("expected 8443 funnel off + 8443 serve off + 10000 funnel on calls, got %#v", tailscaleCalls)
 	}
 }

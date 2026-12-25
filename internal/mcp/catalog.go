@@ -53,7 +53,7 @@ func Catalog() []ToolDefinition {
 	}
 	sessionProp := map[string]any{
 		"type":        "string",
-		"description": "Optional session selector matching ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ (e.g. \"rk-aquarium\", \"rk-product\" on tui, or \"default\" on core). Required when multiple candidate sessions are active.",
+		"description": "Optional session selector matching ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ (e.g. \"work\", \"backend\" on tui, or \"default\" on core). Required when multiple candidate sessions are active.",
 	}
 
 	return []ToolDefinition{
