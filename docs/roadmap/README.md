@@ -37,6 +37,7 @@ Epic status is independent of child task status. Completing every child task doe
 | EPIC-006 | Align multi-session herdr-tui (0.9.5+) and Herdr Desktop herdr-core (hc 0.1.20+) runtime adapters | Completed |
 | EPIC-007 | Implement interactive tether init (Tab path completion), macOS launchd auto-start, and managed Tailscale Funnel port switching | Completed |
 | EPIC-008 | Optimize MCP discovery metadata and Gemini Web/App deferred-tool fast loading | Completed |
+| EPIC-009 | Unify on single herdr-core runtime, [C] non-focus agent panes, and 5-Mode Sorage orchestration | Planned |
 
 ## EPIC-000: Independent Tasks
 
@@ -69,7 +70,7 @@ Epic status is independent of child task status. Completing every child task doe
 
 Build the Go `1.27.5` CLI and daemon supervision foundation (`cmd/tether`, `internal/cli`, `internal/config`, `internal/daemon`, `internal/tide`) conforming to [`docs/specs/tide-and-aquarium-tobe.md`](../specs/tide-and-aquarium-tobe.md) and [`docs/specs/cli-daemon-and-config-contract.md`](../specs/cli-daemon-and-config-contract.md).
 
-**Detailed SOT:** [Tether v0.1.0 MVP execution dossier](../todo/TODO-TETHER-V010-MVP.md)
+**Canonical Outcomes:** [`docs/specs/tide-and-aquarium-tobe.md`](../specs/tide-and-aquarium-tobe.md), [`docs/specs/cli-daemon-and-config-contract.md`](../specs/cli-daemon-and-config-contract.md), and [`TESTING.md`](../../TESTING.md)
 
 | Task | Title | Summary | Status | Depends On |
 | --- | --- | --- | --- | --- |
@@ -87,7 +88,7 @@ Build the Go `1.27.5` CLI and daemon supervision foundation (`cmd/tether`, `inte
 
 Implement `internal/oauth` and `internal/mcp` conforming to [`docs/specs/oauth-funnel-and-mcp-tools.md`](../specs/oauth-funnel-and-mcp-tools.md) so Gemini Web, Desktop, and Mobile Custom Connected Apps (`+ Custom`) authenticate cleanly over Tailscale Funnel (`:8443`).
 
-**Detailed SOT:** [Tether v0.1.0 MVP execution dossier](../todo/TODO-TETHER-V010-MVP.md)
+**Canonical Outcomes:** [`docs/specs/oauth-funnel-and-mcp-tools.md`](../specs/oauth-funnel-and-mcp-tools.md) and [`docs/ops/daemon-funnel-and-oauth-runbook.md`](../ops/daemon-funnel-and-oauth-runbook.md)
 
 | Task | Title | Summary | Status | Depends On |
 | --- | --- | --- | --- | --- |
@@ -104,7 +105,7 @@ Implement `internal/oauth` and `internal/mcp` conforming to [`docs/specs/oauth-f
 
 Implement `internal/workspace` conforming to [`docs/specs/workspace-herdr-and-aquarium-bridge.md`](../specs/workspace-herdr-and-aquarium-bridge.md) for No-sandbox host file, terminal, `sorage` CLI, and Aquarium live-skill execution.
 
-**Detailed SOT:** [Tether v0.1.0 MVP execution dossier](../todo/TODO-TETHER-V010-MVP.md)
+**Canonical Outcomes:** [`docs/specs/workspace-herdr-and-aquarium-bridge.md`](../specs/workspace-herdr-and-aquarium-bridge.md) and [`docs/architecture/README.md`](../architecture/README.md)
 
 | Task | Title | Summary | Status | Depends On |
 | --- | --- | --- | --- | --- |
@@ -121,7 +122,7 @@ Implement `internal/workspace` conforming to [`docs/specs/workspace-herdr-and-aq
 
 Implement `internal/herdr` conforming to [`docs/specs/workspace-herdr-and-aquarium-bridge.md`](../specs/workspace-herdr-and-aquarium-bridge.md#3-dual-herdr-tui-default-and-herdr-core-hc-runtime-contract-internalherdr).
 
-**Detailed SOT:** [Tether v0.1.0 MVP execution dossier](../todo/TODO-TETHER-V010-MVP.md)
+**Canonical Outcomes:** [`docs/specs/workspace-herdr-and-aquarium-bridge.md`](../specs/workspace-herdr-and-aquarium-bridge.md) and [`ADR-0002`](../architecture-decision-records/0002-closed-oauth-pairing-dual-herdr-and-hybrid-aquarium.md)
 
 | Task | Title | Summary | Status | Depends On |
 | --- | --- | --- | --- | --- |
@@ -138,7 +139,7 @@ Implement `internal/herdr` conforming to [`docs/specs/workspace-herdr-and-aquari
 
 Implement `internal/room` conforming to [`docs/specs/rendezvous-room-protocol.md`](../specs/rendezvous-room-protocol.md), complete `tether room` UDS CLI and `skills/use-tether`, and qualify the integrated `v0.1.0` release candidate.
 
-**Detailed SOT:** [Tether v0.1.0 MVP execution dossier](../todo/TODO-TETHER-V010-MVP.md)
+**Canonical Outcomes:** [`docs/specs/rendezvous-room-protocol.md`](../specs/rendezvous-room-protocol.md), [`skills/use-tether/SKILL.md`](../../skills/use-tether/SKILL.md), and [`CHANGELOG.md`](../../CHANGELOG.md)
 
 | Task | Title | Summary | Status | Depends On |
 | --- | --- | --- | --- | --- |
@@ -153,7 +154,7 @@ Implement `internal/room` conforming to [`docs/specs/rendezvous-room-protocol.md
 
 Align `internal/herdr` and the five `herdr_*` MCP schemas with live upstream `herdr 0.9.5+` nested CLI grammar (supporting concurrent named TUI sessions such as `work-alpha` and `work-beta`, project-`cwd` `tab create` / `workspace create --no-focus` placement, fail-closed `HERDR_SESSION_REQUIRED` ambiguity detection, and composite `(session, pane_id)` ownership isolation) and live `hc 0.1.20+` positional CLI grammar (`Herdr.app` Desktop `default` session + `HC_SESSION` routing), unified under `herdr_list` (`runtime: "all"` default) behind a single `:8443` `tether` daemon.
 
-**Detailed SOT:** [Live multi-session herdr-tui and Herdr Desktop herdr-core execution dossier](../todo/TODO-TETHER-EPIC006-HERDR-MULTI-SESSION.md)
+**Canonical Outcomes:** [`docs/specs/workspace-herdr-and-aquarium-bridge.md`](../specs/workspace-herdr-and-aquarium-bridge.md), [`docs/specs/oauth-funnel-and-mcp-tools.md`](../specs/oauth-funnel-and-mcp-tools.md), and [`skills/use-tether/SKILL.md`](../../skills/use-tether/SKILL.md)
 
 | Task | Title | Summary | Status | Depends On |
 | --- | --- | --- | --- | --- |
@@ -169,7 +170,7 @@ Align `internal/herdr` and the five `herdr_*` MCP schemas with live upstream `he
 
 Deliver an interactive `tether init` onboarding and re-configuration wizard with pure-Go `Tab` directory completion for multi-directory `workspace_roots`, automatic `tailscale funnel` lifecycle and safe port switching (`443` / `8443` / `10000` with `Gul` port-collision protection), and macOS `launchd` LaunchAgent (`xyz.rootkernel.tether`) boot/login auto-start coordinated with `tether daemon install|uninstall|start|stop|restart`.
 
-**Detailed SOT:** [Interactive tether init, macOS launchd auto-start, and managed Tailscale Funnel execution dossier](../todo/TODO-TETHER-EPIC007-INIT-LAUNCHD-FUNNEL.md)
+**Canonical Outcomes:** [`docs/specs/cli-daemon-and-config-contract.md`](../specs/cli-daemon-and-config-contract.md), [`docs/ops/daemon-funnel-and-oauth-runbook.md`](../ops/daemon-funnel-and-oauth-runbook.md), [`README.md`](../../README.md), and [`README.ko.md`](../../README.ko.md)
 
 | Task | Title | Summary | Status | Depends On |
 | --- | --- | --- | --- | --- |
@@ -192,3 +193,22 @@ Improve Turn-0 eager-load matching and reduce deferred-tool (`expand_tools`) rou
 | TASK-030 | Enrich MCP `initialize` discovery instructions/titles and front-load budget-bounded 12-tool catalog descriptions | Populate standard MCP (`2025-06-18` / `2025-11-25`) `InitializeResult.instructions`, `serverInfo.title`, and top-level `Tool.title` in `internal/mcp`, front-load high-signal domain triggers (`macOS`/local Mac Git repos, `Sorage` Handoffs/Memos/`architect`, `Herdr` `tui`/`core`/`hc` + coding harnesses, `Aquarium` skills + `gaori`/`mulgae`/`tide`/`seachart`, Rendezvous `room` debates) across `Catalog()`, and enforce Tether's 16 KiB `tools/list` JSON payload budget. | Completed | TASK-006; TASK-029 |
 | TASK-031 | Upgrade canonical `tether-aquarium` Gemini User Skill template for parallel deferred expansion and repair bridge spec schema drift | Broaden `tether-aquarium` frontmatter `description` triggers beyond explicit `"Tether"` mentions, guide Turn-1 parallel `expand_tools` + `expand_skills` expansion only for unloaded targets (with sequential fallback when batching is unavailable), reconcile stale `fs_list`/`argv`/`path` references across `docs/specs/workspace-herdr-and-aquarium-bridge.md` (§2 prose and §4 template) and `ADR-0002`, and specify safe single-quoted `/bin/zsh -lc` argument handling for `sorage fetch` `localPath` reads. | Completed | TASK-018; TASK-030 |
 | TASK-032 | Qualify MCP discovery contracts across test tiers and promote Gemini Web & App fast-load specs, runbook, and READMEs | Add Ginkgo/Gomega unit/integration and `pytest` E2E assertions for `initialize` and `tools/list` discovery metadata and Tether's 16 KiB catalog budget passing `make test` + `make test-deploy` (`tide check --cli`), and promote AS-IS updates (including Gemini Connected Apps metadata cache refresh notes) across `docs/specs/*`, `docs/ops/daemon-funnel-and-oauth-runbook.md`, `README.md`, and `README.ko.md`. | Completed | TASK-030; TASK-031 |
+
+## EPIC-009: Unify on Single `herdr-core` Runtime, `[C]` Non-Focus Agent Panes, and 5-Mode `Sorage` Orchestration
+
+**Status:** `Planned`
+
+**Target Release:** `v0.1.0`
+
+**Depends On:** EPIC-004; EPIC-006; EPIC-007; EPIC-008
+
+Retire legacy `herdr-tui` (`internal/herdr/tui.go`) and stateful ownership-ledger (`internal/herdr/ledger.go`) complexity in favor of stateless single-runtime `herdr-core` (`hc 0.1.23+`) terminal management backed by a non-starting `AF_UNIX` JSON-RPC 2.0 (`hello` -> `server.status`) readiness probe, `[C] <role>-<id>` <-> `c-<role>-<id>` (`<= 32`-char) non-focus `Herdr.app` Space/Tab adoption, strict label-only `subagent_pane=1` / `owner=tether` visibility, and optional read-only `airlock.sock` `TAKEOVER_LOCKED` advisory checks, while upgrading `skills/use-tether` and the canonical `tether-aquarium` Gemini User Skill template to 25s-bounded 5-Mode `Tether × Sorage` (`Channel` / `Exchange` / `Handoff` / `Memo` / `Room`) orchestration with 2-tier `[ORCHESTRATOR: Gemini Architect]` vs. `[MASTER APPROVAL RELAY]` provenance ahead of Sync Window 1's first official `tether v0.1.0` tag.
+
+**Detailed SOT:** [Single herdr-core runtime, [C] non-focus agent panes, and 5-Mode Sorage orchestration execution dossier](../todo/TODO-HERDR-CORE-C-PREFIX-AND-SORAGE-ORCHESTRATION.md)
+
+| Task | Title | Summary | Status | Depends On |
+| --- | --- | --- | --- | --- |
+| TASK-033 | Retire `herdr-tui` adapter, ownership file ledger, and dual-runtime wizard prompts while preserving seamless `config.yaml` upgrades | Delete `internal/herdr/{tui,ledger}.go` and `TETHER_HERDR_BIN` test fixtures, remove `"tui"`/`"all"` runtime branches across `internal/{config,cli,herdr,mcp,tide}` and update `internal/app` constructor wiring (retaining mandatory `HERDR_*` env scrubbing in `internal/domain`, renaming `internal/tide/tide.go` capability `"herdr-dual-bridge/v1"` -> `"herdr-core-bridge/v1"`, collapsing `internal/cli/init_cmd.go` from 5 to 4 steps, and silently ignoring deprecated `default_runtime` / `tui_session` keys on `ParseFlatYAML()` reads), and keep the 12-tool MCP catalog `<= 16 KiB`. | Planned | TASK-029; TASK-032 |
+| TASK-034 | Implement non-starting `AF_UNIX` `herdr-core` readiness probe, `[C] <role>-<id>` non-focus `Herdr.app` Space/Tab adoption, and `airlock.sock` takeover guard | Add `internal/herdr/core_probe.go` (`AF_UNIX` JSON-RPC 2.0 `hello` -> `server.status` matching `probe_herdr_core.py` 5-level socket precedence), enforce `[C] <role>-<id>` <-> `c-<role>-<id>` (`<= 32` chars, `<role>=tether` default, `c-ex-<short8>`) normalization with headless-safe `Herdr.app` Space/Tab adoption and bounded `tab.rename`/`pane.rename`, scope `isAquariumAgentPane` strictly to `subagent_pane=1` / `owner=tether` labels, and add bounded (`<= 200ms`) read-only `GET /api/v1/panes/core:<session>:<addr>` `TAKEOVER_LOCKED` checks on `${AIRLOCK_HOME:-${ROOT_KERNEL_HOME:-~/.root-kernel}/airlock}/run/airlock.sock` (*Absence Never Blocks*). | Planned | TASK-033 |
+| TASK-035 | Upgrade paired `use-tether` skill and canonical `tether-aquarium` router to 5-Mode `Sorage` orchestration and 2-tier provenance | Update `skills/use-tether/` (`tide-tree-sha256/v1` parity) and the canonical `tether-aquarium` Gemini User Skill template for Mode 1 Direct (`[C] rev-<id>`), Mode 2 Level-1 `Sorage Channel` (`--wait --timeout 25`, `timeout_sec: 30`, `$report-channel`/`$use-sorage` interop), Mode 3 `Sorage Exchange` (`[C] ex-<short8>` `--stdin-lifetime` keeper, 1-time `claimId` capture, `--pause-version`/`--confirm` resume across `active`/`paused`/`completed`), Mode 4 `Handoff`/`Memo`, Mode 5 Rendezvous `Room`, and `[ORCHESTRATOR: Gemini Architect]` vs. `[MASTER APPROVAL RELAY]` provenance. | Planned | TASK-034 |
+| TASK-036 | Qualify single-core `[C]` and `airlock`-lock suites across 3-tier verification gates and promote AS-IS specifications, ADR, runbook, and READMEs | Pass `make test`, `make test-deploy` (`TMPDIR=/tmp tide check ./bin/tether --cli --source-root .`), and `make test-release`, author a new ADR superseding dual-Herdr clauses of `ADR-0002`, and synchronize `AGENTS.md` (`<= 12,288` B), `internal/AGENTS.md`, `TESTING.md`, `docs/architecture/README.md`, `docs/specs/*`, `docs/ops/daemon-funnel-and-oauth-runbook.md` (Procedure E), `README.md`, `README.ko.md`, and `CHANGELOG.md` (`v0.1.0 - Unreleased`). | Planned | TASK-034; TASK-035 |
