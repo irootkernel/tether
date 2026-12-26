@@ -1,2 +1,2 @@
-// Package herdr implements the dual herdr-tui (default, --no-focus, ownership ledger) and herdr-core (hc, --label owner=tether) terminal runtime adapters.
+// Package herdr implements the unified herdr-core (hc, --label owner=tether) terminal runtime adapter.
 package herdr

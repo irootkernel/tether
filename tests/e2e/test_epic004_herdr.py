@@ -1,4 +1,4 @@
-"""Black-box E2E tests for EPIC-004 & EPIC-006 multi-session herdr-tui (0.9.5+) and Herdr Desktop herdr-core (hc 0.1.20+) adapters."""
+"""Black-box E2E tests for unified herdr-core (hc 0.1.20+) adapter."""
 
 from __future__ import annotations
 
@@ -20,25 +20,27 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def _build_fake_herdr_bins(out_dir: Path) -> tuple[Path, Path]:
+def _build_fake_hc_bin(out_dir: Path) -> Path:
     env = os.environ.copy()
     env.update(GOTOOLCHAIN="local", GOPROXY="off", GOSUMDB="off")
-    fake_herdr = out_dir / "fake-herdr"
     fake_hc = out_dir / "fake-hc"
-    for out_bin, pkg in [
-        (fake_herdr, "./tests/integration/fakebins/herdr"),
-        (fake_hc, "./tests/integration/fakebins/hc"),
-    ]:
-        proc = subprocess.run(
-            ["go", "build", "-trimpath", "-o", str(out_bin), pkg],
-            cwd=REPO_ROOT,
-            env=env,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        assert proc.returncode == 0, proc.stderr
-    return fake_herdr, fake_hc
+    proc = subprocess.run(
+        [
+            "go",
+            "build",
+            "-trimpath",
+            "-o",
+            str(fake_hc),
+            "./tests/integration/fakebins/hc",
+        ],
+        cwd=REPO_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    return fake_hc
 
 
 def _run_cli(
@@ -136,21 +138,18 @@ def _mcp_call(base: str, token: str, name: str, arguments: dict) -> dict:
         return json.loads(resp.read().decode("utf-8"))["result"]
 
 
-def test_epic004_dual_herdr_tui_and_core_survive_daemon_restart(
+def test_herdr_core_survives_daemon_restart_and_rejects_legacy_runtimes(
     tether_bin: Path, short_tether_home: Path, tmp_path: Path
 ) -> None:
-    fake_herdr, fake_hc = _build_fake_herdr_bins(tmp_path)
+    fake_hc = _build_fake_hc_bin(tmp_path)
     ws_root = tmp_path / "ws"
     repo_dir = ws_root / "tether"
     (repo_dir / ".git").mkdir(parents=True)
     (repo_dir / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
 
-    herdr_state = tmp_path / "herdr_state.json"
     hc_state = tmp_path / "hc_state.json"
     extra_env = {
-        "TETHER_HERDR_BIN": str(fake_herdr),
         "TETHER_HC_BIN": str(fake_hc),
-        "FAKE_HERDR_STATE": str(herdr_state),
         "FAKE_HC_STATE": str(hc_state),
         "HERDR_PANE_ID": "caller-pane-99",
     }
@@ -160,7 +159,8 @@ def test_epic004_dual_herdr_tui_and_core_survive_daemon_restart(
     cfg.write_text(
         cfg.read_text(encoding="utf-8").replace(
             'workspace_roots: ""', f'workspace_roots: "{ws_root}"'
-        ),
+        )
+        + 'default_runtime: "tui"\ntui_session: "legacy"\n',
         encoding="utf-8",
     )
 
@@ -176,42 +176,32 @@ def test_epic004_dual_herdr_tui_and_core_survive_daemon_restart(
     try:
         token = _pair_and_get_token(tether_bin, short_tether_home, base, extra_env)
 
-        # Because both tui:default and core:default are live, omitting runtime+session fails closed!
-        ambig_open = _mcp_call(base, token, "herdr_open", {"workspace": "tether"})
-        assert ambig_open["isError"] is True
-        assert (
-            ambig_open["structuredContent"]["error"]["code"] == "HERDR_SESSION_REQUIRED"
-        )
+        for bad_rt in ("tui", "all", "bogus"):
+            rej = _mcp_call(
+                base,
+                token,
+                "herdr_open",
+                {"runtime": bad_rt, "workspace": "tether"},
+            )
+            assert rej["isError"] is True
+            assert rej["structuredContent"]["error"]["code"] == "UNSUPPORTED_RUNTIME"
 
-        tui_open = _mcp_call(
-            base,
-            token,
-            "herdr_open",
-            {
-                "runtime": "tui",
-                "workspace": "tether",
-                "name": "tui-job",
-                "command": "make test",
-            },
-        )
-        assert tui_open["isError"] is False
-        tui_id = tui_open["structuredContent"]["target"]
-
+        # Default (omitted runtime) routes directly to herdr-core (hc).
         core_open = _mcp_call(
             base,
             token,
             "herdr_open",
             {
-                "runtime": "core",
                 "workspace": "tether",
                 "name": "core-job",
                 "command": "make build",
             },
         )
         assert core_open["isError"] is False
+        assert core_open["structuredContent"]["runtime"] == "core"
         core_id = core_open["structuredContent"]["target"]
 
-        # Restart tether daemon and confirm both panes remain alive and owned!
+        # Restart tether daemon and confirm the terminal remains alive and owned.
         restart = _run_cli(
             tether_bin,
             ["daemon", "restart", "--listen-addr", "127.0.0.1:0", "--json"],
@@ -221,171 +211,29 @@ def test_epic004_dual_herdr_tui_and_core_survive_daemon_restart(
         assert restart.returncode == 0, restart.stderr
         base = "http" + f"://{json.loads(restart.stdout)['data']['listen_addr']}"
 
-        unified_list = _mcp_call(base, token, "herdr_list", {})
-        assert unified_list["structuredContent"]["runtime"] == "all"
-        assert len(unified_list["structuredContent"]["panes"]) == 2
-
-        tui_list = _mcp_call(base, token, "herdr_list", {"runtime": "tui"})
-        assert tui_list["structuredContent"]["panes"][0]["target"] == tui_id
-        assert tui_list["structuredContent"]["panes"][0]["owned_by_tether"] is True
-
-        core_list = _mcp_call(base, token, "herdr_list", {"runtime": "core"})
+        core_list = _mcp_call(base, token, "herdr_list", {})
+        assert core_list["isError"] is False
+        assert core_list["structuredContent"]["runtime"] == "core"
+        assert len(core_list["structuredContent"]["panes"]) == 1
         assert core_list["structuredContent"]["panes"][0]["target"] == core_id
         assert core_list["structuredContent"]["panes"][0]["owned_by_tether"] is True
 
-        # Verify HERDR_PANE_ID was scrubbed before reaching fake-herdr.
-        recorded_herdr = json.loads(herdr_state.read_text(encoding="utf-8"))
-        for inv in recorded_herdr["invocations"]:
-            assert "HERDR_PANE_ID" not in inv["env"]
-    finally:
-        _run_cli(tether_bin, ["daemon", "stop", "--json"], short_tether_home, extra_env)
-
-
-def test_epic006_multi_session_tui_workspace_matching_and_desktop_core_isolation(
-    tether_bin: Path, short_tether_home: Path, tmp_path: Path
-) -> None:
-    fake_herdr, fake_hc = _build_fake_herdr_bins(tmp_path)
-    ws_root = tmp_path / "ws"
-    for slug in ("tether", "aquarium"):
-        repo_dir = ws_root / slug
-        (repo_dir / ".git").mkdir(parents=True)
-        (repo_dir / ".git" / "HEAD").write_text(
-            "ref: refs/heads/main\n", encoding="utf-8"
-        )
-
-    herdr_state = tmp_path / "herdr_multi_state.json"
-    hc_state = tmp_path / "hc_multi_state.json"
-    extra_env = {
-        "TETHER_HERDR_BIN": str(fake_herdr),
-        "TETHER_HC_BIN": str(fake_hc),
-        "FAKE_HERDR_STATE": str(herdr_state),
-        "FAKE_HERDR_SESSIONS": "work-alpha,work-beta",
-        "FAKE_HC_STATE": str(hc_state),
-    }
-
-    _run_cli(tether_bin, ["config", "init", "--json"], short_tether_home, extra_env)
-    cfg = short_tether_home / "config.yaml"
-    cfg.write_text(
-        cfg.read_text(encoding="utf-8").replace(
-            'workspace_roots: ""', f'workspace_roots: "{ws_root}"'
-        ),
-        encoding="utf-8",
-    )
-
-    start = _run_cli(
-        tether_bin,
-        ["daemon", "start", "--listen-addr", "127.0.0.1:0", "--json"],
-        short_tether_home,
-        extra_env,
-    )
-    assert start.returncode == 0, start.stderr
-    base = "http" + f"://{json.loads(start.stdout)['data']['listen_addr']}"
-
-    try:
-        token = _pair_and_get_token(tether_bin, short_tether_home, base, extra_env)
-
-        # 1. Omitting session on runtime="tui" with work-alpha + work-beta returns HERDR_SESSION_REQUIRED.
-        tui_ambig = _mcp_call(
-            base, token, "herdr_open", {"runtime": "tui", "workspace": "tether"}
-        )
-        assert tui_ambig["isError"] is True
-        assert (
-            tui_ambig["structuredContent"]["error"]["code"] == "HERDR_SESSION_REQUIRED"
-        )
-        assert set(tui_ambig["structuredContent"]["error"]["sessions"]) == {
-            "work-alpha",
-            "work-beta",
-        }
-
-        # 2. First open in work-alpha creates dedicated workspace w1; second open for same repo creates tab w1:t2 in w1;
-        #    opening a different repo ("aquarium") in work-alpha creates dedicated workspace w2 instead of polluting w1!
-        aq_open1 = _mcp_call(
-            base,
-            token,
-            "herdr_open",
-            {
-                "runtime": "tui",
-                "session": "work-alpha",
-                "workspace": "tether",
-                "name": "tether-main",
-                "command": "echo ready",
-            },
-        )
-        assert aq_open1["isError"] is False
-        assert aq_open1["structuredContent"]["target"] == "w1:p1"
-        assert aq_open1["structuredContent"]["workspace_id"] == "w1"
-
-        aq_open2 = _mcp_call(
-            base,
-            token,
-            "herdr_open",
-            {
-                "runtime": "tui",
-                "session": "work-alpha",
-                "workspace": "tether",
-                "name": "tether-tab2",
-            },
-        )
-        assert aq_open2["isError"] is False
-        assert aq_open2["structuredContent"]["workspace_id"] == "w1"
-        assert aq_open2["structuredContent"]["target"] == "w1:p2"
-
-        aq_other_repo = _mcp_call(
-            base,
-            token,
-            "herdr_open",
-            {
-                "runtime": "tui",
-                "session": "work-alpha",
-                "workspace": "aquarium",
-                "name": "aquarium-ws",
-            },
-        )
-        assert aq_other_repo["isError"] is False
-        assert aq_other_repo["structuredContent"]["workspace_id"] == "w2"
-
-        # 3. Open Desktop Core terminal ("default") and verify unified herdr_list returns all 3 sessions and 4 panes.
-        desktop_open = _mcp_call(
-            base,
-            token,
-            "herdr_open",
-            {
-                "runtime": "core",
-                "workspace": "tether",
-                "name": "desktop-worker",
-                "command": "make test",
-            },
-        )
-        assert desktop_open["isError"] is False
-        assert desktop_open["structuredContent"]["session"] == "default"
-
-        all_list = _mcp_call(base, token, "herdr_list", {})
-        assert all_list["isError"] is False
-        sessions = {
-            (s["runtime"], s["session"])
-            for s in all_list["structuredContent"]["sessions"]
-        }
-        assert sessions == {
-            ("tui", "work-alpha"),
-            ("tui", "work-beta"),
-            ("core", "default"),
-        }
-        assert len(all_list["structuredContent"]["panes"]) == 4
-
-        # 4. Multiline herdr_send delivers both lines cleanly via bracketed-paste send-text + send-keys enter.
-        send_multi = _mcp_call(
+        send_res = _mcp_call(
             base,
             token,
             "herdr_send",
-            {
-                "runtime": "tui",
-                "session": "work-alpha",
-                "target": "w1:p1",
-                "input": "prompt line 1\nprompt line 2",
-                "wait": True,
-            },
+            {"target": core_id, "input": "echo hello", "wait": True},
         )
-        assert send_multi["isError"] is False
-        assert "prompt line 2" in send_multi["structuredContent"]["scrollback"]["lines"]
+        assert send_res["isError"] is False
+        assert "echo hello" in send_res["structuredContent"]["scrollback"]["lines"]
+
+        close_res = _mcp_call(base, token, "herdr_close", {"target": core_id})
+        assert close_res["isError"] is False
+        assert close_res["structuredContent"]["closed"] is True
+
+        # Verify HERDR_PANE_ID was scrubbed before reaching fake-hc.
+        recorded_hc = json.loads(hc_state.read_text(encoding="utf-8"))
+        for inv in recorded_hc["invocations"]:
+            assert "HERDR_PANE_ID" not in inv["env"]
     finally:
         _run_cli(tether_bin, ["daemon", "stop", "--json"], short_tether_home, extra_env)

@@ -60,7 +60,6 @@ func LogsDir(home string) string           { return filepath.Join(home, "logs") 
 func AuditLogPath(home string) string      { return filepath.Join(home, "logs", "audit.jsonl") }
 func RoomsLogDir(home string) string       { return filepath.Join(home, "logs", "rooms") }
 func StateDir(home string) string          { return filepath.Join(home, "state") }
-func HerdrLedgerPath(home string) string   { return filepath.Join(home, "state", "herdr-owned.json") }
 
 // ValidateSocketBudget verifies `<TETHER_HOME>/run/tether.sock` fits within the 103-byte macOS sun_path limit.
 func ValidateSocketBudget(home string) (string, int, error) {
@@ -132,7 +131,6 @@ func VerifyHomeReadOnly(home string) error {
 		LockPath(home),
 		PIDPath(home),
 		SocketPath(home),
-		HerdrLedgerPath(home),
 	}
 	for _, f := range knownFiles {
 		ffi, err := os.Lstat(f)

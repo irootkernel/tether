@@ -28,8 +28,6 @@ var _ = Describe("Daemon UDS/loopback listeners, flock exclusivity, and subproce
 			switch k {
 			case "TETHER_HOME":
 				return home
-			case "TETHER_HERDR_BIN":
-				return fakeHerdrBin
 			case "TETHER_HC_BIN":
 				return fakeHCBin
 			default:
@@ -98,19 +96,13 @@ var _ = Describe("Daemon UDS/loopback listeners, flock exclusivity, and subproce
 		Expect(afterStop.ServiceState).To(Equal("stopped"))
 	})
 
-	It("executes 1x-compiled fake-herdr and fake-hc binaries and rejects deprecated v0.1.0 flat verbs", func() {
+	It("executes 1x-compiled fake-hc binary and rejects deprecated v0.1.0 flat verbs", func() {
 		stateDir := newShortHome()
 		Expect(os.MkdirAll(stateDir, 0o700)).To(Succeed())
 
-		herdrCmd := exec.Command(fakeHerdrBin, "session", "list", "--json")
-		herdrCmd.Env = append(os.Environ(), "FAKE_HERDR_STATE="+stateDir+"/herdr.json")
-		out, err := herdrCmd.CombinedOutput()
-		Expect(err).NotTo(HaveOccurred(), string(out))
-		Expect(exec.Command(fakeHerdrBin, "list", "--json").Run()).To(HaveOccurred())
-
 		hcCmd := exec.Command(fakeHCBin, "ls", "--json")
 		hcCmd.Env = append(os.Environ(), "FAKE_HC_STATE="+stateDir+"/hc.json")
-		out, err = hcCmd.CombinedOutput()
+		out, err := hcCmd.CombinedOutput()
 		Expect(err).NotTo(HaveOccurred(), string(out))
 		Expect(exec.Command(fakeHCBin, "list", "--json").Run()).To(HaveOccurred())
 	})
@@ -139,8 +131,6 @@ var _ = Describe("Daemon UDS/loopback listeners, flock exclusivity, and subproce
 
 		inputs := strings.Join([]string{
 			realWS,
-			"",
-			"",
 			"",
 			"",
 			"",

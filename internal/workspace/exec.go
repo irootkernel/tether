@@ -82,6 +82,7 @@ func (m *Manager) BuildLoginEnv(authorizeCommit bool) []string {
 		preferred = append(preferred,
 			filepath.Join(home, ".local", "share", "mise", "shims"),
 			filepath.Join(home, ".local", "bin"),
+			filepath.Join(home, "go", "bin"),
 		)
 	}
 	preferred = append(preferred, "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin")

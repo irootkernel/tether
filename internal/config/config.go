@@ -7,7 +7,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 )
@@ -15,12 +14,9 @@ import (
 const (
 	DefaultListenAddr         = "127.0.0.1:47502"
 	DefaultFunnelPort         = 8443
-	DefaultRuntime            = "tui"
 	DefaultScrollbackLines    = 500
 	DefaultAuditRetentionDays = 14
 )
-
-var sessionSlugRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$`)
 
 // Config holds the strict flat `<TETHER_HOME>/config.yaml` schema.
 type Config struct {
@@ -28,8 +24,6 @@ type Config struct {
 	FunnelPort         int    `json:"funnel_port"`
 	PublicBaseURL      string `json:"public_base_url"`
 	WorkspaceRoots     string `json:"workspace_roots"`
-	DefaultRuntime     string `json:"default_runtime"`
-	TUISession         string `json:"tui_session"`
 	AquariumPluginRoot string `json:"aquarium_plugin_root"`
 	ScrollbackLines    int    `json:"scrollback_lines"`
 	AuditRetentionDays int    `json:"audit_retention_days"`
@@ -42,8 +36,6 @@ func Default() Config {
 		FunnelPort:         DefaultFunnelPort,
 		PublicBaseURL:      "",
 		WorkspaceRoots:     "",
-		DefaultRuntime:     DefaultRuntime,
-		TUISession:         "",
 		AquariumPluginRoot: "",
 		ScrollbackLines:    DefaultScrollbackLines,
 		AuditRetentionDays: DefaultAuditRetentionDays,
@@ -105,12 +97,6 @@ func (c Config) Validate() error {
 	if _, err := c.SplitWorkspaceRoots(); err != nil {
 		return err
 	}
-	if c.DefaultRuntime != "tui" && c.DefaultRuntime != "core" {
-		return fmt.Errorf("default_runtime must be \"tui\" or \"core\" (got %q)", c.DefaultRuntime)
-	}
-	if c.TUISession != "" && !sessionSlugRe.MatchString(c.TUISession) {
-		return fmt.Errorf("tui_session %q must match ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$", c.TUISession)
-	}
 	if c.AquariumPluginRoot != "" && !filepath.IsAbs(c.AquariumPluginRoot) {
 		return fmt.Errorf("aquarium_plugin_root %q must be empty or an absolute path", c.AquariumPluginRoot)
 	}
@@ -130,8 +116,6 @@ func (c Config) FormatFlatYAML() string {
 	_, _ = fmt.Fprintf(&b, "funnel_port: %d\n", c.FunnelPort)
 	_, _ = fmt.Fprintf(&b, "public_base_url: %s\n", strconv.Quote(c.PublicBaseURL))
 	_, _ = fmt.Fprintf(&b, "workspace_roots: %s\n", strconv.Quote(c.WorkspaceRoots))
-	_, _ = fmt.Fprintf(&b, "default_runtime: %s\n", strconv.Quote(c.DefaultRuntime))
-	_, _ = fmt.Fprintf(&b, "tui_session: %s\n", strconv.Quote(c.TUISession))
 	_, _ = fmt.Fprintf(&b, "aquarium_plugin_root: %s\n", strconv.Quote(c.AquariumPluginRoot))
 	_, _ = fmt.Fprintf(&b, "scrollback_lines: %d\n", c.ScrollbackLines)
 	_, _ = fmt.Fprintf(&b, "audit_retention_days: %d\n", c.AuditRetentionDays)
@@ -181,10 +165,8 @@ func ParseFlatYAML(data []byte) (Config, error) {
 			cfg.PublicBaseURL = strings.TrimRight(valStr, "/")
 		case "workspace_roots":
 			cfg.WorkspaceRoots = valStr
-		case "default_runtime":
-			cfg.DefaultRuntime = valStr
-		case "tui_session":
-			cfg.TUISession = valStr
+		case "default_runtime", "tui_session":
+			// Deprecated legacy keys accepted and ignored for seamless config.yaml upgrades.
 		case "aquarium_plugin_root":
 			if valStr != "" {
 				cfg.AquariumPluginRoot = filepath.Clean(valStr)

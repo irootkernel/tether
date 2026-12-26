@@ -17,10 +17,9 @@ func TestIntegration(t *testing.T) {
 }
 
 var (
-	suiteBinDir  string
-	fakeHerdrBin string
-	fakeHCBin    string
-	anyFailed    bool
+	suiteBinDir string
+	fakeHCBin   string
+	anyFailed   bool
 )
 
 var _ = BeforeSuite(func() {
@@ -28,20 +27,11 @@ var _ = BeforeSuite(func() {
 	suiteBinDir, err = os.MkdirTemp("/tmp", "tt-intbin-*")
 	Expect(err).NotTo(HaveOccurred())
 
-	fakeHerdrBin = filepath.Join(suiteBinDir, "fake-herdr")
 	fakeHCBin = filepath.Join(suiteBinDir, "fake-hc")
 
-	for _, target := range []struct {
-		out string
-		pkg string
-	}{
-		{fakeHerdrBin, "./fakebins/herdr"},
-		{fakeHCBin, "./fakebins/hc"},
-	} {
-		cmd := exec.Command("go", "build", "-trimpath", "-o", target.out, target.pkg)
-		out, buildErr := cmd.CombinedOutput()
-		Expect(buildErr).NotTo(HaveOccurred(), "build %s failed:\n%s", target.pkg, string(out))
-	}
+	cmd := exec.Command("go", "build", "-trimpath", "-o", fakeHCBin, "./fakebins/hc")
+	out, buildErr := cmd.CombinedOutput()
+	Expect(buildErr).NotTo(HaveOccurred(), "build ./fakebins/hc failed:\n%s", string(out))
 })
 
 var _ = AfterSuite(func() {

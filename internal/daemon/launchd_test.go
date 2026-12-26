@@ -20,7 +20,7 @@ var _ = Describe("macOS launchd LaunchAgent plist generation and isolation", fun
 		plistBytes := daemon.BuildLaunchAgentPlist("/Users/demo/.local/bin/tether", homeA, userHome)
 		plistStr := string(plistBytes)
 		Expect(plistStr).To(ContainSubstring("<string>xyz.rootkernel.tether</string>"))
-		Expect(plistStr).To(ContainSubstring("/Users/demo/.local/share/mise/shims:/Users/demo/.local/bin:/opt/homebrew/bin"))
+		Expect(plistStr).To(ContainSubstring("/Users/demo/.local/share/mise/shims:/Users/demo/.local/bin:/Users/demo/go/bin:/opt/homebrew/bin"))
 		Expect(plistStr).To(ContainSubstring("<key>KeepAlive</key>\n  <true/>"))
 
 		plistPath := filepath.Join(launchDir, daemon.LaunchAgentPlistFilename)

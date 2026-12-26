@@ -3,6 +3,7 @@ package mcp_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 
 	"tether/internal/config"
+	"tether/internal/herdr"
 	"tether/internal/mcp"
 	"tether/internal/workspace"
 )
@@ -104,11 +106,11 @@ var _ = Describe("Streamable HTTP MCP server, bearer auth, and 12-tool catalog",
 			{"fs_read", true, false, true, false, []string{"Mac", "macOS", "directory", "workspace_roots"}},
 			{"fs_edit", false, false, false, false, []string{"Mac", "macOS", "atomically", "workspace_roots"}},
 			{"term_exec", false, true, false, false, []string{"/bin/zsh -lc", "Sorage", "handoff", "sorage", "gaori", "mulgae", "tide", "seachart", "task-commit"}},
-			{"herdr_list", true, false, true, false, []string{"Herdr", "herdr-tui", "Herdr Desktop", "herdr-core", "hc"}},
-			{"herdr_open", false, false, false, false, []string{"Herdr", "agy", "claude", "codex", "zcode", "--no-focus"}},
-			{"herdr_read", true, false, true, false, []string{"Herdr", "herdr-tui", "hc", "scrollback"}},
-			{"herdr_send", false, false, false, false, []string{"Herdr", "agy", "claude", "codex", "zcode"}},
-			{"herdr_close", false, true, false, false, []string{"Herdr", "allow_external"}},
+			{"herdr_list", true, false, true, false, []string{"Herdr", "herdr-core", "hc", "Herdr Desktop"}},
+			{"herdr_open", false, false, false, false, []string{"Herdr", "herdr-core", "hc", "agy", "claude", "codex", "zcode", "owner=tether"}},
+			{"herdr_read", true, false, true, false, []string{"Herdr", "herdr-core", "hc", "scrollback"}},
+			{"herdr_send", false, false, false, false, []string{"Herdr", "herdr-core", "hc", "agy", "claude", "codex", "zcode"}},
+			{"herdr_close", false, true, false, false, []string{"Herdr", "herdr-core", "hc", "allow_external"}},
 			{"aquarium_load", true, false, true, false, []string{"Aquarium", "SKILL markdown", "new-feature", "herdr-review", "task-commit", "epic-handler", "war-room"}},
 			{"room_turn", true, false, false, false, []string{"Rendezvous", "debate", "Gemini", "25s"}},
 			{"room_wait", true, false, true, false, []string{"Rendezvous", "Mac coding", "peer_thinking", "25s"}},
@@ -138,11 +140,11 @@ var _ = Describe("Streamable HTTP MCP server, bearer auth, and 12-tool catalog",
 			if strings.HasPrefix(tool.Name, "herdr_") {
 				props, _ := tool.InputSchema["properties"].(map[string]any)
 				Expect(props).To(HaveKey("session"))
-				if tool.Name == "herdr_list" {
-					rtProp, _ := props["runtime"].(map[string]any)
-					enumSlice, _ := rtProp["enum"].([]any)
-					Expect(enumSlice).To(HaveLen(3))
-					Expect(enumSlice[0]).To(Equal("all"))
+				rtProp, _ := props["runtime"].(map[string]any)
+				enumSlice, _ := rtProp["enum"].([]any)
+				Expect(enumSlice).To(Equal([]any{"core"}))
+				if tool.Name == "herdr_open" {
+					Expect(props).NotTo(HaveKey("workspace_id"))
 				}
 			}
 		}
@@ -173,5 +175,35 @@ var _ = Describe("Streamable HTTP MCP server, bearer auth, and 12-tool catalog",
 		Expect(rec.Code).To(Equal(http.StatusOK))
 		Expect(rec.Body.String()).To(ContainSubstring(`"isError":true`))
 		Expect(rec.Body.String()).To(ContainSubstring(`"WORKSPACE_NOT_CONFIGURED"`))
+	})
+
+	It("fails closed with UNSUPPORTED_RUNTIME on null or whitespace runtime args via MCP without invoking hc", func() {
+		srv := mcp.NewServer("0.1.0", func(h string) bool { return h == "Bearer ok" }, nil)
+		ws := workspace.NewManager(func() (config.Config, error) { return config.Default(), nil }, nil, nil)
+		hcCalls := 0
+		hd := herdr.NewManager(ws, func(string) string { return "/custom/hc" }, func(_ context.Context, _ string, _ []string, _ []string) ([]byte, []byte, error) {
+			hcCalls++
+			return nil, nil, errors.New("unexpected hc invocation")
+		})
+		mcp.RegisterDomainTools(srv, ws, hd, nil)
+
+		cases := []string{
+			`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"herdr_list","arguments":{"runtime":null}}}`,
+			`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"herdr_list","arguments":{"Runtime":null}}}`,
+			`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"herdr_open","arguments":{"runtime":" ","workspace":"tether"}}}`,
+			`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"herdr_read","arguments":{"runtime":" core ","target":"t3"}}}`,
+			`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"herdr_send","arguments":{"runtime":null,"target":"t3","input":"ls"}}}`,
+			`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"herdr_close","arguments":{"runtime":null,"target":"t3"}}}`,
+		}
+		for _, body := range cases {
+			req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(body))
+			req.Header.Set("Authorization", "Bearer ok")
+			rec := httptest.NewRecorder()
+			srv.ServeHTTP(rec, req)
+			Expect(rec.Code).To(Equal(http.StatusOK))
+			Expect(rec.Body.String()).To(ContainSubstring(`"isError":true`))
+			Expect(rec.Body.String()).To(ContainSubstring(`"UNSUPPORTED_RUNTIME"`))
+		}
+		Expect(hcCalls).To(Equal(0))
 	})
 })

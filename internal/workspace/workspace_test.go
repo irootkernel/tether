@@ -194,7 +194,8 @@ var _ = Describe("Two-tier workspace containment, task-commit guard, and Aquariu
 
 		_, err := mgr.TermExec(ctx, workspace.TermExecInput{Workspace: "roadmap-app", Command: `echo "git commit test"`})
 		Expect(err).NotTo(HaveOccurred())
-		Expect(strings.Join(lastReq.Env, "\n")).To(ContainSubstring("/Users/tester/.local/share/mise/shims"))
+		envStr := strings.Join(lastReq.Env, "\n")
+		Expect(envStr).To(ContainSubstring("/Users/tester/.local/share/mise/shims:/Users/tester/.local/bin:/Users/tester/go/bin:/opt/homebrew/bin"))
 
 		for _, blockedCmd := range []string{
 			`git commit -m "wip"`,

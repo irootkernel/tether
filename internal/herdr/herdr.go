@@ -16,8 +16,6 @@ import (
 )
 
 const (
-	RuntimeAll  = "all"
-	RuntimeTUI  = "tui"
 	RuntimeCore = "core"
 
 	DefaultSessionName = "default"
@@ -26,10 +24,9 @@ const (
 )
 
 var (
-	sessionSlugRe    = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$`)
-	tuiWorkspaceIDRe = regexp.MustCompile(`^w[0-9]+$`)
-	targetIDRe       = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$`)
-	coreNameSlugRe   = regexp.MustCompile(`^[a-z0-9_-]{1,32}$`)
+	sessionSlugRe  = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$`)
+	targetIDRe     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$`)
+	coreNameSlugRe = regexp.MustCompile(`^[a-z0-9_-]{1,32}$`)
 )
 
 func firstNonEmpty(values ...string) string {
@@ -50,17 +47,6 @@ func validateSession(raw string) (string, error) {
 		return "", domain.NewError("INVALID_ARGUMENTS", fmt.Sprintf("invalid session %q (must match ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$)", raw))
 	}
 	return s, nil
-}
-
-func validateTUIWorkspaceID(raw string) (string, error) {
-	id := strings.TrimSpace(raw)
-	if id == "" {
-		return "", nil
-	}
-	if !tuiWorkspaceIDRe.MatchString(id) {
-		return "", domain.NewError("INVALID_ARGUMENTS", fmt.Sprintf("invalid herdr-tui workspace_id %q (expected w<N>, e.g. \"w1\")", raw))
-	}
-	return id, nil
 }
 
 func validateTargetID(raw string) (string, error) {
@@ -103,7 +89,7 @@ func clampReadLines(requested int, cfg config.Config) int {
 	return lines
 }
 
-// SessionInfo summarizes one discovered herdr-tui or herdr-core session during `herdr_list`.
+// SessionInfo summarizes one discovered herdr-core session during `herdr_list`.
 type SessionInfo struct {
 	Runtime   string `json:"runtime"`
 	Session   string `json:"session"`
@@ -113,16 +99,13 @@ type SessionInfo struct {
 	Error     string `json:"error,omitempty"`
 }
 
-// PaneInfo normalizes a herdr-tui pane or herdr-core terminal entry.
+// PaneInfo normalizes a herdr-core terminal entry.
 type PaneInfo struct {
 	Target        string            `json:"target"`
 	Runtime       string            `json:"runtime"`
 	Session       string            `json:"session"`
-	WorkspaceID   string            `json:"workspace_id,omitempty"`
-	TabID         string            `json:"tab_id,omitempty"`
 	Name          string            `json:"name"`
 	CWD           string            `json:"cwd"`
-	ForegroundCWD string            `json:"foreground_cwd,omitempty"`
 	OSC7501       string            `json:"osc_7501,omitempty"`
 	Labels        map[string]string `json:"labels,omitempty"`
 	OwnedByTether bool              `json:"owned_by_tether"`
@@ -141,21 +124,19 @@ type ListPanesResult struct {
 	Panes    []PaneInfo    `json:"panes"`
 }
 
-// OpenPaneInput describes typed domain parameters for opening a pane/terminal.
+// OpenPaneInput describes typed domain parameters for opening a herdr-core terminal.
 type OpenPaneInput struct {
-	Runtime     string `json:"runtime"`
-	Session     string `json:"session"`
-	Workspace   string `json:"workspace"`
-	WorkspaceID string `json:"workspace_id"`
-	Name        string `json:"name"`
-	Command     string `json:"command"`
+	Runtime   string `json:"runtime"`
+	Session   string `json:"session"`
+	Workspace string `json:"workspace"`
+	Name      string `json:"name"`
+	Command   string `json:"command"`
 }
 
 // OpenRequest describes `Open` parameters after workspace resolution.
 type OpenRequest struct {
 	Session      string
 	WorkspaceDir string
-	WorkspaceID  string
 	Name         string
 	Command      string
 }
@@ -236,7 +217,7 @@ type CloseResult struct {
 	Closed  bool   `json:"closed"`
 }
 
-// Runtime abstracts `herdr-tui` (`herdr`) and `herdr-core` (`hc`) behind unified safety contracts.
+// Runtime abstracts `herdr-core` (`hc`) behind unified safety contracts.
 type Runtime interface {
 	Name() string
 	DiscoverActiveSessions(ctx context.Context, cfg config.Config) ([]string, error)
@@ -247,7 +228,7 @@ type Runtime interface {
 	Close(ctx context.Context, req CloseRequest, roots []string, cfg config.Config) (CloseResult, error)
 }
 
-// CLIRunner executes an external `herdr` or `hc` CLI invocation (injectable for pure in-memory unit tests).
+// CLIRunner executes an external `hc` CLI invocation (injectable for pure in-memory unit tests).
 type CLIRunner func(ctx context.Context, bin string, args []string, env []string) ([]byte, []byte, error)
 
 func defaultCLIRunner(ctx context.Context, bin string, args []string, env []string) ([]byte, []byte, error) {
@@ -330,60 +311,43 @@ func isBlockedOSCStatus(osc string) bool {
 	return s == "blocked" || strings.HasPrefix(s, "blocked:")
 }
 
-// Manager dispatches transport-neutral `herdr` operations across registered runtimes (`tui` default and `core`).
+// Manager dispatches transport-neutral `herdr` operations to the unified `herdr-core` (`hc`) runtime.
 type Manager struct {
-	wsPort   domain.WorkspacePort
-	getenv   func(string) string
-	runtimes map[string]Runtime
+	wsPort domain.WorkspacePort
+	getenv func(string) string
+	core   Runtime
 }
 
-// NewManager constructs a transport-independent Herdr domain service with herdr-tui (default) and herdr-core (hc).
-func NewManager(home string, wsPort domain.WorkspacePort, getenv func(string) string, runner CLIRunner, clock func() time.Time) *Manager {
+// NewManager constructs a transport-independent Herdr domain service backed by `herdr-core` (`hc`).
+func NewManager(wsPort domain.WorkspacePort, getenv func(string) string, runner CLIRunner) *Manager {
 	if getenv == nil {
 		getenv = os.Getenv
 	}
 	if runner == nil {
 		runner = defaultCLIRunner
 	}
-	ledger := NewLedger(home, clock)
-	tui := NewTUIRuntime(ledger, getenv, runner)
-	core := NewCoreRuntime(getenv, runner)
-
 	return &Manager{
 		wsPort: wsPort,
 		getenv: getenv,
-		runtimes: map[string]Runtime{
-			RuntimeTUI:  tui,
-			RuntimeCore: core,
-		},
+		core:   NewCoreRuntime(getenv, runner),
 	}
 }
 
-// RegisterRuntime adds or replaces a named herdr runtime adapter.
-func (m *Manager) RegisterRuntime(rt Runtime) {
-	m.runtimes[rt.Name()] = rt
+func normalizeRuntime(requested string) (string, error) {
+	if requested == "" {
+		return RuntimeCore, nil
+	}
+	if requested != RuntimeCore {
+		return "", domain.NewError("UNSUPPORTED_RUNTIME", fmt.Sprintf("unsupported herdr runtime %q (only \"core\" is supported)", requested))
+	}
+	return RuntimeCore, nil
 }
 
-func (m *Manager) selectRuntime(requested string, cfg config.Config) (Runtime, error) {
-	name := strings.TrimSpace(requested)
-	if name == "" {
-		name = cfg.DefaultRuntime
-	}
-	if name == "" {
-		name = RuntimeTUI
-	}
-	if name != RuntimeTUI && name != RuntimeCore {
-		return nil, domain.NewError("HERDR_INVALID_RUNTIME", fmt.Sprintf("unsupported herdr runtime %q (expected \"tui\" or \"core\")", name))
-	}
-	rt, ok := m.runtimes[name]
-	if !ok || rt == nil {
-		return nil, domain.NewError("HERDR_RUNTIME_UNAVAILABLE", fmt.Sprintf("herdr runtime %q is not enabled", name))
-	}
-	return rt, nil
-}
-
-// ListPanes lists workspace-scoped or tether-owned panes/terminals across runtimes (`runtime: "all"` default).
+// ListPanes lists workspace-scoped, agent, or tether-owned `herdr-core` terminals.
 func (m *Manager) ListPanes(ctx context.Context, in ListPanesInput) (ListPanesResult, error) {
+	if _, err := normalizeRuntime(in.Runtime); err != nil {
+		return ListPanesResult{}, err
+	}
 	session, err := validateSession(in.Session)
 	if err != nil {
 		return ListPanesResult{}, err
@@ -392,130 +356,29 @@ func (m *Manager) ListPanes(ctx context.Context, in ListPanesInput) (ListPanesRe
 	if err != nil {
 		return ListPanesResult{}, err
 	}
-
-	mode := strings.TrimSpace(in.Runtime)
-	if mode == "" {
-		mode = RuntimeAll
+	sessions, panes, err := m.core.List(ctx, session, roots, cfg)
+	if err != nil {
+		return ListPanesResult{}, err
 	}
-	if mode != RuntimeAll && mode != RuntimeTUI && mode != RuntimeCore {
-		return ListPanesResult{}, domain.NewError("HERDR_INVALID_RUNTIME", fmt.Sprintf("unsupported herdr runtime %q (expected \"all\", \"tui\", or \"core\")", mode))
+	if sessions == nil {
+		sessions = []SessionInfo{}
 	}
-
-	if mode != RuntimeAll {
-		rt, err := m.selectRuntime(mode, cfg)
-		if err != nil {
-			return ListPanesResult{}, err
-		}
-		sessions, panes, err := rt.List(ctx, session, roots, cfg)
-		if err != nil {
-			return ListPanesResult{}, err
-		}
-		if sessions == nil {
-			sessions = []SessionInfo{}
-		}
-		if panes == nil {
-			panes = []PaneInfo{}
-		}
-		return ListPanesResult{
-			Runtime:  rt.Name(),
-			Sessions: sessions,
-			Panes:    panes,
-		}, nil
-	}
-
-	var allSessions []SessionInfo
-	var allPanes []PaneInfo
-	for _, rtName := range []string{RuntimeTUI, RuntimeCore} {
-		rt, ok := m.runtimes[rtName]
-		if !ok || rt == nil {
-			continue
-		}
-		sessions, panes, listErr := rt.List(ctx, session, roots, cfg)
-		if listErr != nil {
-			fallbackSession := session
-			if fallbackSession == "" {
-				if rtName == RuntimeTUI {
-					fallbackSession = firstNonEmpty(cfg.TUISession, DefaultSessionName)
-				} else {
-					fallbackSession = firstNonEmpty(m.getenv("HC_SESSION"), DefaultSessionName)
-				}
-			}
-			allSessions = append(allSessions, SessionInfo{
-				Runtime:   rtName,
-				Session:   fallbackSession,
-				Reachable: false,
-				Error:     listErr.Error(),
-			})
-			continue
-		}
-		allSessions = append(allSessions, sessions...)
-		allPanes = append(allPanes, panes...)
-	}
-	if allSessions == nil {
-		allSessions = []SessionInfo{}
-	}
-	if allPanes == nil {
-		allPanes = []PaneInfo{}
+	if panes == nil {
+		panes = []PaneInfo{}
 	}
 	return ListPanesResult{
-		Runtime:  RuntimeAll,
-		Sessions: allSessions,
-		Panes:    allPanes,
+		Runtime:  RuntimeCore,
+		Sessions: sessions,
+		Panes:    panes,
 	}, nil
 }
 
-// resolveOpenTarget enforces fail-closed HERDR_SESSION_REQUIRED checks when runtime and session are left ambiguous across 2+ live environments.
-func (m *Manager) resolveOpenTarget(ctx context.Context, requestedRuntime, requestedSession string, cfg config.Config) (Runtime, string, error) {
-	reqRT := strings.TrimSpace(requestedRuntime)
-	defaultPinned := (firstNonEmpty(cfg.DefaultRuntime, RuntimeTUI) == RuntimeTUI && strings.TrimSpace(cfg.TUISession) != "") ||
-		(cfg.DefaultRuntime == RuntimeCore && strings.TrimSpace(m.getenv("HC_SESSION")) != "")
-
-	if reqRT == "" && requestedSession == "" && !defaultPinned {
-		var candidates []string
-		var soleRT Runtime
-		var soleSess string
-
-		for _, rtName := range []string{RuntimeTUI, RuntimeCore} {
-			rt, ok := m.runtimes[rtName]
-			if !ok || rt == nil {
-				continue
-			}
-			active, err := rt.DiscoverActiveSessions(ctx, cfg)
-			if err != nil {
-				continue
-			}
-			for _, s := range active {
-				candidates = append(candidates, rtName+":"+s)
-				soleRT = rt
-				soleSess = s
-			}
-		}
-		if len(candidates) >= 2 {
-			return nil, "", domain.NewErrorWithDetails(
-				"HERDR_SESSION_REQUIRED",
-				fmt.Sprintf("multiple active Herdr environments detected (%s); specify runtime and session explicitly", strings.Join(candidates, ", ")),
-				map[string]any{"candidates": candidates},
-			)
-		}
-		if len(candidates) == 1 && soleRT != nil {
-			return soleRT, soleSess, nil
-		}
-	}
-
-	rt, err := m.selectRuntime(reqRT, cfg)
-	if err != nil {
-		return nil, "", err
-	}
-	return rt, requestedSession, nil
-}
-
-// OpenPane opens a new tether-owned pane/terminal inside a resolved workspace.
+// OpenPane opens a new tether-owned `herdr-core` terminal inside a resolved workspace.
 func (m *Manager) OpenPane(ctx context.Context, in OpenPaneInput) (PaneInfo, error) {
-	session, err := validateSession(in.Session)
-	if err != nil {
+	if _, err := normalizeRuntime(in.Runtime); err != nil {
 		return PaneInfo{}, err
 	}
-	wsID, err := validateTUIWorkspaceID(in.WorkspaceID)
+	session, err := validateSession(in.Session)
 	if err != nil {
 		return PaneInfo{}, err
 	}
@@ -523,21 +386,19 @@ func (m *Manager) OpenPane(ctx context.Context, in OpenPaneInput) (PaneInfo, err
 	if err != nil {
 		return PaneInfo{}, err
 	}
-	rt, resolvedSession, err := m.resolveOpenTarget(ctx, in.Runtime, session, cfg)
-	if err != nil {
-		return PaneInfo{}, err
-	}
-	return rt.Open(ctx, OpenRequest{
-		Session:      resolvedSession,
+	return m.core.Open(ctx, OpenRequest{
+		Session:      session,
 		WorkspaceDir: wsDir,
-		WorkspaceID:  wsID,
 		Name:         in.Name,
 		Command:      in.Command,
 	}, roots, cfg)
 }
 
-// ReadPane reads bounded unwrapped scrollback from an explicit pane/terminal ID.
+// ReadPane reads bounded unwrapped scrollback from an explicit `herdr-core` terminal ID or name.
 func (m *Manager) ReadPane(ctx context.Context, in ReadPaneInput) (ReadResult, error) {
+	if _, err := normalizeRuntime(in.Runtime); err != nil {
+		return ReadResult{}, err
+	}
 	session, err := validateSession(in.Session)
 	if err != nil {
 		return ReadResult{}, err
@@ -550,19 +411,18 @@ func (m *Manager) ReadPane(ctx context.Context, in ReadPaneInput) (ReadResult, e
 	if err != nil {
 		return ReadResult{}, err
 	}
-	rt, err := m.selectRuntime(in.Runtime, cfg)
-	if err != nil {
-		return ReadResult{}, err
-	}
-	return rt.Read(ctx, ReadRequest{
+	return m.core.Read(ctx, ReadRequest{
 		Session: session,
 		Target:  target,
 		Lines:   clampReadLines(in.Lines, cfg),
 	}, roots, cfg)
 }
 
-// SendPane sends input to a tether-owned (or allow_external: true) pane/terminal.
+// SendPane sends input to a tether-owned (or allow_external: true) `herdr-core` terminal.
 func (m *Manager) SendPane(ctx context.Context, in SendPaneInput) (SendResult, error) {
+	if _, err := normalizeRuntime(in.Runtime); err != nil {
+		return SendResult{}, err
+	}
 	session, err := validateSession(in.Session)
 	if err != nil {
 		return SendResult{}, err
@@ -575,11 +435,7 @@ func (m *Manager) SendPane(ctx context.Context, in SendPaneInput) (SendResult, e
 	if err != nil {
 		return SendResult{}, err
 	}
-	rt, err := m.selectRuntime(in.Runtime, cfg)
-	if err != nil {
-		return SendResult{}, err
-	}
-	return rt.Send(ctx, SendRequest{
+	return m.core.Send(ctx, SendRequest{
 		Session:       session,
 		Target:        target,
 		Input:         in.Input,
@@ -588,8 +444,11 @@ func (m *Manager) SendPane(ctx context.Context, in SendPaneInput) (SendResult, e
 	}, roots, cfg)
 }
 
-// ClosePane closes a tether-owned (or allow_external: true) pane/terminal cleanly.
+// ClosePane closes a tether-owned (or allow_external: true) `herdr-core` terminal cleanly.
 func (m *Manager) ClosePane(ctx context.Context, in ClosePaneInput) (CloseResult, error) {
+	if _, err := normalizeRuntime(in.Runtime); err != nil {
+		return CloseResult{}, err
+	}
 	session, err := validateSession(in.Session)
 	if err != nil {
 		return CloseResult{}, err
@@ -602,11 +461,7 @@ func (m *Manager) ClosePane(ctx context.Context, in ClosePaneInput) (CloseResult
 	if err != nil {
 		return CloseResult{}, err
 	}
-	rt, err := m.selectRuntime(in.Runtime, cfg)
-	if err != nil {
-		return CloseResult{}, err
-	}
-	return rt.Close(ctx, CloseRequest{
+	return m.core.Close(ctx, CloseRequest{
 		Session:       session,
 		Target:        target,
 		AllowExternal: in.AllowExternal,

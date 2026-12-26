@@ -76,6 +76,8 @@ var _ = Describe("TIDE v1.0 digest, contract, and error wire surfaces", func() {
 		Expect(contract.Surfaces.MCP.Supported).To(BeFalse())
 		Expect(contract.Surfaces.Service.Supported).To(BeTrue())
 		Expect(contract.Surfaces.Service.Transport).To(Equal("uds"))
+		Expect(contract.Capabilities).To(ContainElement("herdr-core-bridge/v1"))
+		Expect(contract.Capabilities).NotTo(ContainElement("herdr-dual-bridge/v1"))
 
 		var buf bytes.Buffer
 		longMsg := strings.Repeat("가", 300) + " <raw>"

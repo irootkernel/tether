@@ -298,6 +298,15 @@ func (r *CoreRuntime) inspectVisibleTerminal(ctx context.Context, session, targe
 	}, nil
 }
 
+func splitScrollbackText(text string) []string {
+	cleaned := strings.ReplaceAll(text, "\r\n", "\n")
+	cleaned = strings.TrimSuffix(cleaned, "\n")
+	if cleaned == "" {
+		return []string{}
+	}
+	return strings.Split(cleaned, "\n")
+}
+
 // Read returns bounded unwrapped scrollback and OSC 7501 status via `hc read --json --lines <n> <terminal>`.
 func (r *CoreRuntime) Read(ctx context.Context, req ReadRequest, roots []string, cfg config.Config) (ReadResult, error) {
 	term, err := r.inspectVisibleTerminal(ctx, req.Session, req.Target, roots)

@@ -22,7 +22,7 @@ const (
 
 	ServerTitle                = "Tether Mac Host, Herdr, Aquarium, Sorage, and Room Bridge"
 	MaxServerInstructionsChars = 400
-	ServerInstructions         = `Tether bridges Gemini to this macOS host: local Git repos/files/zsh (workspace_list, fs_read, fs_edit, term_exec); Herdr (herdr-tui, Herdr Desktop/hc) and agents (agy, claude, codex, zcode); Aquarium skills/gates (aquarium_load, task-commit, gaori, mulgae, tide, seachart); Sorage Handoffs/Memos (workspace="architect", sorage); Rendezvous rooms (room_turn, room_wait).`
+	ServerInstructions         = `Tether bridges Gemini to this macOS host: local Git repos/files/zsh (workspace_list, fs_read, fs_edit, term_exec); Herdr (herdr-core/hc, Herdr Desktop) and agents (agy, claude, codex, zcode); Aquarium skills/gates (aquarium_load, task-commit, gaori, mulgae, tide, seachart); Sorage Handoffs/Memos (workspace="architect", sorage); Rendezvous rooms (room_turn, room_wait).`
 )
 
 // ToolError represents a structured domain error returned inside an MCP CallToolResult (`isError: true`).

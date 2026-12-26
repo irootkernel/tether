@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"tether/internal/domain"
 	"tether/internal/herdr"
@@ -22,6 +23,22 @@ func decodeToolArgs[T any](raw json.RawMessage) (T, error) {
 		return dst, domain.NewError("INVALID_ARGUMENTS", fmt.Sprintf("invalid tool arguments: %v", err))
 	}
 	return dst, nil
+}
+
+func decodeHerdrToolArgs[T any](raw json.RawMessage) (T, error) {
+	var zero T
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null")) && !bytes.Equal(trimmed, []byte("{}")) {
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(trimmed, &fields); err == nil {
+			for k, v := range fields {
+				if strings.EqualFold(k, "runtime") && bytes.Equal(bytes.TrimSpace(v), []byte("null")) {
+					return zero, domain.NewError("UNSUPPORTED_RUNTIME", `unsupported herdr runtime null (only "core" is supported)`)
+				}
+			}
+		}
+	}
+	return decodeToolArgs[T](raw)
 }
 
 // RegisterDomainTools adapts typed domain use cases (workspace, herdr, room) onto Streamable HTTP MCP JSON-RPC handlers.
@@ -66,35 +83,35 @@ func RegisterDomainTools(srv *Server, ws *workspace.Manager, hd *herdr.Manager, 
 
 	if hd != nil {
 		srv.RegisterTool("herdr_list", func(ctx context.Context, args json.RawMessage) (any, error) {
-			in, err := decodeToolArgs[herdr.ListPanesInput](args)
+			in, err := decodeHerdrToolArgs[herdr.ListPanesInput](args)
 			if err != nil {
 				return nil, err
 			}
 			return hd.ListPanes(ctx, in)
 		})
 		srv.RegisterTool("herdr_open", func(ctx context.Context, args json.RawMessage) (any, error) {
-			in, err := decodeToolArgs[herdr.OpenPaneInput](args)
+			in, err := decodeHerdrToolArgs[herdr.OpenPaneInput](args)
 			if err != nil {
 				return nil, err
 			}
 			return hd.OpenPane(ctx, in)
 		})
 		srv.RegisterTool("herdr_read", func(ctx context.Context, args json.RawMessage) (any, error) {
-			in, err := decodeToolArgs[herdr.ReadPaneInput](args)
+			in, err := decodeHerdrToolArgs[herdr.ReadPaneInput](args)
 			if err != nil {
 				return nil, err
 			}
 			return hd.ReadPane(ctx, in)
 		})
 		srv.RegisterTool("herdr_send", func(ctx context.Context, args json.RawMessage) (any, error) {
-			in, err := decodeToolArgs[herdr.SendPaneInput](args)
+			in, err := decodeHerdrToolArgs[herdr.SendPaneInput](args)
 			if err != nil {
 				return nil, err
 			}
 			return hd.SendPane(ctx, in)
 		})
 		srv.RegisterTool("herdr_close", func(ctx context.Context, args json.RawMessage) (any, error) {
-			in, err := decodeToolArgs[herdr.ClosePaneInput](args)
+			in, err := decodeHerdrToolArgs[herdr.ClosePaneInput](args)
 			if err != nil {
 				return nil, err
 			}

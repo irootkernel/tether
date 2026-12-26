@@ -79,7 +79,8 @@ var _ = Describe("Config resolution, flat YAML validation, and permission guards
 			{"bad_funnel_port", "funnel_port: 8080\n"},
 			{"http_public_url", `public_base_url: "` + httpScheme + `"`},
 			{"relative_workspace", `workspace_roots: "relative/dir"`},
-			{"bad_runtime", `default_runtime: "tmux"`},
+			{"duplicate_legacy_key", "default_runtime: \"tui\"\ndefault_runtime: \"core\"\n"},
+			{"bad_legacy_scalar", "tui_session: [invalid]\n"},
 		}
 
 		for _, tc := range badInputs {
@@ -103,9 +104,18 @@ var _ = Describe("Config resolution, flat YAML validation, and permission guards
 		cfg, err := config.ParseFlatYAML([]byte(valid))
 		Expect(err).NotTo(HaveOccurred())
 		Expect(cfg.PublicBaseURL).To(Equal(httpsTrimmed))
+		Expect(cfg.FormatFlatYAML()).NotTo(ContainSubstring("default_runtime"))
+		Expect(cfg.FormatFlatYAML()).NotTo(ContainSubstring("tui_session"))
 		roots, err := cfg.SplitWorkspaceRoots()
 		Expect(err).NotTo(HaveOccurred())
 		Expect(roots).To(Equal([]string{"/Users/demo/Projects", "/tmp/work"}))
+
+		// Legacy keys are accepted and ignored even with arbitrary scalar values (e.g. "tui" or "tmux").
+		legacy, err := config.ParseFlatYAML([]byte("default_runtime: \"tui\"\ntui_session: \"work-alpha\"\nfunnel_port: 10000\n"))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(legacy.FunnelPort).To(Equal(10000))
+		Expect(legacy.FormatFlatYAML()).NotTo(ContainSubstring("default_runtime"))
+		Expect(legacy.FormatFlatYAML()).NotTo(ContainSubstring("tui_session"))
 	})
 
 	It("keeps Show zero-write on absent homes and enforces 0700/0600 modes across Init and Reset", func() {

@@ -109,10 +109,8 @@ def test_epic007_interactive_init_tab_completion_launchd_and_funnel_port_switchi
                     "443",  # Attempt Gul-occupied port 443 -> rejected!
                     "8443",  # Pick unused port 8443
                     "",  # Accept suggested MagicDNS public_base_url
-                    "",  # Default runtime [tui]
-                    "",  # Pinned herdr-tui session [multi-session empty]
                     "-",  # Skip aquarium_plugin_root
-                    "Tether#2026!E2e",  # Step 5: OAuth pairing password (>= 12 chars, complex)
+                    "Tether#2026!E2e",  # Step 4: OAuth pairing password (>= 12 chars, complex)
                     "Tether#2026!E2e",  # Confirm OAuth pairing password
                     "y",  # Write configuration?
                     "y",  # Install macOS launchd auto-start LaunchAgent?
@@ -148,8 +146,8 @@ def test_epic007_interactive_init_tab_completion_launchd_and_funnel_port_switchi
         # 2. Re-run `tether init` while daemon is running:
         #    - Keeps existing multi-directory workspace_roots ("n")
         #    - Changes Funnel port 8443 -> 10000 ("y", "10000", "")
-        #    - Keeps Herdr ("n"), Aquarium ("n"), & OAuth password ("n"), saves ("y"), and restarts running daemon via launchctl kickstart -k ("y")!
-        rerun_inputs = "n\ry\r10000\r\rn\rn\rn\ry\ry\r"
+        #    - Keeps Aquarium ("n"), & OAuth password ("n"), saves ("y"), and restarts running daemon via launchctl kickstart -k ("y")!
+        rerun_inputs = "n\ry\r10000\r\rn\rn\ry\ry\r"
         rerun_res = _run_cli(
             tether_bin, ["init"], short_tether_home, extra_env, stdin_data=rerun_inputs
         )

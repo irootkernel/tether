@@ -25,7 +25,7 @@ func BuildDaemonHooks(home, version string) (daemon.Hooks, error) {
 		cfg, _, err := config.Show(home)
 		return cfg, err
 	}, nil, nil)
-	herdrMgr := herdr.NewManager(home, wsMgr, nil, nil, nil)
+	herdrMgr := herdr.NewManager(wsMgr, nil, nil)
 	roomBroker := room.NewBroker(home, nil, nil)
 
 	mcp.RegisterDomainTools(mcpServer, wsMgr, herdrMgr, roomBroker)

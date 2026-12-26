@@ -110,13 +110,13 @@ var _ = Describe("Daemon environment hygiene, muxes, and clean retention", func(
 		Expect(err).NotTo(HaveOccurred())
 
 		oauthFile := config.OAuthClientPath(home)
-		ledgerFile := config.HerdrLedgerPath(home)
+		stateFile := filepath.Join(config.StateDir(home), "keep.json")
 		oldAudit := filepath.Join(config.LogsDir(home), "audit-2026-01-01.jsonl")
 		recentAudit := config.AuditLogPath(home)
 		roomLog := filepath.Join(config.RoomsLogDir(home), "arch-review.jsonl")
 		deadPID := config.PIDPath(home)
 
-		for _, f := range []string{oauthFile, ledgerFile, oldAudit, recentAudit, roomLog, deadPID} {
+		for _, f := range []string{oauthFile, stateFile, oldAudit, recentAudit, roomLog, deadPID} {
 			Expect(os.WriteFile(f, []byte(`{"ok":true}`+"\n"), 0o600)).To(Succeed())
 		}
 
@@ -173,7 +173,7 @@ var _ = Describe("Daemon environment hygiene, muxes, and clean retention", func(
 		allRep, err := daemon.Clean(home, daemon.CleanOptions{All: true, Now: now})
 		Expect(err).NotTo(HaveOccurred())
 		Expect(allRep.DaemonRunning).To(BeFalse())
-		for _, preserved := range []string{config.ConfigPath(home), oauthFile, ledgerFile} {
+		for _, preserved := range []string{config.ConfigPath(home), oauthFile, stateFile} {
 			_, err := os.Lstat(preserved)
 			Expect(err).NotTo(HaveOccurred())
 		}

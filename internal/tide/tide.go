@@ -239,7 +239,7 @@ func BuildContract(version string) ContractReport {
 		},
 		Capabilities: []string{
 			"remote-host-mcp/v1",
-			"herdr-dual-bridge/v1",
+			"herdr-core-bridge/v1",
 			"aquarium-skill-bridge/v1",
 			"rendezvous-room/v1",
 		},

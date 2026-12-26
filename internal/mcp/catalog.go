@@ -45,19 +45,14 @@ func objSchema(props map[string]any, required []string) map[string]any {
 
 // Catalog returns the exact 12-tool Tether Remote MCP schema catalog in canonical order.
 func Catalog() []ToolDefinition {
-	listRuntimeProp := map[string]any{
-		"type":        "string",
-		"enum":        []string{"all", "tui", "core"},
-		"description": "Target herdr runtime (\"all\" default aggregates live herdr-tui sessions and Herdr Desktop herdr-core; or \"tui\" / \"core\").",
-	}
 	runtimeProp := map[string]any{
 		"type":        "string",
-		"enum":        []string{"tui", "core"},
-		"description": "Target herdr runtime (\"tui\" for herdr-tui or \"core\" for Herdr Desktop / herdr-core).",
+		"enum":        []string{"core"},
+		"description": "Optional target herdr runtime (defaults to \"core\" for herdr-core / Herdr Desktop hc; other values return UNSUPPORTED_RUNTIME).",
 	}
 	sessionProp := map[string]any{
 		"type":        "string",
-		"description": "Optional session selector matching ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ (e.g. \"work\", \"backend\" on tui, or \"default\" on core). Required when multiple candidate sessions are active.",
+		"description": "Optional herdr-core session selector matching ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ (defaults to HC_SESSION or \"default\").",
 	}
 
 	return []ToolDefinition{
@@ -111,9 +106,9 @@ func Catalog() []ToolDefinition {
 		{
 			Name:        "herdr_list",
 			Title:       "List Herdr Panes",
-			Description: "List Herdr (herdr-tui and Herdr Desktop herdr-core/hc) sessions, coding-agent panes, terminals, OSC 7501 states, and owned_by_tether flags.",
+			Description: "List Herdr (herdr-core/hc, Herdr Desktop) sessions, coding-agent panes, terminals, OSC 7501 states, and owned_by_tether flags.",
 			InputSchema: objSchema(map[string]any{
-				"runtime": listRuntimeProp,
+				"runtime": runtimeProp,
 				"session": sessionProp,
 			}, nil),
 			Annotations: boolAnn("List Herdr Panes", true, false, true),
@@ -121,25 +116,24 @@ func Catalog() []ToolDefinition {
 		{
 			Name:        "herdr_open",
 			Title:       "Open Herdr Pane",
-			Description: "Open a Herdr terminal (herdr-tui or Herdr Desktop herdr-core/hc) for agy, claude, codex, or zcode with --no-focus and owner=tether; fails closed on ambiguity.",
+			Description: "Open a Herdr background terminal (herdr-core/hc, Herdr Desktop) for agy, claude, codex, or zcode with --label owner=tether.",
 			InputSchema: objSchema(map[string]any{
-				"runtime":      runtimeProp,
-				"session":      sessionProp,
-				"workspace":    map[string]any{"type": "string", "description": "Workspace alias, root-relative path, or canonical path."},
-				"workspace_id": map[string]any{"type": "string", "description": "Optional explicit herdr-tui workspace_id matching ^w[0-9]+$ (when omitted, matches an existing project-cwd workspace via tab create --no-focus or creates a dedicated project workspace via workspace create --no-focus)."},
-				"name":         map[string]any{"type": "string", "description": "Optional pane/tab label (tui) or terminal slug matching ^[a-z0-9_-]{1,32}$ (core)."},
-				"command":      map[string]any{"type": "string", "description": "Optional initial command to run inside the newly created pane or terminal."},
+				"runtime":   runtimeProp,
+				"session":   sessionProp,
+				"workspace": map[string]any{"type": "string", "description": "Workspace alias, root-relative path, or canonical path."},
+				"name":      map[string]any{"type": "string", "description": "Optional terminal slug matching ^[a-z0-9_-]{1,32}$."},
+				"command":   map[string]any{"type": "string", "description": "Optional initial command to run inside the newly created terminal."},
 			}, []string{"workspace"}),
 			Annotations: boolAnn("Open Herdr Pane", false, false, false),
 		},
 		{
 			Name:        "herdr_read",
 			Title:       "Read Herdr Scrollback",
-			Description: "Read Herdr (herdr-tui or Herdr Desktop/hc) scrollback lines from an existing workspace-scoped or tether-owned pane without opening a new pane.",
+			Description: "Read Herdr (herdr-core/hc, Herdr Desktop) scrollback lines from an existing workspace-scoped or tether-owned terminal without opening a new one.",
 			InputSchema: objSchema(map[string]any{
 				"runtime": runtimeProp,
 				"session": sessionProp,
-				"target":  map[string]any{"type": "string", "description": "Explicit pane_id (e.g. w1:p1 on tui) or terminal address/id (e.g. t3 on core)."},
+				"target":  map[string]any{"type": "string", "description": "Explicit terminal address/id (e.g. t3) or terminal name."},
 				"lines":   map[string]any{"type": "integer", "minimum": 1, "maximum": 500, "description": "Maximum scrollback lines to return (1-500)."},
 			}, []string{"target"}),
 			Annotations: boolAnn("Read Herdr Scrollback", true, false, true),
@@ -147,26 +141,26 @@ func Catalog() []ToolDefinition {
 		{
 			Name:        "herdr_send",
 			Title:       "Send Input to Herdr Pane",
-			Description: "Send prompts or commands to a Herdr (herdr-tui or Herdr Desktop herdr-core/hc) coding-agent pane (agy, claude, codex, zcode) without stealing focus.",
+			Description: "Send prompts or commands to a Herdr (herdr-core/hc, Herdr Desktop) coding-agent terminal (agy, claude, codex, zcode) without stealing focus.",
 			InputSchema: objSchema(map[string]any{
 				"runtime":        runtimeProp,
 				"session":        sessionProp,
-				"target":         map[string]any{"type": "string", "description": "Explicit pane_id (e.g. w1:p1 on tui) or terminal address/id (e.g. t3 on core)."},
+				"target":         map[string]any{"type": "string", "description": "Explicit terminal address/id (e.g. t3) or terminal name."},
 				"input":          map[string]any{"type": "string", "description": "Command line or multiline prompt text to send."},
 				"wait":           map[string]any{"type": "boolean", "description": "Wait for activity/turn completion and attach a latest scrollback snapshot."},
-				"allow_external": map[string]any{"type": "boolean", "description": "Explicitly authorize writing to a non-tether-owned existing pane."},
+				"allow_external": map[string]any{"type": "boolean", "description": "Explicitly authorize writing to a non-tether-owned existing terminal."},
 			}, []string{"target", "input"}),
 			Annotations: boolAnn("Send Input to Herdr Pane", false, false, false),
 		},
 		{
 			Name:        "herdr_close",
 			Title:       "Close Herdr Pane",
-			Description: "Close or terminate a tether-owned (or allow_external: true) Herdr (herdr-tui or Herdr Desktop herdr-core/hc) pane or terminal cleanly.",
+			Description: "Close or terminate a tether-owned (or allow_external: true) Herdr (herdr-core/hc, Herdr Desktop) terminal cleanly.",
 			InputSchema: objSchema(map[string]any{
 				"runtime":        runtimeProp,
 				"session":        sessionProp,
-				"target":         map[string]any{"type": "string", "description": "Explicit pane_id (e.g. w1:p1 on tui) or terminal address/id (e.g. t3 on core)."},
-				"allow_external": map[string]any{"type": "boolean", "description": "Explicitly authorize closing a non-tether-owned existing pane."},
+				"target":         map[string]any{"type": "string", "description": "Explicit terminal address/id (e.g. t3) or terminal name."},
+				"allow_external": map[string]any{"type": "boolean", "description": "Explicitly authorize closing a non-tether-owned existing terminal."},
 			}, []string{"target"}),
 			Annotations: boolAnn("Close Herdr Pane", false, true, false),
 		},

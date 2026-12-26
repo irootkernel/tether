@@ -74,6 +74,7 @@ func BuildLaunchAgentPlist(exePath, tetherHome, userHome string) []byte {
 	loginPath := strings.Join([]string{
 		filepath.Join(cleanUserHome, ".local", "share", "mise", "shims"),
 		filepath.Join(cleanUserHome, ".local", "bin"),
+		filepath.Join(cleanUserHome, "go", "bin"),
 		"/opt/homebrew/bin",
 		"/usr/local/bin",
 		"/usr/bin",

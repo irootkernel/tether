@@ -105,8 +105,6 @@ var _ = Describe("Interactive tether init wizard and raw-TTY Tab completion", fu
 			"8443",
 			origin8443,
 			"",
-			"",
-			"",
 			"short1!A",
 			"Str0ng!Pass#26",
 			"Str0ng!Pass#26",
@@ -133,6 +131,9 @@ var _ = Describe("Interactive tether init wizard and raw-TTY Tab completion", fu
 			return userHome, nil
 		}, nil)
 		Expect(code).To(Equal(0), "stdout=%s stderr=%s", out.String(), errBuf.String())
+		Expect(out.String()).To(ContainSubstring("[1/4]"))
+		Expect(out.String()).To(ContainSubstring("[4/4]"))
+		Expect(out.String()).NotTo(ContainSubstring("/5]"))
 		Expect(out.String()).To(ContainSubstring("refusing home root"))
 		Expect(out.String()).To(ContainSubstring("at least 12 characters"))
 		Expect(out.String()).NotTo(ContainSubstring("Str0ng!Pass#26"))
@@ -152,7 +153,6 @@ var _ = Describe("Interactive tether init wizard and raw-TTY Tab completion", fu
 			"y",
 			"10000",
 			"",
-			"n",
 			"n",
 			"n",
 			"y",

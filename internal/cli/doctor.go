@@ -120,8 +120,8 @@ func evaluateDoctor(home string, homeErr error, getenv func(string) string) tide
 		envKey string
 		bin    string
 	}{
-		{"herdr", "TETHER_HERDR_BIN", "herdr"},
 		{"hc", "TETHER_HC_BIN", "hc"},
+		{"herdr-app", "TETHER_HERDR_APP_BIN", "herdr-app"},
 		{"tailscale", "", "tailscale"},
 	} {
 		candidate := spec.bin
@@ -134,9 +134,9 @@ func evaluateDoctor(home string, homeErr error, getenv func(string) string) tide
 			detected = append(detected, spec.label)
 		}
 	}
-	optSummary := "herdr, hc, and tailscale optional when stopped (or compatible when present)"
+	optSummary := "hc, herdr-app, and tailscale optional when stopped (or compatible when present)"
 	if len(detected) > 0 {
-		optSummary = fmt.Sprintf("herdr, hc, and tailscale optional when stopped (detected: %s)", strings.Join(detected, ", "))
+		optSummary = fmt.Sprintf("hc, herdr-app, and tailscale optional when stopped (detected: %s)", strings.Join(detected, ", "))
 	}
 	checks = append(checks, tide.DoctorCheck{
 		ID:      "runtime.optional_binaries",
