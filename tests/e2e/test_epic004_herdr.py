@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import json
 import os
+import socket
 import subprocess
+import tempfile
+import threading
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Iterator
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -18,6 +23,128 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[override]
         return None
+
+
+@contextlib.contextmanager
+def _mock_core_socket() -> Iterator[Path]:
+    """Run a minimal in-process AF_UNIX JSON-RPC 2.0 herdr-core mock."""
+    with tempfile.TemporaryDirectory(prefix="tt-hc-", dir="/tmp") as tmp_dir:
+        sock_path = Path(tmp_dir) / "hc.sock"
+        srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        srv.bind(str(sock_path))
+        srv.listen(8)
+        srv.settimeout(0.2)
+        stop = threading.Event()
+
+        def _handle(conn: socket.socket) -> None:
+            try:
+                buf = b""
+                while not stop.is_set():
+                    chunk = conn.recv(4096)
+                    if not chunk:
+                        return
+                    buf += chunk
+                    while b"\n" in buf:
+                        line, buf = buf.split(b"\n", 1)
+                        req = json.loads(line.decode("utf-8"))
+                        method = req.get("method")
+                        if method == "hello":
+                            resp = {
+                                "jsonrpc": "2.0",
+                                "id": req["id"],
+                                "result": {"generation": 7, "protocol": 1},
+                            }
+                        elif method == "server.status":
+                            resp = {
+                                "jsonrpc": "2.0",
+                                "id": req["id"],
+                                "result": {
+                                    "core": {"id": "e2e-core"},
+                                    "pid": os.getpid(),
+                                    "version": "0.1.23",
+                                },
+                            }
+                        else:
+                            resp = {
+                                "jsonrpc": "2.0",
+                                "id": req["id"],
+                                "error": {"code": -32601, "message": "not found"},
+                            }
+                        conn.sendall((json.dumps(resp) + "\n").encode("utf-8"))
+            except OSError:
+                return
+            finally:
+                conn.close()
+
+        def _serve() -> None:
+            while not stop.is_set():
+                try:
+                    conn, _ = srv.accept()
+                except TimeoutError:
+                    continue
+                except OSError:
+                    return
+                threading.Thread(target=_handle, args=(conn,), daemon=True).start()
+
+        t = threading.Thread(target=_serve, daemon=True)
+        t.start()
+        try:
+            yield sock_path
+        finally:
+            stop.set()
+            srv.close()
+            t.join(timeout=1.0)
+
+
+@contextlib.contextmanager
+def _mock_airlock_socket(locked: bool) -> Iterator[Path]:
+    """Run a minimal in-process HTTP-over-AF_UNIX airlock.sock mock."""
+    with tempfile.TemporaryDirectory(prefix="tt-al-", dir="/tmp") as tmp_dir:
+        al_home = Path(tmp_dir)
+        run_dir = al_home / "run"
+        run_dir.mkdir(mode=0o700)
+        sock_path = run_dir / "airlock.sock"
+        srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        srv.bind(str(sock_path))
+        srv.listen(8)
+        srv.settimeout(0.2)
+        stop = threading.Event()
+        payload = json.dumps({"takeover": {"locked": locked}}).encode("utf-8")
+
+        def _handle(conn: socket.socket) -> None:
+            try:
+                _ = conn.recv(4096)
+                resp = (
+                    b"HTTP/1.1 200 OK\r\n"
+                    b"Content-Type: application/json\r\n"
+                    + f"Content-Length: {len(payload)}\r\n".encode("ascii")
+                    + b"Connection: close\r\n\r\n"
+                    + payload
+                )
+                conn.sendall(resp)
+            except OSError:
+                return
+            finally:
+                conn.close()
+
+        def _serve() -> None:
+            while not stop.is_set():
+                try:
+                    conn, _ = srv.accept()
+                except TimeoutError:
+                    continue
+                except OSError:
+                    return
+                threading.Thread(target=_handle, args=(conn,), daemon=True).start()
+
+        t = threading.Thread(target=_serve, daemon=True)
+        t.start()
+        try:
+            yield al_home
+        finally:
+            stop.set()
+            srv.close()
+            t.join(timeout=1.0)
 
 
 def _build_fake_hc_bin(out_dir: Path) -> Path:
@@ -148,92 +275,174 @@ def test_herdr_core_survives_daemon_restart_and_rejects_legacy_runtimes(
     (repo_dir / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
 
     hc_state = tmp_path / "hc_state.json"
-    extra_env = {
-        "TETHER_HC_BIN": str(fake_hc),
-        "FAKE_HC_STATE": str(hc_state),
-        "HERDR_PANE_ID": "caller-pane-99",
-    }
+    isolated_airlock = tmp_path / "airlock-absent"
 
-    _run_cli(tether_bin, ["config", "init", "--json"], short_tether_home, extra_env)
-    cfg = short_tether_home / "config.yaml"
-    cfg.write_text(
-        cfg.read_text(encoding="utf-8").replace(
-            'workspace_roots: ""', f'workspace_roots: "{ws_root}"'
-        )
-        + 'default_runtime: "tui"\ntui_session: "legacy"\n',
-        encoding="utf-8",
-    )
+    with _mock_core_socket() as hc_sock:
+        extra_env = {
+            "TETHER_HC_BIN": str(fake_hc),
+            "TETHER_HERDR_APP_BIN": "none",
+            "HC_SOCKET": str(hc_sock),
+            "AIRLOCK_HOME": str(isolated_airlock),
+            "FAKE_HC_STATE": str(hc_state),
+            "HERDR_PANE_ID": "caller-pane-99",
+        }
 
-    start = _run_cli(
-        tether_bin,
-        ["daemon", "start", "--listen-addr", "127.0.0.1:0", "--json"],
-        short_tether_home,
-        extra_env,
-    )
-    assert start.returncode == 0, start.stderr
-    base = "http" + f"://{json.loads(start.stdout)['data']['listen_addr']}"
-
-    try:
-        token = _pair_and_get_token(tether_bin, short_tether_home, base, extra_env)
-
-        for bad_rt in ("tui", "all", "bogus"):
-            rej = _mcp_call(
-                base,
-                token,
-                "herdr_open",
-                {"runtime": bad_rt, "workspace": "tether"},
+        _run_cli(tether_bin, ["config", "init", "--json"], short_tether_home, extra_env)
+        cfg = short_tether_home / "config.yaml"
+        cfg.write_text(
+            cfg.read_text(encoding="utf-8").replace(
+                'workspace_roots: ""', f'workspace_roots: "{ws_root}"'
             )
-            assert rej["isError"] is True
-            assert rej["structuredContent"]["error"]["code"] == "UNSUPPORTED_RUNTIME"
-
-        # Default (omitted runtime) routes directly to herdr-core (hc).
-        core_open = _mcp_call(
-            base,
-            token,
-            "herdr_open",
-            {
-                "workspace": "tether",
-                "name": "core-job",
-                "command": "make build",
-            },
+            + 'default_runtime: "tui"\ntui_session: "legacy"\n',
+            encoding="utf-8",
         )
-        assert core_open["isError"] is False
-        assert core_open["structuredContent"]["runtime"] == "core"
-        core_id = core_open["structuredContent"]["target"]
 
-        # Restart tether daemon and confirm the terminal remains alive and owned.
-        restart = _run_cli(
+        start = _run_cli(
             tether_bin,
-            ["daemon", "restart", "--listen-addr", "127.0.0.1:0", "--json"],
+            ["daemon", "start", "--listen-addr", "127.0.0.1:0", "--json"],
             short_tether_home,
             extra_env,
         )
-        assert restart.returncode == 0, restart.stderr
-        base = "http" + f"://{json.loads(restart.stdout)['data']['listen_addr']}"
+        assert start.returncode == 0, start.stderr
+        base = "http" + f"://{json.loads(start.stdout)['data']['listen_addr']}"
 
-        core_list = _mcp_call(base, token, "herdr_list", {})
-        assert core_list["isError"] is False
-        assert core_list["structuredContent"]["runtime"] == "core"
-        assert len(core_list["structuredContent"]["panes"]) == 1
-        assert core_list["structuredContent"]["panes"][0]["target"] == core_id
-        assert core_list["structuredContent"]["panes"][0]["owned_by_tether"] is True
+        try:
+            token = _pair_and_get_token(tether_bin, short_tether_home, base, extra_env)
 
-        send_res = _mcp_call(
-            base,
-            token,
-            "herdr_send",
-            {"target": core_id, "input": "echo hello", "wait": True},
+            for bad_rt in ("tui", "all", "bogus"):
+                rej = _mcp_call(
+                    base,
+                    token,
+                    "herdr_open",
+                    {"runtime": bad_rt, "workspace": "tether"},
+                )
+                assert rej["isError"] is True
+                assert (
+                    rej["structuredContent"]["error"]["code"] == "UNSUPPORTED_RUNTIME"
+                )
+
+            # Default (omitted runtime) routes directly to herdr-core (hc) with [C] <-> c- normalization.
+            core_open = _mcp_call(
+                base,
+                token,
+                "herdr_open",
+                {
+                    "workspace": "tether",
+                    "name": "core-job",
+                    "command": "make build",
+                },
+            )
+            assert core_open["isError"] is False
+            assert core_open["structuredContent"]["runtime"] == "core"
+            assert core_open["structuredContent"]["name"] == "c-tether-core-job"
+            assert (
+                core_open["structuredContent"]["display_name"] == "[C] tether-core-job"
+            )
+            assert core_open["structuredContent"]["labels"]["subagent_pane"] == "1"
+            core_id = core_open["structuredContent"]["target"]
+
+            # Restart tether daemon and confirm the terminal remains alive and owned.
+            restart = _run_cli(
+                tether_bin,
+                ["daemon", "restart", "--listen-addr", "127.0.0.1:0", "--json"],
+                short_tether_home,
+                extra_env,
+            )
+            assert restart.returncode == 0, restart.stderr
+            base = "http" + f"://{json.loads(restart.stdout)['data']['listen_addr']}"
+
+            core_list = _mcp_call(base, token, "herdr_list", {})
+            assert core_list["isError"] is False
+            assert core_list["structuredContent"]["runtime"] == "core"
+            assert len(core_list["structuredContent"]["panes"]) == 1
+            assert core_list["structuredContent"]["panes"][0]["target"] == core_id
+            assert core_list["structuredContent"]["panes"][0]["owned_by_tether"] is True
+
+            send_res = _mcp_call(
+                base,
+                token,
+                "herdr_send",
+                {"target": core_id, "input": "echo hello", "wait": True},
+            )
+            assert send_res["isError"] is False
+            assert "echo hello" in send_res["structuredContent"]["scrollback"]["lines"]
+
+            close_res = _mcp_call(base, token, "herdr_close", {"target": core_id})
+            assert close_res["isError"] is False
+            assert close_res["structuredContent"]["closed"] is True
+
+            # Verify HERDR_PANE_ID was scrubbed before reaching fake-hc.
+            recorded_hc = json.loads(hc_state.read_text(encoding="utf-8"))
+            for inv in recorded_hc["invocations"]:
+                assert "HERDR_PANE_ID" not in inv["env"]
+        finally:
+            _run_cli(
+                tether_bin, ["daemon", "stop", "--json"], short_tether_home, extra_env
+            )
+
+
+def test_airlock_takeover_lock_blocks_herdr_send_and_close(
+    tether_bin: Path, short_tether_home: Path, tmp_path: Path
+) -> None:
+    fake_hc = _build_fake_hc_bin(tmp_path)
+    ws_root = tmp_path / "ws"
+    repo_dir = ws_root / "tether"
+    (repo_dir / ".git").mkdir(parents=True)
+    (repo_dir / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+
+    hc_state = tmp_path / "hc_state.json"
+
+    with _mock_core_socket() as hc_sock, _mock_airlock_socket(locked=True) as al_home:
+        extra_env = {
+            "TETHER_HC_BIN": str(fake_hc),
+            "TETHER_HERDR_APP_BIN": "none",
+            "HC_SOCKET": str(hc_sock),
+            "AIRLOCK_HOME": str(al_home),
+            "FAKE_HC_STATE": str(hc_state),
+        }
+
+        _run_cli(tether_bin, ["config", "init", "--json"], short_tether_home, extra_env)
+        cfg = short_tether_home / "config.yaml"
+        cfg.write_text(
+            cfg.read_text(encoding="utf-8").replace(
+                'workspace_roots: ""', f'workspace_roots: "{ws_root}"'
+            ),
+            encoding="utf-8",
         )
-        assert send_res["isError"] is False
-        assert "echo hello" in send_res["structuredContent"]["scrollback"]["lines"]
 
-        close_res = _mcp_call(base, token, "herdr_close", {"target": core_id})
-        assert close_res["isError"] is False
-        assert close_res["structuredContent"]["closed"] is True
+        start = _run_cli(
+            tether_bin,
+            ["daemon", "start", "--listen-addr", "127.0.0.1:0", "--json"],
+            short_tether_home,
+            extra_env,
+        )
+        assert start.returncode == 0, start.stderr
+        base = "http" + f"://{json.loads(start.stdout)['data']['listen_addr']}"
 
-        # Verify HERDR_PANE_ID was scrubbed before reaching fake-hc.
-        recorded_hc = json.loads(hc_state.read_text(encoding="utf-8"))
-        for inv in recorded_hc["invocations"]:
-            assert "HERDR_PANE_ID" not in inv["env"]
-    finally:
-        _run_cli(tether_bin, ["daemon", "stop", "--json"], short_tether_home, extra_env)
+        try:
+            token = _pair_and_get_token(tether_bin, short_tether_home, base, extra_env)
+
+            opened = _mcp_call(
+                base,
+                token,
+                "herdr_open",
+                {"workspace": "tether", "name": "[C] rev-lock"},
+            )
+            assert opened["isError"] is False
+            assert opened["structuredContent"]["name"] == "c-rev-lock"
+            assert opened["structuredContent"]["display_name"] == "[C] rev-lock"
+            core_id = opened["structuredContent"]["target"]
+
+            send_res = _mcp_call(
+                base, token, "herdr_send", {"target": core_id, "input": "nope"}
+            )
+            assert send_res["isError"] is True
+            assert send_res["structuredContent"]["error"]["code"] == "TAKEOVER_LOCKED"
+
+            close_res = _mcp_call(base, token, "herdr_close", {"target": core_id})
+            assert close_res["isError"] is True
+            assert close_res["structuredContent"]["error"]["code"] == "TAKEOVER_LOCKED"
+        finally:
+            _run_cli(
+                tether_bin, ["daemon", "stop", "--json"], short_tether_home, extra_env
+            )

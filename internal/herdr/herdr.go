@@ -60,17 +60,6 @@ func validateTargetID(raw string) (string, error) {
 	return target, nil
 }
 
-func validateCoreName(raw string) (string, error) {
-	name := strings.TrimSpace(raw)
-	if name == "" {
-		return "", nil
-	}
-	if !coreNameSlugRe.MatchString(name) {
-		return "", domain.NewError("INVALID_ARGUMENTS", fmt.Sprintf("invalid herdr-core terminal name %q (must match ^[a-z0-9_-]{1,32}$)", raw))
-	}
-	return name, nil
-}
-
 func clampReadLines(requested int, cfg config.Config) int {
 	lines := requested
 	if lines <= 0 {
@@ -105,6 +94,7 @@ type PaneInfo struct {
 	Runtime       string            `json:"runtime"`
 	Session       string            `json:"session"`
 	Name          string            `json:"name"`
+	DisplayName   string            `json:"display_name,omitempty"`
 	CWD           string            `json:"cwd"`
 	OSC7501       string            `json:"osc_7501,omitempty"`
 	Labels        map[string]string `json:"labels,omitempty"`
@@ -326,10 +316,21 @@ func NewManager(wsPort domain.WorkspacePort, getenv func(string) string, runner 
 	if runner == nil {
 		runner = defaultCLIRunner
 	}
+	return NewManagerWithRuntime(wsPort, getenv, NewCoreRuntime(getenv, runner))
+}
+
+// NewManagerWithRuntime constructs a Herdr domain service with an explicit Runtime (used by tests to inject seams).
+func NewManagerWithRuntime(wsPort domain.WorkspacePort, getenv func(string) string, rt Runtime) *Manager {
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	if rt == nil {
+		rt = NewCoreRuntime(getenv, nil)
+	}
 	return &Manager{
 		wsPort: wsPort,
 		getenv: getenv,
-		core:   NewCoreRuntime(getenv, runner),
+		core:   rt,
 	}
 }
 

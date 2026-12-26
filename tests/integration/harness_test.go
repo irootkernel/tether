@@ -1,7 +1,11 @@
 package integration_test
 
 import (
+	"bufio"
+	"encoding/json"
 	"fmt"
+	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -74,4 +78,72 @@ func newShortHome() string {
 		_ = os.RemoveAll(base)
 	})
 	return filepath.Join(base, "h")
+}
+
+func startMockCoreSocket(dir string) string {
+	GinkgoHelper()
+	sockPath := filepath.Join(dir, "hc.sock")
+	ln, err := net.Listen("unix", sockPath)
+	Expect(err).NotTo(HaveOccurred())
+	DeferCleanup(func() { _ = ln.Close() })
+
+	go func() {
+		for {
+			conn, acceptErr := ln.Accept()
+			if acceptErr != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer func() { _ = c.Close() }()
+				r := bufio.NewReader(c)
+				for {
+					line, readErr := r.ReadBytes('\n')
+					if readErr != nil {
+						return
+					}
+					var req struct {
+						ID     int    `json:"id"`
+						Method string `json:"method"`
+					}
+					if json.Unmarshal(line, &req) != nil {
+						return
+					}
+					var resp string
+					switch req.Method {
+					case "hello":
+						resp = `{"jsonrpc":"2.0","id":1,"result":{"generation":1,"protocol":1}}`
+					case "server.status":
+						resp = `{"jsonrpc":"2.0","id":2,"result":{"core":{"id":"int-core-1"},"pid":4242,"version":"0.1.23"}}`
+					default:
+						resp = fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"error":{"code":-32601,"message":"unknown"}}`, req.ID)
+					}
+					if _, writeErr := c.Write([]byte(resp + "\n")); writeErr != nil {
+						return
+					}
+				}
+			}(conn)
+		}
+	}()
+	return sockPath
+}
+
+func startMockAirlockServer(airlockHome string, locked bool) {
+	GinkgoHelper()
+	sockPath := filepath.Join(airlockHome, "run", "airlock.sock")
+	Expect(os.MkdirAll(filepath.Dir(sockPath), 0o700)).To(Succeed())
+	ln, err := net.Listen("unix", sockPath)
+	Expect(err).NotTo(HaveOccurred())
+	body := fmt.Sprintf(`{"takeover":{"locked":%t}}`, locked)
+	srv := &http.Server{
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(body))
+		}),
+	}
+	go func() { _ = srv.Serve(ln) }()
+	DeferCleanup(func() {
+		_ = srv.Close()
+		_ = ln.Close()
+	})
 }

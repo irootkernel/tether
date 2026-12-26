@@ -24,12 +24,19 @@ import (
 var _ = Describe("Daemon UDS/loopback listeners, flock exclusivity, and subprocess seams", func() {
 	It("binds 0600 UDS and ephemeral loopback HTTP listeners, enforces flock, and drains cleanly", func() {
 		home := newShortHome()
+		sandbox := filepath.Dir(home)
 		getenv := func(k string) string {
 			switch k {
 			case "TETHER_HOME":
 				return home
 			case "TETHER_HC_BIN":
 				return fakeHCBin
+			case "TETHER_HERDR_APP_BIN":
+				return "none"
+			case "HC_SOCKET":
+				return filepath.Join(sandbox, "no-core.sock")
+			case "AIRLOCK_HOME":
+				return filepath.Join(sandbox, "airlock")
 			default:
 				return ""
 			}

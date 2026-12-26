@@ -109,11 +109,16 @@ var _ = Describe("TIDE-CLI version, doctor, config, clean, daemon, OAuth, and ro
 
 	It("renders zero-write stopped doctor reports and rejects -C/--target", func() {
 		home := tempHome()
+		missingCoreSock := filepath.Join(filepath.Dir(home), "no-core.sock")
 		getenv := func(k string) string {
-			if k == "TETHER_HOME" {
+			switch k {
+			case "TETHER_HOME":
 				return home
+			case "HC_SOCKET":
+				return missingCoreSock
+			default:
+				return ""
 			}
-			return ""
 		}
 
 		var out, errBuf bytes.Buffer
@@ -141,9 +146,15 @@ var _ = Describe("TIDE-CLI version, doctor, config, clean, daemon, OAuth, and ro
 		Expect(rep.ServiceState).To(Equal("stopped"))
 		Expect(rep.Target.Kind).To(Equal("none"))
 		Expect(rep.Target.Root).To(BeNil())
+		var foundCoreCheck bool
 		for _, chk := range rep.Checks {
 			Expect(chk.Status).To(Equal("pass"))
+			if chk.ID == "herdr_core.readiness" {
+				foundCoreCheck = true
+				Expect(chk.Summary).To(ContainSubstring("optional when stopped"))
+			}
 		}
+		Expect(foundCoreCheck).To(BeTrue())
 
 		for _, bad := range [][]string{{"doctor", "-C", "/tmp", "--json"}, {"doctor", "--target=/tmp", "--json"}} {
 			out.Reset()
@@ -160,11 +171,20 @@ var _ = Describe("TIDE-CLI version, doctor, config, clean, daemon, OAuth, and ro
 	It("enforces config show, init, and reset --dry-run/--yes guards", func() {
 		home := tempHome()
 		cfgPath := config.ConfigPath(home)
+		missingCoreSock := filepath.Join(filepath.Dir(home), "no-core.sock")
 		getenv := func(k string) string {
-			if k == "TETHER_HOME" {
+			switch k {
+			case "TETHER_HOME":
 				return home
+			case "HC_SOCKET":
+				return missingCoreSock
+			case "TETHER_HERDR_APP_BIN":
+				return "none"
+			case "AIRLOCK_HOME":
+				return filepath.Join(filepath.Dir(home), "airlock")
+			default:
+				return ""
 			}
-			return ""
 		}
 
 		var out, errBuf bytes.Buffer

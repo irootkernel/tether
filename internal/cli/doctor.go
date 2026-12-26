@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"tether/internal/config"
+	"tether/internal/herdr"
 	"tether/internal/tide"
 )
 
@@ -142,6 +143,22 @@ func evaluateDoctor(home string, homeErr error, getenv func(string) string) tide
 		ID:      "runtime.optional_binaries",
 		Status:  "pass",
 		Summary: optSummary,
+	})
+
+	// 4. Non-starting, non-blocking read-only herdr-core AF_UNIX readiness check.
+	coreProbe := herdr.ProbeCoreReadiness(context.Background(), "", getenv)
+	coreSummary := "herdr-core not running / unavailable (optional when stopped)"
+	if coreProbe.Reachable {
+		if coreProbe.Version != "" {
+			coreSummary = fmt.Sprintf("herdr-core reachable (version %s, socket %s)", coreProbe.Version, coreProbe.SocketPath)
+		} else {
+			coreSummary = fmt.Sprintf("herdr-core reachable (socket %s)", coreProbe.SocketPath)
+		}
+	}
+	checks = append(checks, tide.DoctorCheck{
+		ID:      "herdr_core.readiness",
+		Status:  "pass",
+		Summary: coreSummary,
 	})
 
 	serviceState := "stopped"

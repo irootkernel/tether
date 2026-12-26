@@ -66,6 +66,9 @@ def test_zero_write_stopped_doctor_and_config_show_conformance(
 ) -> None:
     env = os.environ.copy()
     env["TETHER_HOME"] = str(short_tether_home)
+    env["HC_SOCKET"] = str(short_tether_home.parent / "no-core.sock")
+    env["TETHER_HERDR_APP_BIN"] = "none"
+    env["AIRLOCK_HOME"] = str(short_tether_home.parent / "airlock")
 
     doc_proc = subprocess.run(
         [str(tether_bin), "doctor", "--contract", "--json"],

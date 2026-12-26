@@ -19,6 +19,9 @@ def _run_tether(
 ) -> subprocess.CompletedProcess[str]:
     env = os.environ.copy()
     env["TETHER_HOME"] = str(tether_home)
+    env["HC_SOCKET"] = str(tether_home.parent / "no-core.sock")
+    env["TETHER_HERDR_APP_BIN"] = "none"
+    env["AIRLOCK_HOME"] = str(tether_home.parent / "airlock")
     if extra_env:
         env.update(extra_env)
     return subprocess.run(
