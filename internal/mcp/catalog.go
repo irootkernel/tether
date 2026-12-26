@@ -111,7 +111,7 @@ func Catalog() []ToolDefinition {
 		{
 			Name:        "herdr_list",
 			Title:       "List Herdr Panes",
-			Description: "List Herdr (herdr-tui and Herdr Desktop Herdr.app/herdr-core/hc) sessions, coding-agent panes, OSC 7501 states, and owned_by_tether flags.",
+			Description: "List Herdr (herdr-tui and Herdr Desktop herdr-core/hc) sessions, coding-agent panes, terminals, OSC 7501 states, and owned_by_tether flags.",
 			InputSchema: objSchema(map[string]any{
 				"runtime": listRuntimeProp,
 				"session": sessionProp,
@@ -121,7 +121,7 @@ func Catalog() []ToolDefinition {
 		{
 			Name:        "herdr_open",
 			Title:       "Open Herdr Pane",
-			Description: "Open a Herdr terminal (herdr-tui/Herdr.app/hc) for agy, claude, codex, or zcode with --no-focus and owner=tether; fails closed on ambiguity.",
+			Description: "Open a Herdr terminal (herdr-tui or Herdr Desktop herdr-core/hc) for agy, claude, codex, or zcode with --no-focus and owner=tether; fails closed on ambiguity.",
 			InputSchema: objSchema(map[string]any{
 				"runtime":      runtimeProp,
 				"session":      sessionProp,
@@ -147,7 +147,7 @@ func Catalog() []ToolDefinition {
 		{
 			Name:        "herdr_send",
 			Title:       "Send Input to Herdr Pane",
-			Description: "Send prompts or commands to a Herdr (herdr-tui or Herdr.app/hc) coding-agent pane (agy, claude, codex, zcode) without stealing focus.",
+			Description: "Send prompts or commands to a Herdr (herdr-tui or Herdr Desktop herdr-core/hc) coding-agent pane (agy, claude, codex, zcode) without stealing focus.",
 			InputSchema: objSchema(map[string]any{
 				"runtime":        runtimeProp,
 				"session":        sessionProp,
@@ -161,7 +161,7 @@ func Catalog() []ToolDefinition {
 		{
 			Name:        "herdr_close",
 			Title:       "Close Herdr Pane",
-			Description: "Close or terminate a tether-owned (or allow_external: true) Herdr (herdr-tui or Herdr.app/hc) pane or terminal cleanly.",
+			Description: "Close or terminate a tether-owned (or allow_external: true) Herdr (herdr-tui or Herdr Desktop herdr-core/hc) pane or terminal cleanly.",
 			InputSchema: objSchema(map[string]any{
 				"runtime":        runtimeProp,
 				"session":        sessionProp,
@@ -173,7 +173,7 @@ func Catalog() []ToolDefinition {
 		{
 			Name:        "aquarium_load",
 			Title:       "Load Live Aquarium Skill",
-			Description: "Load live host Aquarium SKILL.md or references/*.md (new-feature, task-commit, epic-handler, war-room) from aquarium_plugin_root.",
+			Description: "Load live host Aquarium SKILL markdown or reference guides (new-feature, herdr-review, task-commit, epic-handler, war-room) from aquarium_plugin_root.",
 			InputSchema: objSchema(map[string]any{
 				"skill":    map[string]any{"type": "string", "description": "Canonical Aquarium skill slug (e.g. task-commit, new-feature)."},
 				"ref_path": map[string]any{"type": "string", "description": "Optional relative reference Markdown path (e.g. references/guide.md)."},

@@ -64,6 +64,7 @@ var _ = Describe("Streamable HTTP MCP server, bearer auth, and 12-tool catalog",
 			Expect(resp.Result.ProtocolVersion).To(Equal(wantProto))
 			Expect(resp.Result.ServerInfo.Title).To(Equal(mcp.ServerTitle))
 			Expect(utf8.RuneCountInString(resp.Result.Instructions)).To(BeNumerically("<=", mcp.MaxServerInstructionsChars))
+			Expect(strings.TrimSuffix(resp.Result.Instructions, ".")).NotTo(ContainSubstring("."))
 			for _, kw := range []string{"macOS", "Herdr", "Aquarium", "Sorage", "architect", "Rendezvous", "gaori", "mulgae", "tide", "seachart"} {
 				Expect(resp.Result.Instructions).To(ContainSubstring(kw))
 			}
@@ -103,12 +104,12 @@ var _ = Describe("Streamable HTTP MCP server, bearer auth, and 12-tool catalog",
 			{"fs_read", true, false, true, false, []string{"Mac", "macOS", "directory", "workspace_roots"}},
 			{"fs_edit", false, false, false, false, []string{"Mac", "macOS", "atomically", "workspace_roots"}},
 			{"term_exec", false, true, false, false, []string{"/bin/zsh -lc", "Sorage", "handoff", "sorage", "gaori", "mulgae", "tide", "seachart", "task-commit"}},
-			{"herdr_list", true, false, true, false, []string{"Herdr", "herdr-tui", "Herdr.app", "herdr-core", "hc"}},
+			{"herdr_list", true, false, true, false, []string{"Herdr", "herdr-tui", "Herdr Desktop", "herdr-core", "hc"}},
 			{"herdr_open", false, false, false, false, []string{"Herdr", "agy", "claude", "codex", "zcode", "--no-focus"}},
 			{"herdr_read", true, false, true, false, []string{"Herdr", "herdr-tui", "hc", "scrollback"}},
 			{"herdr_send", false, false, false, false, []string{"Herdr", "agy", "claude", "codex", "zcode"}},
 			{"herdr_close", false, true, false, false, []string{"Herdr", "allow_external"}},
-			{"aquarium_load", true, false, true, false, []string{"Aquarium", "SKILL.md", "new-feature", "task-commit", "epic-handler", "war-room"}},
+			{"aquarium_load", true, false, true, false, []string{"Aquarium", "SKILL markdown", "new-feature", "herdr-review", "task-commit", "epic-handler", "war-room"}},
 			{"room_turn", true, false, false, false, []string{"Rendezvous", "debate", "Gemini", "25s"}},
 			{"room_wait", true, false, true, false, []string{"Rendezvous", "Mac coding", "peer_thinking", "25s"}},
 		}
@@ -118,6 +119,7 @@ var _ = Describe("Streamable HTTP MCP server, bearer auth, and 12-tool catalog",
 		for i, tool := range listResp.Result.Tools {
 			Expect(tool.Title).NotTo(BeEmpty())
 			Expect(tool.Title).To(Equal(tool.Annotations.Title))
+			Expect(strings.TrimSuffix(tool.Description, ".")).NotTo(ContainSubstring("."), "tool %s description must not contain mid-sentence periods that truncate deferred-tool indexing", tool.Name)
 			for _, kw := range expected[i].keywords {
 				Expect(tool.Description).To(ContainSubstring(kw), "tool %s missing keyword %q", tool.Name, kw)
 			}

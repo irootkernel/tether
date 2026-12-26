@@ -180,12 +180,13 @@ var _ = Describe("OAuth 2.1 PKCE S256 and Streamable HTTP MCP over loopback and 
 			"workspace_list": {"macOS", "architect", "Sorage"},
 			"term_exec":      {"sorage", "gaori", "mulgae", "tide", "seachart", "task-commit"},
 			"herdr_open":     {"agy", "claude", "codex", "zcode"},
-			"aquarium_load":  {"Aquarium", "SKILL.md", "task-commit"},
+			"aquarium_load":  {"Aquarium", "SKILL markdown", "task-commit"},
 			"room_turn":      {"Rendezvous", "25s"},
 		}
 		for _, tool := range listRPC.Result.Tools {
 			Expect(tool.Title).NotTo(BeEmpty())
 			Expect(tool.Title).To(Equal(tool.Annotations.Title))
+			Expect(strings.TrimSuffix(tool.Description, ".")).NotTo(ContainSubstring("."))
 			for _, kw := range wantKeywords[tool.Name] {
 				Expect(tool.Description).To(ContainSubstring(kw), "tool %s missing keyword %q", tool.Name, kw)
 			}

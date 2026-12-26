@@ -197,12 +197,13 @@ def test_epic002_oauth_pkce_stable_refresh_and_mcp_12_tools(
                 "task-commit",
             ),
             "herdr_open": ("agy", "claude", "codex", "zcode"),
-            "aquarium_load": ("Aquarium", "SKILL.md", "task-commit"),
+            "aquarium_load": ("Aquarium", "SKILL markdown", "task-commit"),
             "room_turn": ("Rendezvous", "25s"),
         }
         for tool in tools:
             assert tool.get("title")
             assert tool["title"] == tool["annotations"]["title"]
+            assert "." not in tool["description"].rstrip(".")
             for kw in want_keywords.get(tool["name"], ()):
                 assert kw in tool["description"], f"{tool['name']} missing {kw!r}"
         tool_names = [t["name"] for t in tools]
