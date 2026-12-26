@@ -37,7 +37,7 @@ Epic status is independent of child task status. Completing every child task doe
 | EPIC-006 | Align multi-session herdr-tui (0.9.5+) and Herdr Desktop herdr-core (hc 0.1.20+) runtime adapters | Completed |
 | EPIC-007 | Implement interactive tether init (Tab path completion), macOS launchd auto-start, and managed Tailscale Funnel port switching | Completed |
 | EPIC-008 | Optimize MCP discovery metadata and Gemini Web/App deferred-tool fast loading | Completed |
-| EPIC-009 | Unify on single herdr-core runtime, [C] non-focus agent panes, and 5-Mode Sorage orchestration | Planned |
+| EPIC-009 | Unify on single herdr-core runtime, [C] non-focus agent panes, and 5-Mode Sorage orchestration | Completed |
 
 ## EPIC-000: Independent Tasks
 
@@ -197,7 +197,7 @@ Improve Turn-0 eager-load matching and reduce deferred-tool (`expand_tools`) rou
 
 ## EPIC-009: Unify on Single `herdr-core` Runtime, `[C]` Non-Focus Agent Panes, and 5-Mode `Sorage` Orchestration
 
-**Status:** `Planned`
+**Status:** `Completed`
 
 **Target Release:** `v0.1.0`
 
@@ -205,7 +205,7 @@ Improve Turn-0 eager-load matching and reduce deferred-tool (`expand_tools`) rou
 
 Retire legacy `herdr-tui` (`internal/herdr/tui.go`) and stateful ownership-ledger (`internal/herdr/ledger.go`) complexity in favor of stateless single-runtime `herdr-core` (`hc 0.1.23+`) terminal management backed by a non-starting `AF_UNIX` JSON-RPC 2.0 (`hello` -> `server.status`) readiness probe, `[C] <role>-<id>` <-> `c-<role>-<id>` (`<= 32`-char) non-focus `Herdr.app` Space/Tab adoption, strict label-only `subagent_pane=1` / `owner=tether` visibility, optional read-only `airlock.sock` `TAKEOVER_LOCKED` advisory checks, and `~/go/bin` login/LaunchAgent `PATH` enrichment, while upgrading `skills/use-tether` for `herdr-core` `[C]` + `Sorage`/`Room` interop and upgrading the canonical `tether-aquarium` Gemini User Skill template to Gaori-first Mode 1 Direct test compression and 25s-bounded 5-Mode `Tether × Sorage` (`Channel` / `Exchange` / `Handoff` / `Memo` / `Room`) orchestration with 2-tier `[ORCHESTRATOR: Gemini Architect]` vs. `[MASTER APPROVAL RELAY]` provenance ahead of Sync Window 1's first official `tether v0.1.0` tag.
 
-**Detailed SOT:** [Single herdr-core runtime, [C] non-focus agent panes, and 5-Mode Sorage orchestration execution dossier](../todo/TODO-HERDR-CORE-C-PREFIX-AND-SORAGE-ORCHESTRATION.md)
+**Canonical Outcomes:** [`docs/specs/workspace-herdr-and-aquarium-bridge.md`](../specs/workspace-herdr-and-aquarium-bridge.md), [`docs/specs/oauth-funnel-and-mcp-tools.md`](../specs/oauth-funnel-and-mcp-tools.md), [`docs/specs/cli-daemon-and-config-contract.md`](../specs/cli-daemon-and-config-contract.md), [`ADR-0004`](../architecture-decision-records/0004-single-herdr-core-c-prefix-and-sorage-orchestration.md), [`skills/use-tether/SKILL.md`](../../skills/use-tether/SKILL.md), [`README.md`](../../README.md), [`README.ko.md`](../../README.ko.md), and [`CHANGELOG.md`](../../CHANGELOG.md)
 
 | Task | Title | Summary | Status | Depends On |
 | --- | --- | --- | --- | --- |
