@@ -109,7 +109,14 @@ def _mock_airlock_socket(locked: bool) -> Iterator[Path]:
         srv.listen(8)
         srv.settimeout(0.2)
         stop = threading.Event()
-        payload = json.dumps({"takeover": {"locked": locked}}).encode("utf-8")
+        payload = json.dumps(
+            {
+                "schema": "airlock.envelope/v1",
+                "ok": True,
+                "data": {"pane": {"takeover": {"locked": locked}}},
+                "request_id": "req_e2e0000000000001",
+            }
+        ).encode("utf-8")
 
         def _handle(conn: socket.socket) -> None:
             try:

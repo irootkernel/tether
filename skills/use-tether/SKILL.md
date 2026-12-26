@@ -29,7 +29,7 @@ tether clean --all --dry-run [--json]
 
 - **Dual-name mapping:** Agent-spawned terminals display **`[C] <role>-<id>`** in `Herdr.app` / Mobile (non-focus Space/Tab adoption, headless-safe when `Herdr.app` is absent) and register **`c-<role>-<id>`** (`<= 32` chars, `^[a-z0-9_-]{1,32}$`) via `hc run --name`. Default role is `tether`; recognized roles are `rev`, `co`, `ee`, `te`, `to`, `so`, `ex` (UUIDs truncated to `<short8>`), and `tether`.
 - **Label-only visibility & ownership:** Tether tags spawned terminals with `--label subagent_pane=1 --label owner=tether`. Visibility requires explicit `workspace_roots` containment or `subagent_pane=1` / `owner=tether` labels (never bare `c-` or `[C] ` name prefixes). Mutations/closes require `owner=tether` (unless `allow_external: true`).
-- **Airlock advisory lock:** Before mutating or closing a `herdr-core` terminal, Tether checks `${AIRLOCK_HOME:-${ROOT_KERNEL_HOME:-~/.root-kernel}/airlock}/run/airlock.sock` (`GET /api/v1/panes/core:<session>:<addr>`, `<= 200ms`) and returns `TAKEOVER_LOCKED` only on HTTP `200` with `takeover.locked == true` (*Absence Never Blocks*).
+- **Airlock advisory lock:** Before mutating or closing a `herdr-core` terminal, Tether checks `${AIRLOCK_HOME:-${ROOT_KERNEL_HOME:-~/.root-kernel}/airlock}/run/airlock.sock` (`GET /api/v1/panes/core:<session>:<addr>`, `<= 200ms`) and returns `TAKEOVER_LOCKED` only on HTTP `200` with `airlock.envelope/v1` `ok == true` and `data.pane.takeover.locked == true` (*Absence Never Blocks*).
 
 ## Participating in `Sorage` Orchestration & `tether room` Debates
 

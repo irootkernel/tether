@@ -33,7 +33,7 @@ func startMockAirlockServer(airlockHome string, handler http.HandlerFunc) string
 }
 
 var _ = Describe("Optional read-only airlock.sock advisory takeover check", func() {
-	It("returns TAKEOVER_LOCKED only on HTTP 200 with takeover.locked == true", func() {
+	It("returns TAKEOVER_LOCKED only on HTTP 200 with airlock.envelope/v1 ok==true and data.pane.takeover.locked==true", func() {
 		airlockHome := shortTempDir("th-al-")
 		var gotPath string
 		var mu sync.Mutex
@@ -44,7 +44,7 @@ var _ = Describe("Optional read-only airlock.sock advisory takeover check", func
 			mu.Unlock()
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte(`{"takeover":{"locked":true}}`))
+			_, _ = w.Write([]byte(`{"schema":"airlock.envelope/v1","ok":true,"data":{"pane":{"pane_id":"core:default:t3","takeover":{"locked":true}}},"request_id":"req_0123456789abcdef"}`))
 		})
 
 		err := herdr.CheckAirlockTakeoverLock(context.Background(), "default", "t3", func(k string) string {
@@ -72,7 +72,7 @@ var _ = Describe("Optional read-only airlock.sock advisory takeover check", func
 		mu.Unlock()
 	})
 
-	It("passes through on locked=false, 404, malformed JSON, ENOENT, and timeout", func() {
+	It("passes through on locked=false, ok=false, non-envelope schemas, 404, malformed JSON, ENOENT, and timeout", func() {
 		ctx := context.Background()
 
 		// ENOENT pass-through.
@@ -84,15 +84,54 @@ var _ = Describe("Optional read-only airlock.sock advisory takeover check", func
 			return ""
 		})).To(Succeed())
 
-		// locked: false.
+		// data.pane.takeover.locked: false.
 		unlockedHome := shortTempDir("th-au-")
 		startMockAirlockServer(unlockedHome, func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte(`{"takeover":{"locked":false}}`))
+			_, _ = w.Write([]byte(`{"schema":"airlock.envelope/v1","ok":true,"data":{"pane":{"takeover":{"locked":false}}},"request_id":"req_0123456789abcdef"}`))
 		})
 		Expect(herdr.CheckAirlockTakeoverLock(ctx, "default", "t1", func(k string) string {
 			if k == "AIRLOCK_HOME" {
 				return unlockedHome
+			}
+			return ""
+		})).To(Succeed())
+
+		// ok: false envelope must not lock even if data carries locked: true.
+		errEnvHome := shortTempDir("th-ae-")
+		startMockAirlockServer(errEnvHome, func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"schema":"airlock.envelope/v1","ok":false,"data":{"pane":{"takeover":{"locked":true}}},"request_id":"req_0123456789abcdef"}`))
+		})
+		Expect(herdr.CheckAirlockTakeoverLock(ctx, "default", "t1", func(k string) string {
+			if k == "AIRLOCK_HOME" {
+				return errEnvHome
+			}
+			return ""
+		})).To(Succeed())
+
+		// Unknown envelope schema must not lock even if ok==true and data.pane.takeover.locked==true.
+		wrongSchemaHome := shortTempDir("th-aw-")
+		startMockAirlockServer(wrongSchemaHome, func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"schema":"airlock.envelope/v2","ok":true,"data":{"pane":{"takeover":{"locked":true}}},"request_id":"req_0123456789abcdef"}`))
+		})
+		Expect(herdr.CheckAirlockTakeoverLock(ctx, "default", "t1", func(k string) string {
+			if k == "AIRLOCK_HOME" {
+				return wrongSchemaHome
+			}
+			return ""
+		})).To(Succeed())
+
+		// Un-enveloped flat JSON must not trigger TAKEOVER_LOCKED.
+		flatHome := shortTempDir("th-af-")
+		startMockAirlockServer(flatHome, func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"takeover":{"locked":true}}`))
+		})
+		Expect(herdr.CheckAirlockTakeoverLock(ctx, "default", "t1", func(k string) string {
+			if k == "AIRLOCK_HOME" {
+				return flatHome
 			}
 			return ""
 		})).To(Succeed())
@@ -132,7 +171,7 @@ var _ = Describe("Optional read-only airlock.sock advisory takeover check", func
 			case <-r.Context().Done():
 			}
 			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte(`{"takeover":{"locked":true}}`))
+			_, _ = w.Write([]byte(`{"schema":"airlock.envelope/v1","ok":true,"data":{"pane":{"takeover":{"locked":true}}},"request_id":"req_0123456789abcdef"}`))
 		})
 		Expect(herdr.CheckAirlockTakeoverLock(ctx, "default", "t1", func(k string) string {
 			if k == "AIRLOCK_HOME" {

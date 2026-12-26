@@ -133,7 +133,7 @@ func startMockAirlockServer(airlockHome string, locked bool) {
 	Expect(os.MkdirAll(filepath.Dir(sockPath), 0o700)).To(Succeed())
 	ln, err := net.Listen("unix", sockPath)
 	Expect(err).NotTo(HaveOccurred())
-	body := fmt.Sprintf(`{"takeover":{"locked":%t}}`, locked)
+	body := fmt.Sprintf(`{"schema":"airlock.envelope/v1","ok":true,"data":{"pane":{"takeover":{"locked":%t}}},"request_id":"req_int0000000000001"}`, locked)
 	srv := &http.Server{
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "application/json")

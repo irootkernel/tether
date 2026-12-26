@@ -31,7 +31,7 @@ At the same time, real Gemini-to-Mac sessions surfaced three practical needs:
    - Expose terminals in `herdr_list` / `herdr_read` only when `cwd` lies inside `workspace_roots` or explicit `subagent_pane=1` / `owner=tether` labels are present. Bare `c-` or `[C] ` name prefixes never confer visibility or ownership.
    - Require `owner=tether` (or explicit `allow_external: true`) on `herdr_send` and `herdr_close`.
 5. **Advisory `airlock.sock` Takeover Guard:**
-   - Before `herdr_send` or `herdr_close`, query `GET /api/v1/panes/core:<session>:<addr>` on `${AIRLOCK_HOME:-${ROOT_KERNEL_HOME:-~/.root-kernel}/airlock}/run/airlock.sock` (`<= 200ms`). Return `TAKEOVER_LOCKED` only on HTTP `200` with `takeover.locked == true`. Missing sockets, errors, non-`200` responses, and timeouts never block.
+   - Before `herdr_send` or `herdr_close`, query `GET /api/v1/panes/core:<session>:<addr>` on `${AIRLOCK_HOME:-${ROOT_KERNEL_HOME:-~/.root-kernel}/airlock}/run/airlock.sock` (`<= 200ms`). Return `TAKEOVER_LOCKED` only on HTTP `200` with `airlock.envelope/v1` `ok == true` and `data.pane.takeover.locked == true`. Missing sockets, errors, non-`200` responses, and timeouts never block.
 6. **`~/go/bin` on `PATH`:**
    - Append `~/go/bin` immediately after `~/.local/bin` in both `term_exec` and generated `launchd` plists (`xyz.rootkernel.tether.plist`).
 7. **Gaori-First Mode 1 Direct Testing (`<= 25s` Synchronous Budget):**
