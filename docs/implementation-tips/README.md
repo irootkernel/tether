@@ -6,7 +6,7 @@ This index owns **AS-IS** non-normative maintainer guidance for developing, test
 
 | Guide | Focus |
 | --- | --- |
-| [Testing and releasing](testing-and-releasing.md) | `< 103`-byte macOS UDS `sun_path` + `127.0.0.1:0` test sandboxes, injected `Clock` seams for 5-minute OAuth pairing & 25-second `room` heartbeats, fake `herdr`/`hc` fixtures, and `darwin/arm64` releases |
+| [Testing and releasing](testing-and-releasing.md) | `< 103`-byte macOS UDS `sun_path` + `127.0.0.1:0` test sandboxes, injected `Clock` seams for 10-minute OAuth pairing & 25-second `room` heartbeats, fake `hc`/`herdr-app` fixtures, and `darwin/arm64` releases |
 
 ## Starting Point
 

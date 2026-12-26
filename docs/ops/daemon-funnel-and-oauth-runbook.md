@@ -3,18 +3,19 @@
 ## Target, Environment, and Symptoms
 
 - **Target:** `tether` local UDS (`~/.root-kernel/tether/run/tether.sock`) + loopback Streamable HTTP daemon (`127.0.0.1:47502`) behind Tailscale Funnel (`:8443`).
-- **Supported environment:** Apple Silicon macOS (`darwin/arm64`) single-user developer workstation running Tailscale and `herdr-tui` / `herdr-core` (`hc`).
+- **Supported environment:** Apple Silicon macOS (`darwin/arm64`) single-user developer workstation running Tailscale and `herdr-core` (`hc 0.1.23+`, backing `Herdr.app` / Herdr Mobile).
 - **Owner:** Local workstation operator (`Master`).
 - **Covered workflows & symptoms:**
   1. First-time setup and OAuth 2.1 (`PKCE S256`) pairing with Gemini Web Custom Connected Apps (`+ Custom` / `+ 맞춤`).
   2. `403 PAIRING_WINDOW_CLOSED` during Gemini linking or `401 Unauthorized` after token revocation.
-  3. Emergency external cut-off (`tailscale funnel` disable or `tether oauth revoke`) without killing running `herdr-tui` / `hc` terminal panes.
+  3. Emergency external cut-off (`tailscale funnel` disable or `tether oauth revoke`) without killing running `herdr-core` (`hc`) terminals.
   4. Permission drift (`!= 0700` / `!= 0600`) or stale `tether.sock` cleanup after an unclean reboot.
+  5. `TAKEOVER_LOCKED` on `herdr_send` / `herdr_close` while `Airlock` holds an active takeover lock on a terminal.
 
 ## Prerequisites, Authority, and Expected Impact
 
 - **Required authority:** Separate operator approval is required before starting/stopping `tether daemon`, enabling `tailscale funnel`, opening `tether oauth pair`, or revoking tokens.
-- **Expected impact:** Stopping `tether` or revoking OAuth tokens disconnects remote Gemini MCP sessions immediately while leaving 100% of `herdr-tui`, `herdr-core` (`hc`), `Gul`, and `sorage` processes running undisturbed.
+- **Expected impact:** Stopping `tether` or revoking OAuth tokens disconnects remote Gemini MCP sessions immediately while leaving 100% of `herdr-core` (`hc`), `Herdr.app`, `Gul`, `Airlock`, and `sorage` processes running undisturbed.
 
 ## Safe Read-Only Diagnosis
 
@@ -62,10 +63,13 @@ tailscale funnel status
    ```
 2. Verify `workspace_list` from Gemini includes `"architect"` and `term_exec(workspace="architect", command="sorage inbox --json")` returns `ok: true`.
 
-### Procedure E — Operating Multiple `herdr-tui` Sessions Alongside Herdr Desktop (`Herdr.app`)
+### Procedure E — Operating `herdr-core` (`Herdr.app`), `airlock.sock` Takeover Guard, and Upgrades
 
-1. Keep a single `tether` daemon running on `:8443` with `tui_session: ""` in `~/.root-kernel/tether/config.yaml` when operating multiple named `herdr-tui` sessions (e.g., `work`, `backend`) alongside `Herdr.app` (`runtime: "core"`, `default` session).
-2. From Gemini, `herdr_list()` (`runtime: "all"` default) discovers all running `herdr-tui` sessions and Herdr Desktop terminals simultaneously; pass `runtime: "tui", session: "<name>"` to target a named TUI session or `runtime: "core"` to target Herdr Desktop (`default` session Spaces).
+1. **Single `herdr-core` runtime:** `tether` targets only `herdr-core` (`hc 0.1.23+`). Session selection follows explicit `session` arg > inherited `HC_SESSION` > `"default"` (with explicit `HC_SOCKET` taking precedence on socket probing); targeting `Herdr.app`'s `default` session enables non-focus Space/Tab adoption and `[C] <role>-<id>` / `c-<role>-<id>` dual naming. `tether doctor` reports `herdr_core.readiness` via a non-starting `AF_UNIX` probe (`pass` even when Core is stopped).
+2. **`Airlock` takeover guard:** If `herdr_send` or `herdr_close` returns `TAKEOVER_LOCKED`, release the takeover lock in `Airlock` before retrying (when `airlock.sock` is absent or stopped, mutations proceed normally).
+3. **Upgrading from pre-`EPIC-009` installs:**
+   - Existing `config.yaml` files containing deprecated `default_runtime` or `tui_session` continue to load with no manual edits (both keys are silently ignored; unknown keys still fail closed).
+   - Re-run `tether daemon install` once after upgrading so `~/Library/LaunchAgents/xyz.rootkernel.tether.plist` refreshes its `PATH` to include `~/go/bin` after `~/.local/bin`.
 
 ### Procedure F — Gemini Web & App Fast-Load Tuning and MCP Metadata Cache Refresh
 

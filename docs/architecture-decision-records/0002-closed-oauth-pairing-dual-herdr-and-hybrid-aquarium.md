@@ -1,6 +1,6 @@
 # ADR-0002: Enforce Closed-by-Default OAuth 2.1 Pairing, Dual `herdr-tui`/`core` Isolation, Hybrid Aquarium Execution, and `0` Local STDIO MCP
 
-- **Status:** `Accepted`
+- **Status:** `Partially Superseded` (clause 3 superseded by [`ADR-0004`](0004-single-herdr-core-c-prefix-and-sorage-orchestration.md); clauses 1, 2, and 4 remain `Accepted`)
 - **Date:** `2026-12-24`
 
 ## Context
@@ -12,9 +12,9 @@ Exposing No-sandbox host command execution (`term_exec`), file mutation (`fs_edi
 
 ## Decision
 
-1. **Closed-by-Default Single-Owner OAuth 2.1 (`PKCE S256`) & Stable Refresh Tokens:** Refuse Open Dynamic Client Registration (`DCR`) and lock `GET/POST /oauth/authorize` (`403 PAIRING_WINDOW_CLOSED`) by default. Authorization succeeds only when the operator opens a `<= 300s` one-time pairing lease via local `tether oauth pair` and presents static single-owner client credentials bound to the configured Google OAuth callback URI (`https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-...`). Keep issued Refresh Tokens non-rotating until explicit `tether oauth revoke`.
+1. **Closed-by-Default Single-Owner OAuth 2.1 (`PKCE S256`) & Stable Refresh Tokens:** Refuse Open Dynamic Client Registration (`DCR`) and lock `GET/POST /oauth/authorize` (`403 PAIRING_WINDOW_CLOSED`) by default. Authorization succeeds only when the operator opens a one-time pairing lease via local `tether oauth pair` (`<= 600s` currently; originally `<= 300s`) and presents static single-owner client credentials bound to the configured Google OAuth callback URI (`https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-...`). Keep issued Refresh Tokens non-rotating until explicit `tether oauth revoke`.
 2. **Two-Tier Workspace Containment & Built-In `task-commit` Guard:** Restrict every file and `cwd` argument to `realpath`-verified `workspace_roots` (resolvable via short project aliases from `workspace_list`), inherit the user's login `PATH`/`mise` environment in `term_exec`, and block raw `git commit` inside Aquarium roadmap repositories unless `AQUARIUM_COMMIT_GATE=task-commit-v1` is authorized.
-3. **Dual `herdr-tui` (Default) & `herdr-core` (`hc`) Runtime Adapter:** Implement a unified `internal/herdr.Runtime` interface defaulting to `tui` (`herdr` CLI) with per-call `runtime: "tui" | "core"` selection. Enforce `--no-focus`, explicit `pane_id`/`workspace_id` targeting, `HERDR_PANE_ID`/`HERDR_TAB_ID` scrubbing, and an ownership ledger on `tui` (and `--label owner=tether` on `core`) so `herdr_send`/`herdr_close` cannot disturb user or Aquarium panes unless `allow_external: true` is explicitly approved.
+3. **Dual `herdr-tui` (Default) & `herdr-core` (`hc`) Runtime Adapter *(superseded by [ADR-0004](0004-single-herdr-core-c-prefix-and-sorage-orchestration.md))*:** Originally implemented a unified `internal/herdr.Runtime` interface defaulting to `tui` (`herdr` CLI) with per-call `runtime: "tui" | "core"` selection, `--no-focus`, explicit `pane_id`/`workspace_id` targeting, `HERDR_PANE_ID`/`HERDR_TAB_ID` scrubbing, and an ownership ledger on `tui`. Superseded in `EPIC-009` by the single `herdr-core` (`hc`) runtime with label-only ownership and advisory `airlock.sock` takeover locking.
 4. **Hybrid Aquarium Bridge & `0` Local STDIO MCP:** Expose `aquarium_load` (`readOnlyHint: true`) to stream live host Aquarium `SKILL.md`/`references/*.md` files so Gemini executes planning/diagnosis skills directly while delegating long-running handlers (`task-handler`, `epic-handler`, `epic-squad`, `release-handler`) to `herdr` panes. Declare `surfaces.mcp.supported: false` in `tide.contract/v1` so local coding hosts never mount `tether` as a local STDIO MCP server.
 
 ## Rejected Alternatives

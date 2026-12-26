@@ -1,23 +1,23 @@
 # Tether
 
-**Tether** (`tether`) is a Mac-local Remote MCP (`Streamable HTTP`) and Unix domain socket (`UDS`) infrastructure daemon and CLI in Go (`1.27.1+`) that connects **Gemini Web, Desktop, and Mobile** directly to your live macOS host environment, **`herdr-tui` / `herdr-core` (`hc`)** terminal multiplexers, **Aquarium** workflows, and **Rendezvous `room`** multi-agent debates over **Tailscale Funnel**.
+**Tether** (`tether`) is a Mac-local Remote MCP (`Streamable HTTP`) and Unix domain socket (`UDS`) daemon and CLI written in Go (`1.27.1+`). Over **Tailscale Funnel**, it connects **Gemini Web, Desktop, and Mobile** to your live macOS host environment, **`herdr-core` (`hc 0.1.23+`, backing `Herdr.app` and Herdr Mobile)**, **Aquarium** workflows, 5-Mode **`Sorage`** orchestration, and **Rendezvous `room`** debates.
 
-Like a deep-sea ROV umbilical cable (**tether**) linking a surface vessel (Gemini) to underwater workspaces and terminal panes (`herdr`), `tether` eliminates local sandbox limitations while preserving strict single-owner OAuth 2.1 security, workspace path containment, `herdr` focus/ownership safety, and Aquarium `task-commit` governance.
+Tether removes Gemini's local sandbox limits while enforcing single-owner OAuth 2.1, `realpath` workspace containment, label-only `herdr-core` ownership, advisory `airlock.sock` takeover checks, and Aquarium `task-commit` gating.
 
 > Korean overview: [`README.ko.md`](README.ko.md) | Maintainer documentation index: [`docs/README.md`](docs/README.md)
 
 ## Key Capabilities
 
-- **No-Sandbox Host Execution & Two-Tier Workspace Targeting:** Runs natively under your macOS user session (inheriting login `PATH` and `mise` toolchains) while confining file reads/edits (`fs_read`, `fs_edit`) and command execution (`term_exec`) to `realpath`-verified `workspace_roots` with convenient short project aliases (`workspace_list`).
-- **Multi-Session `herdr-tui` (`0.9.5+`) & Herdr Desktop `herdr-core` (`hc 0.1.20+`) Control:** Exposes `herdr_list` (`runtime: "all"` unified discovery across named TUI sessions and Herdr Desktop), `herdr_open`, `herdr_read`, `herdr_send`, and `herdr_close` with fail-closed `HERDR_SESSION_REQUIRED` ambiguity checks, project-`cwd` `tab create` / `workspace create --no-focus` placement, `<session>/<pane_id>` ownership-ledger isolation on `tui`, and `--label owner=tether` + `HERDR_PANE_BLOCKED` safety on `core`.
-- **Aquarium Hybrid Execution & `Sorage` `architect`-Project Compatibility:** Streams live installed Aquarium `SKILL.md` and `references/*.md` files on demand (`aquarium_load`), enforces Aquarium's roadmap `git commit` gate inside `term_exec`, runs planning/diagnosis skills directly from Gemini, delegates long-running `task-handler` / `epic-handler` / `epic-squad` sessions to `herdr` panes, and lets Gemini exchange `sorage` Handoffs and Project Memos natively on the host from a dedicated registered `architect` Project directory (`workspace: "architect"`).
+- **No-Sandbox Host Execution & Two-Tier Workspace Targeting:** Runs under your macOS user session (inheriting login `PATH`, `mise` shims, and `~/go/bin` after `~/.local/bin`) while confining file reads/edits (`fs_read`, `fs_edit`) and shell execution (`term_exec`) to `realpath`-verified `workspace_roots` with short project aliases (`workspace_list`).
+- **Single `herdr-core` (`hc 0.1.23+`) Control & `[C]` Non-Focus Adoption:** Exposes `herdr_list`, `herdr_open`, `herdr_read`, `herdr_send`, and `herdr_close` against `herdr-core` (`Herdr.app` / Mobile) with a non-starting `AF_UNIX` readiness probe, `[C] <role>-<id>` / `c-<role>-<id>` dual naming, non-focus Space/Tab adoption on the `default` session, label-only `subagent_pane=1` / `owner=tether` visibility and ownership, `HERDR_PANE_BLOCKED` protection, and advisory `airlock.sock` `TAKEOVER_LOCKED` checks.
+- **Aquarium Hybrid Execution & 5-Mode `Sorage` Orchestration:** Streams live host Aquarium `SKILL.md` and `references/*.md` files on demand (`aquarium_load`), blocks raw roadmap `git commit` inside `term_exec`, runs fast Mode 1 Direct checks with `gaori --json` (`<= 25s` / `timeout_sec: 30`), delegates single-repo work via Mode 2 Level-1 `Sorage Channel` (`[C] co-<id>`), coordinates multi-project Mode 3 `Sorage Exchange` (`[C] ex-<short8>`), handles Mode 4 async Handoffs/Memos (`workspace: "architect"`), and runs Mode 5 live Rendezvous debates.
 - **Rendezvous `Room` Live Debate Broker:** Connects two Gemini sessions (Gemini ↔ Gemini) or Gemini and a host-resident coding agent (`tether room ...` CLI via `$use-tether`) in multi-round debates using 25-second bounded-longpoll heartbeats, `readOnlyHint: true` turn passing, and `max_rounds` caps.
 - **Interactive `tether init`, macOS `launchd` Auto-Start, & Managed Tailscale Funnel + OAuth 2.1 (`PKCE S256`):** Interactive `tether init` provides pure-Go `Tab` directory completion for multi-directory `workspace_roots`, masked OAuth pairing password setup (`>= 12` chars with upper/lower/digit/special stored via `PBKDF2-HMAC-SHA256`), re-run edit prompts, `~/Library/LaunchAgents/xyz.rootkernel.tether.plist` login/boot supervision, and collision-safe Tailscale Funnel port switching (`443` / `8443` / `10000`, protecting `Gul` `:443`) while keeping `/oauth/authorize` locked (`403`) outside a 10-minute `tether oauth pair` window.
 - **`tide v0.1.0` (`TIDE-CLI` / `TIDE-1`) Native Compliance (`0` Local STDIO MCP):** Implements `version`, zero-write `doctor` (`service_state: "running" | "stopped"`), `config`, `clean`, `daemon`, and `skills/use-tether` (`tide-tree-sha256/v1`) while keeping `surfaces.mcp.supported: false` so local coding hosts incur zero duplicate STDIO MCP overhead.
 
 ## Installation & Quick Start
 
-**Prerequisites:** Apple Silicon macOS (`darwin/arm64`), Go `1.27.1+`, Tailscale signed in with Funnel enabled on your tailnet, and (optional) `herdr` `0.9.5+`, Herdr Desktop (`hc 0.1.20+`), and `sorage`.
+**Prerequisites:** Apple Silicon macOS (`darwin/arm64`), Go `1.27.1+`, Tailscale signed in with Funnel enabled on your tailnet, and (optional) `herdr-core` (`hc 0.1.23+` / `Herdr.app`), `airlock`, `gaori`, and `sorage`.
 
 ### 1. Build and Install `tether` + Paired Host Skill
 
@@ -34,15 +34,16 @@ tether version
 tether init
 ```
 
-`tether init` walks through five prompts and handles daemon supervision and Tailscale Funnel setup automatically:
+`tether init` walks through four prompts and handles daemon supervision and Tailscale Funnel setup:
 
-1. **Multi-directory `workspace_roots` (`<Tab>` path autocomplete):** Type a path prefix (supports `~/`) and press `<Tab>` to autocomplete directories or view matching folder candidates. Add one or more project parent directories—each entry previews how many Git repositories were discovered and rejects unsafe roots (`$HOME`, `~/.ssh`, `<TETHER_HOME>`)—then press `Enter` on an empty line to finish.
-2. **Tailscale Funnel port (`443`, `8443`, or `10000`):** Automatically inspects `tailscale status --json` and `tailscale funnel status --json`. Any port already forwarding to another local service (such as `Gul` on `:443`) is marked protected and refused (`FUNNEL_PORT_IN_USE`); choose an unused port (`8443` default or `10000`) and press `Enter` to accept the detected MagicDNS `public_base_url`.
-3. **Herdr runtime defaults:** Keep `default_runtime: tui` and leave `tui_session` empty so a single `tether` daemon discovers all named `herdr-tui` sessions and Herdr Desktop (`core`) terminals together.
-4. **Aquarium plugin root:** Accept the auto-detected `aquarium` plugin directory, `<Tab>`-complete a custom path, or enter `-` to skip.
-5. **OAuth pairing password:** Enter a masked pairing password (`>= 12` characters including uppercase, lowercase, digit, and special character). `tether` stores only a salted `PBKDF2-HMAC-SHA256` (`210,000` iterations) derived key in `~/.root-kernel/tether/oauth/password.json` (`0600`).
+1. **Multi-directory `workspace_roots` (`<Tab>` path autocomplete):** Type a path prefix (supports `~/`) and press `<Tab>` to autocomplete directories or view matching folder candidates. Add one or more project parent directories — each entry previews how many Git repositories were found and rejects unsafe roots (`$HOME`, `~/.ssh`, `<TETHER_HOME>`) — then press `Enter` on an empty line to finish.
+2. **Tailscale Funnel port (`443`, `8443`, or `10000`):** Inspects `tailscale status --json` and `tailscale funnel status --json`. Any port already forwarding to another local service (such as `Gul` on `:443`) is marked protected and refused (`FUNNEL_PORT_IN_USE`); choose an unused port (`8443` default or `10000`) and press `Enter` to accept the detected MagicDNS `public_base_url`.
+3. **Aquarium plugin root:** Accept the auto-detected `aquarium` plugin directory, `<Tab>`-complete a custom path, or enter `-` to skip.
+4. **OAuth pairing password:** Enter a masked pairing password (`>= 12` characters including uppercase, lowercase, digit, and special character). `tether` stores only a salted `PBKDF2-HMAC-SHA256` (`210,000` iterations) derived key in `~/.root-kernel/tether/oauth/password.json` (`0600`).
 
-After writing `~/.root-kernel/tether/config.yaml` (`0600`), confirm `[Y/n]` to install and load **`~/Library/LaunchAgents/xyz.rootkernel.tether.plist`** (`RunAtLoad` + `KeepAlive` with `mise`/Homebrew login `PATH` so `tether` starts automatically whenever macOS boots or logs in) and automatically run `tailscale funnel --bg --https=<funnel_port> <listen_port>`.
+After writing `~/.root-kernel/tether/config.yaml` (`0600`), confirm `[Y/n]` to install and load **`~/Library/LaunchAgents/xyz.rootkernel.tether.plist`** (`RunAtLoad` + `KeepAlive` with `mise`, `~/go/bin`, and Homebrew on `PATH` so `tether` starts automatically at login) and run `tailscale funnel --bg --https=<funnel_port> <listen_port>`.
+
+*(Upgrading from an earlier install? Deprecated `default_runtime` and `tui_session` keys in `config.yaml` are silently ignored. Re-run `tether daemon install` once to add `~/go/bin` to your existing LaunchAgent plist `PATH`.)*
 
 ### 3. Connect Gemini Web / Desktop / Mobile (`+ Custom` / `+ 맞춤`)
 

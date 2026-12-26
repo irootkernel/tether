@@ -82,7 +82,7 @@ TMPDIR=/tmp tide check ./bin/tether --cli --source-root .
   ],
   "capabilities": [
     "remote-host-mcp/v1",
-    "herdr-dual-bridge/v1",
+    "herdr-core-bridge/v1",
     "aquarium-skill-bridge/v1",
     "rendezvous-room/v1"
   ],
@@ -124,7 +124,12 @@ TMPDIR=/tmp tide check ./bin/tether --cli --source-root .
     {
       "id": "runtime.optional_binaries",
       "status": "pass",
-      "summary": "herdr, hc, and tailscale optional when stopped (or compatible when present)"
+      "summary": "hc, herdr-app, and tailscale optional when stopped (or compatible when present)"
+    },
+    {
+      "id": "herdr_core.readiness",
+      "status": "pass",
+      "summary": "herdr-core not running / unavailable (optional when stopped)"
     }
   ],
   "remediation": []

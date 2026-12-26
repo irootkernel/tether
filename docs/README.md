@@ -19,10 +19,10 @@ The Go binary version constant (`internal/cli`) and paired skill digest own the 
 
 | Role | Canonical owner | Boundary | Purpose |
 | --- | --- | --- | --- |
-| Specifications | [`docs/specs/README.md`](specs/README.md) | **AS-IS** | `tide v0.1.0` (`tide.contract/v1`) contracts, CLI/daemon/config surfaces, Tailscale Funnel + OAuth 2.1 (`PKCE S256`) & 12-tool Streamable HTTP MCP catalog, 2-tier workspace + dual `herdr` + Aquarium bridge, and Rendezvous `room` protocol |
-| Architecture | [`docs/architecture/README.md`](architecture/README.md) | **AS-IS** | Dual local UDS + loopback HTTP (Tailscale Funnel `:8443`) transport topology, package layout, and isolation boundaries across `Gul`, `herdr`, `Aquarium`, and `Sorage` |
+| Specifications | [`docs/specs/README.md`](specs/README.md) | **AS-IS** | `tide v0.1.0` (`tide.contract/v1`) contracts, CLI/daemon/config surfaces, Tailscale Funnel + OAuth 2.1 (`PKCE S256`) & 12-tool Streamable HTTP MCP catalog, 2-tier workspace + single `herdr-core` + Aquarium/5-Mode `Sorage` bridge, and Rendezvous `room` protocol |
+| Architecture | [`docs/architecture/README.md`](architecture/README.md) | **AS-IS** | Dual local UDS + loopback HTTP (Tailscale Funnel `:8443`) transport topology, package layout, and isolation boundaries across `Gul`, `herdr-core`, `Airlock`, `Aquarium`, and `Sorage` |
 | Architecture decision records | [`docs/architecture-decision-records/README.md`](architecture-decision-records/README.md) | **AS-IS** | Accepted, superseded, deprecated, and rejected architectural decisions with durable rationale |
-| Implementation tips | [`docs/implementation-tips/README.md`](implementation-tips/README.md) | **AS-IS** | Non-normative maintainer guidance for `< 103`-byte UDS / ephemeral loopback testing, fake `herdr`/`hc` harnesses, `race` safety, and releases |
+| Implementation tips | [`docs/implementation-tips/README.md`](implementation-tips/README.md) | **AS-IS** | Non-normative maintainer guidance for `< 103`-byte UDS / ephemeral loopback testing, fake `hc`/`herdr-app` harnesses, `race` safety, and releases |
 | Operations | [`docs/ops/README.md`](ops/README.md) | **AS-IS** | Local `~/.root-kernel/tether` daemon, Tailscale Funnel (`:8443`), and OAuth pairing/revocation runbooks plus normative release policy |
 | Roadmap | [`docs/roadmap/README.md`](roadmap/README.md) | **TO-BE / Delivery State** | Adopted `EPIC-NNN` and `TASK-NNN` identity, ordering, dependencies, lifecycle vocabulary, and current status |
 | TODO and work dossiers | [`docs/todo/README.md`](todo/README.md) | **TO-BE** | Future epic-sized candidates plus temporary execution SOT dossiers for adopted epics (promoted and deleted at closeout) |
@@ -30,9 +30,9 @@ The Go binary version constant (`internal/cli`) and paired skill digest own the 
 
 ## Maintainer Navigation
 
-- Start with [Specifications](specs/README.md) for the [`tide v0.1.0` (`tide.contract/v1`) wire reference](specs/tide-and-aquarium-tobe.md), [CLI, daemon, and config contract](specs/cli-daemon-and-config-contract.md), [OAuth 2.1, Tailscale Funnel, and 12-tool MCP catalog](specs/oauth-funnel-and-mcp-tools.md), [Workspace, dual `herdr`, and Aquarium bridge](specs/workspace-herdr-and-aquarium-bridge.md), and [Rendezvous `room` debate protocol](specs/rendezvous-room-protocol.md).
-- Read [Architecture](architecture/README.md) for the transport and ownership boundaries connecting Gemini Web/App, Tailscale Funnel, `tether`, `herdr-tui` / `herdr-core` (`hc`), Aquarium, and `sorage`.
-- Review [Architecture decision records](architecture-decision-records/README.md) (`ADR-0001`–`ADR-0003`) for why `tether` combines a local UDS listener with a loopback-only Tailscale Funnel HTTP server, closed-by-default OAuth pairing, dual `herdr` runtimes, and bounded-longpoll Rendezvous rooms.
+- Start with [Specifications](specs/README.md) for the [`tide v0.1.0` (`tide.contract/v1`) wire reference](specs/tide-and-aquarium-tobe.md), [CLI, daemon, and config contract](specs/cli-daemon-and-config-contract.md), [OAuth 2.1, Tailscale Funnel, and 12-tool MCP catalog](specs/oauth-funnel-and-mcp-tools.md), [Workspace, `herdr-core`, and Aquarium bridge](specs/workspace-herdr-and-aquarium-bridge.md), and [Rendezvous `room` debate protocol](specs/rendezvous-room-protocol.md).
+- Read [Architecture](architecture/README.md) for the transport and ownership boundaries connecting Gemini Web/App, Tailscale Funnel, `tether`, `herdr-core` (`hc`), `Airlock`, Aquarium, and `sorage`.
+- Review [Architecture decision records](architecture-decision-records/README.md) (`ADR-0001`–`ADR-0004`) for why `tether` combines a local UDS listener with a loopback-only Tailscale Funnel HTTP server, closed-by-default OAuth pairing, single `herdr-core` (`[C]` dual naming + `airlock.sock` guard), 5-Mode `Sorage` orchestration, and bounded-longpoll Rendezvous rooms.
 - Follow [Implementation tips](implementation-tips/README.md) and [Testing and releasing](implementation-tips/testing-and-releasing.md) when modifying OAuth, MCP, `herdr`, or `room` handlers.
 - Use [Operations](ops/README.md) for the [Daemon, Tailscale Funnel, and OAuth runbook](ops/daemon-funnel-and-oauth-runbook.md) and the normative [Release policy](ops/release-policy.md).
 - Check the [Roadmap](roadmap/README.md) for delivery state, [TODO and work dossiers](todo/README.md) for active execution dossiers, and [Deferred feedback](deferred-feedback/README.md) for postponed minor items.
@@ -44,9 +44,9 @@ This repository explicitly adopts whole-repository directory `AGENTS.md` coverag
 | Implementation Area | Guide Path | Coverage Status | Notes |
 | --- | --- | --- | --- |
 | CLI and daemon binary entrypoint (`cmd/*`) | [`cmd/AGENTS.md`](../cmd/AGENTS.md) | Complete | Thin process composition root (`cmd/tether`) delegating to `internal/cli` |
-| Core CLI, config, daemon, OAuth, MCP, workspace, `herdr`, `room`, and `tide` packages (`internal/*`) | [`internal/AGENTS.md`](../internal/AGENTS.md) | Complete | Covers all nine internal package boundaries |
+| Core CLI, config, daemon, OAuth, MCP, workspace, `herdr`, `room`, and `tide` packages (`internal/*`) | [`internal/AGENTS.md`](../internal/AGENTS.md) | Complete | Covers all eleven internal package boundaries |
 | Distributed paired Agent Skill (`skills/use-tether/*`) | [`skills/AGENTS.md`](../skills/AGENTS.md) | Complete | Placed at `skills/` (outside `skills/use-tether/`) so maintainer guidance never enters the packaged skill digest |
-| UDS/HTTP integration, black-box CLI/daemon E2E, and fake-`herdr`/`hc` suites (`tests/*`) | [`tests/AGENTS.md`](../tests/AGENTS.md) | Complete | Covers `< 103`-byte UDS / ephemeral HTTP Go integration suites and Python `pytest` E2E suites |
+| UDS/HTTP integration, black-box CLI/daemon E2E, and fake-`hc` suites (`tests/*`) | [`tests/AGENTS.md`](../tests/AGENTS.md) | Complete | Covers `< 103`-byte UDS / ephemeral HTTP Go integration suites and Python `pytest` E2E suites |
 
 - **Declared coverage:** Whole repository (`cmd/`, `internal/`, `skills/`, `tests/`).
 - **Remaining gaps:** None. Root [`AGENTS.md`](../AGENTS.md) is the sole repository-wide governance instruction file; zero root or nested `CLAUDE.md` files exist.

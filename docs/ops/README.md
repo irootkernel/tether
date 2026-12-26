@@ -10,7 +10,7 @@ This directory owns **AS-IS** operator runbooks for Tether's Mac-local UDS + loo
 - **Local UDS endpoint:** `<TETHER_HOME>/run/tether.sock` (`mode 0600`, ~`50` bytes <= macOS `103`-byte `sun_path` limit, `peer_check: "uid"`).
 - **Loopback HTTP endpoint:** `127.0.0.1:47502` (forwarded externally via `tailscale funnel --bg --https=8443 47502`, isolated from `Gul` `:443`).
 - **OAuth 2.1 credential store:** `<TETHER_HOME>/oauth/client.json` (`mode 0600`, hashed `client_secret` and active token digests).
-- **Redacted audit log:** `<TETHER_HOME>/logs/audit.jsonl` (`mode 0600`, recording OAuth, MCP tool, `herdr`, and `room` events with zero raw secrets or bearer tokens).
+- **Redacted audit log:** `<TETHER_HOME>/logs/audit.jsonl` (`mode 0600`, recording OAuth, MCP tool, `herdr-core`, and `room` events with zero raw secrets or bearer tokens).
 
 ## Operations Runbooks and Policy
 
