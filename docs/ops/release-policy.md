@@ -13,7 +13,7 @@ This document is the normative release policy for `irootkernel/tether`, designat
 1. **Clean Git worktree & zero secret leakage:** Verify empty `git status --porcelain --untracked-files=all`, canonical `main` branch state, and zero tracked `.sock`, OAuth client secret, or token files.
 2. **Release notes & bilingual README alignment:** Reconcile [`CHANGELOG.md`](../../CHANGELOG.md) and confirm [`README.md`](../../README.md) and [`README.ko.md`](../../README.ko.md) match shipped behavior.
 3. **Full automated verification (`aquarium-test-contract/v2`):**
-   - Pass `make test` (`test-prepare` -> `test-unit` -> `test-int` -> `test-e2e`) via `$use-gaori` (`full`).
+   - Pass `make test` (`test-prepare` -> `test-unit` -> `test-int` -> `test-e2e`) via `$use-gaori` (`base`).
    - Pass `make test-deploy` via `$use-gaori` (`deploy`).
    - Pass `make test-release` via `$use-gaori` (`test-release`).
 4. **`tide v0.1.0` & Security Invariant Verification:**

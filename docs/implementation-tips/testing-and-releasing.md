@@ -13,4 +13,4 @@
 
 ## Pre-Release Checklist
 
-Follow the normative [Release policy](../ops/release-policy.md): reconcile [`CHANGELOG.md`](../../CHANGELOG.md), confirm [`README.md`](../../README.md) and [`README.ko.md`](../../README.ko.md) parity, pass `full`, `deploy`, and `test-release` via `$use-gaori`, and package clean-tree `darwin/arm64` archives + `SHA256SUMS` into `RELEASE_DIR ?= release` via `make release`.
+Follow the normative [Release policy](../ops/release-policy.md): reconcile [`CHANGELOG.md`](../../CHANGELOG.md), confirm [`README.md`](../../README.md) and [`README.ko.md`](../../README.ko.md) parity, pass `base`, `deploy`, and `test-release` via `$use-gaori`, and package clean-tree `darwin/arm64` archives + `SHA256SUMS` into `RELEASE_DIR ?= release` via `make release`.

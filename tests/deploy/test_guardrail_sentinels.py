@@ -40,7 +40,7 @@ REQUIRED_MAKE_TARGETS = (
     "release",
 )
 REQUIRED_GAORI_MAP = {
-    "full": "test",
+    "base": "test",
     "prepare": "test-prepare",
     "unit": "test-unit",
     "int": "test-int",
@@ -49,7 +49,9 @@ REQUIRED_GAORI_MAP = {
     "test-release": "test-release",
     "release": "release",
 }
-PROHIBITED_GAORI_IDS = frozenset({"offline", "online", "test-offline", "integration"})
+PROHIBITED_GAORI_IDS = frozenset(
+    {"full", "offline", "online", "test-offline", "integration"}
+)
 
 
 def validate_make_plan(
@@ -277,28 +279,28 @@ def validate_gaori_tester_yaml(path: Path) -> list[str]:
 
     if all(
         k in commands and isinstance(commands[k].get("timeout_sec"), int)
-        for k in ("full", "prepare", "unit", "int", "e2e")
+        for k in ("base", "prepare", "unit", "int", "e2e")
     ):
-        full_t = commands["full"]["timeout_sec"]
+        base_t = commands["base"]["timeout_sec"]
         children_t = sum(
             commands[k]["timeout_sec"] for k in ("prepare", "unit", "int", "e2e")
         )
-        if full_t < children_t:
+        if base_t < children_t:
             errors.append(
-                f"full timeout ({full_t}) < prepare+unit+int+e2e ({children_t})"
+                f"base timeout ({base_t}) < prepare+unit+int+e2e ({children_t})"
             )
 
     if all(
         k in commands and isinstance(commands[k].get("timeout_sec"), int)
-        for k in ("release", "full", "deploy", "test-release")
+        for k in ("release", "base", "deploy", "test-release")
     ):
         rel_t = commands["release"]["timeout_sec"]
         children_t = sum(
-            commands[k]["timeout_sec"] for k in ("full", "deploy", "test-release")
+            commands[k]["timeout_sec"] for k in ("base", "deploy", "test-release")
         )
         if rel_t < children_t:
             errors.append(
-                f"release timeout ({rel_t}) < full+deploy+test-release ({children_t})"
+                f"release timeout ({rel_t}) < base+deploy+test-release ({children_t})"
             )
 
     if redaction_count < 1:
@@ -359,18 +361,18 @@ def test_negative_sentinel_gaori_tester_yaml_mutations_fail_closed(
 ) -> None:
     base_yaml = (REPO_ROOT / ".gaori" / "tester.yaml").read_text(encoding="utf-8")
 
-    # Sentinel A: shrink `full` timeout below child sum.
+    # Sentinel A: shrink `base` timeout below child sum.
     mut_timeout = tmp_path / "tester_timeout.yaml"
     mut_timeout.write_text(
         re.sub(
-            r"(full:\n(?:    .*\n)*?    timeout_sec:\s*)\d+",
+            r"(base:\n(?:    .*\n)*?    timeout_sec:\s*)\d+",
             r"\g<1>100",
             base_yaml,
             count=1,
         ),
         encoding="utf-8",
     )
-    assert any("full timeout" in e for e in validate_gaori_tester_yaml(mut_timeout))
+    assert any("base timeout" in e for e in validate_gaori_tester_yaml(mut_timeout))
 
     # Sentinel B: rename `int:` -> prohibited `integration:`.
     mut_int = tmp_path / "tester_integration.yaml"
@@ -380,6 +382,15 @@ def test_negative_sentinel_gaori_tester_yaml_mutations_fail_closed(
     int_errors = validate_gaori_tester_yaml(mut_int)
     assert any("prohibited" in e for e in int_errors)
     assert any("missing required Gaori command ID: int" in e for e in int_errors)
+
+    # Sentinel C: rename `base:` -> prohibited `full:`.
+    mut_full = tmp_path / "tester_full.yaml"
+    mut_full.write_text(
+        base_yaml.replace("\n  base:\n", "\n  full:\n", 1), encoding="utf-8"
+    )
+    full_errors = validate_gaori_tester_yaml(mut_full)
+    assert any("prohibited" in e for e in full_errors)
+    assert any("missing required Gaori command ID: base" in e for e in full_errors)
 
 
 def test_negative_sentinel_markdown_link_and_skill_containment_fail_closed(

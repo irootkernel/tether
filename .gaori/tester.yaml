@@ -1,8 +1,8 @@
 version: 2
 commands:
-  full:
+  base:
     command: ["make", "test"]
-    tags: [full, make, go, python]
+    tags: [base, make, go, python]
     parser: generic
     timeout_sec: 1500
   prepare:
