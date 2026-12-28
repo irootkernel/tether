@@ -123,9 +123,16 @@ def test_epic003_workspace_fs_term_exec_commit_guard_and_aquarium_load(
     )
 
     aq_root = tmp_path / "aquarium"
-    (aq_root / "skills" / "task-commit").mkdir(parents=True)
+    (aq_root / "skills" / "task-commit" / "references").mkdir(parents=True)
+    (aq_root / "references").mkdir(parents=True)
     (aq_root / "skills" / "task-commit" / "SKILL.md").write_text(
         "# Live Task Commit\n", encoding="utf-8"
+    )
+    (aq_root / "skills" / "task-commit" / "references" / "trailers.md").write_text(
+        "# Trailers Guide\n", encoding="utf-8"
+    )
+    (aq_root / "references" / "shared-rules.md").write_text(
+        "# Shared Rules\n", encoding="utf-8"
     )
 
     _run_cli(tether_bin, ["config", "init", "--json"], short_tether_home)
@@ -194,9 +201,51 @@ def test_epic003_workspace_fs_term_exec_commit_guard_and_aquarium_load(
         assert commit_res["isError"] is True
         assert commit_res["structuredContent"]["error"]["code"] == "COMMIT_GATE_DENIED"
 
-        # aquarium_load returns live SKILL.md.
+        # aquarium_load returns live SKILL.md + available_refs and normalizes $aquarium: / SKILL.md inputs.
         aq_res = _mcp_tool_call(base, token, "aquarium_load", {"skill": "task-commit"})
         assert aq_res["isError"] is False
         assert "# Live Task Commit" in aq_res["structuredContent"]["content"]
+        assert aq_res["structuredContent"]["available_refs"] == [
+            "references/trailers.md"
+        ]
+
+        norm_res = _mcp_tool_call(
+            base,
+            token,
+            "aquarium_load",
+            {"skill": " $aquarium:task-commit ", "ref_path": "SKILL.md"},
+        )
+        assert norm_res["isError"] is False
+        assert norm_res["structuredContent"]["skill"] == "task-commit"
+        assert norm_res["structuredContent"]["ref_path"] == ""
+        assert norm_res["structuredContent"]["available_refs"] == [
+            "references/trailers.md"
+        ]
+
+        # Traversal ref_path still fails closed with AQUARIUM_INVALID_REF_PATH.
+        trav_res = _mcp_tool_call(
+            base,
+            token,
+            "aquarium_load",
+            {"skill": "task-commit", "ref_path": "references/../SKILL.md"},
+        )
+        assert trav_res["isError"] is True
+        assert (
+            trav_res["structuredContent"]["error"]["code"]
+            == "AQUARIUM_INVALID_REF_PATH"
+        )
+
+        # Missing reference populates available_skill_refs and available_shared_refs details.
+        miss_res = _mcp_tool_call(
+            base,
+            token,
+            "aquarium_load",
+            {"skill": "aquarium:task-commit", "ref_path": "references/nonexistent.md"},
+        )
+        assert miss_res["isError"] is True
+        miss_err = miss_res["structuredContent"]["error"]
+        assert miss_err["code"] == "AQUARIUM_REF_NOT_FOUND"
+        assert miss_err["available_skill_refs"] == ["references/trailers.md"]
+        assert miss_err["available_shared_refs"] == ["references/shared-rules.md"]
     finally:
         _run_cli(tether_bin, ["daemon", "stop", "--json"], short_tether_home)

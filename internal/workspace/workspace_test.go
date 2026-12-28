@@ -233,24 +233,46 @@ var _ = Describe("Two-tier workspace containment, task-commit guard, and Aquariu
 
 		skillRes, err := mgr.AquariumLoad(ctx, workspace.AquariumLoadInput{Skill: "task-commit"})
 		Expect(err).NotTo(HaveOccurred())
+		Expect(skillRes.Skill).To(Equal("task-commit"))
+		Expect(skillRes.RefPath).To(Equal(""))
 		Expect(skillRes.Content).To(ContainSubstring("# Task Commit Skill"))
+		Expect(skillRes.AvailableRefs).To(Equal([]string{"references/trailers.md"}))
+
+		for _, rawSkill := range []string{"$task-commit", "aquarium:task-commit", " $aquarium:task-commit "} {
+			normRes, normErr := mgr.AquariumLoad(ctx, workspace.AquariumLoadInput{Skill: rawSkill, RefPath: "SKILL.md"})
+			Expect(normErr).NotTo(HaveOccurred())
+			Expect(normRes.Skill).To(Equal("task-commit"))
+			Expect(normRes.RefPath).To(Equal(""))
+			Expect(normRes.Content).To(ContainSubstring("# Task Commit Skill"))
+			Expect(normRes.AvailableRefs).To(Equal([]string{"references/trailers.md"}))
+		}
 
 		refRes, err := mgr.AquariumLoad(ctx, workspace.AquariumLoadInput{Skill: "task-commit", RefPath: "references/trailers.md"})
 		Expect(err).NotTo(HaveOccurred())
 		Expect(refRes.Content).To(ContainSubstring("# Trailers Ref"))
+		Expect(refRes.AvailableRefs).To(BeEmpty())
 
 		sharedRes, err := mgr.AquariumLoad(ctx, workspace.AquariumLoadInput{Skill: "task-commit", RefPath: "references/shared-rules.md"})
 		Expect(err).NotTo(HaveOccurred())
 		Expect(sharedRes.Content).To(ContainSubstring("# Shared Rules"))
 
-		_, err = mgr.AquariumLoad(ctx, workspace.AquariumLoadInput{Skill: "../escape"})
-		assertDomainErrCode(err, "AQUARIUM_INVALID_SKILL")
+		for _, badSkill := range []string{"../escape", "aquarium:", "aquarium:aquarium:task-commit", "aquarium:$task-commit", "$AQUARIUM:task-commit"} {
+			_, err = mgr.AquariumLoad(ctx, workspace.AquariumLoadInput{Skill: badSkill})
+			assertDomainErrCode(err, "AQUARIUM_INVALID_SKILL")
+		}
 
 		_, err = mgr.AquariumLoad(ctx, workspace.AquariumLoadInput{Skill: "task-commit", RefPath: "references/../SKILL.md"})
 		assertDomainErrCode(err, "AQUARIUM_INVALID_REF_PATH")
 
 		_, err = mgr.AquariumLoad(ctx, workspace.AquariumLoadInput{Skill: "task-commit", RefPath: "references/escape.md"})
 		assertDomainErrCode(err, "AQUARIUM_UNSAFE_PATH")
+
+		_, err = mgr.AquariumLoad(ctx, workspace.AquariumLoadInput{Skill: "$aquarium:task-commit", RefPath: "references/missing.md"})
+		assertDomainErrCode(err, "AQUARIUM_REF_NOT_FOUND")
+		de, ok := domain.AsError(err)
+		Expect(ok).To(BeTrue())
+		Expect(de.Details).To(HaveKeyWithValue("available_skill_refs", []string{"references/trailers.md"}))
+		Expect(de.Details).To(HaveKeyWithValue("available_shared_refs", []string{"references/shared-rules.md"}))
 	})
 
 	It("deduplicates repositories across overlapping parent and child workspace_roots", func() {

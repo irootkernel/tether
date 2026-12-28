@@ -154,7 +154,11 @@ var _ = Describe("OAuth 2.1 PKCE S256 and Streamable HTTP MCP over loopback and 
 		Expect(initRPC.Result.ServerInfo.Title).To(Equal(mcp.ServerTitle))
 		Expect(utf8.RuneCountInString(initRPC.Result.Instructions)).To(BeNumerically(">", 0))
 		Expect(utf8.RuneCountInString(initRPC.Result.Instructions)).To(BeNumerically("<=", mcp.MaxServerInstructionsChars))
-		for _, kw := range []string{"macOS", "Herdr", "Aquarium", "Sorage", "architect", "Rendezvous", "gaori", "mulgae", "tide", "seachart"} {
+		for _, kw := range []string{
+			"Tether", "macOS", "commits", "tests", "Herdr", "Aquarium",
+			"Sorage", "architect", "Rendezvous", "gaori", "mulgae", "tide", "seachart",
+			"sanho", "podway", "airlock", "gul",
+		} {
 			Expect(initRPC.Result.Instructions).To(ContainSubstring(kw))
 		}
 
@@ -177,11 +181,13 @@ var _ = Describe("OAuth 2.1 PKCE S256 and Streamable HTTP MCP over loopback and 
 		Expect(json.Unmarshal(rawListBody, &listRPC)).To(Succeed())
 		Expect(listRPC.Result.Tools).To(HaveLen(12))
 		wantKeywords := map[string][]string{
-			"workspace_list": {"macOS", "architect", "Sorage"},
-			"term_exec":      {"sorage", "gaori", "mulgae", "tide", "seachart", "task-commit"},
-			"herdr_open":     {"agy", "claude", "codex", "zcode"},
-			"aquarium_load":  {"Aquarium", "SKILL markdown", "task-commit"},
-			"room_turn":      {"Rendezvous", "25s"},
+			"workspace_list": {"Tether:", "sync", "macOS", "architect", "Sorage"},
+			"fs_read":        {"Tether:", "roadmap", "dossier", "specs"},
+			"fs_edit":        {"Tether:", "update", "roadmap", "dossier"},
+			"term_exec":      {"Tether:", "commit", "push", "sorage", "gaori", "mulgae", "tide", "seachart", "sanho", "podway", "airlock", "gul", "task-commit"},
+			"herdr_open":     {"Tether:", "reviewer/worker", "agy", "claude", "codex", "zcode"},
+			"aquarium_load":  {"Tether:", "Aquarium", "SKILL markdown", "herdr-review-repeat", "release-handler", "tool-adoption", "task-commit"},
+			"room_turn":      {"Tether:", "Rendezvous", "25s"},
 		}
 		for _, tool := range listRPC.Result.Tools {
 			Expect(tool.Title).NotTo(BeEmpty())

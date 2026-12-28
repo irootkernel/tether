@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -23,18 +24,26 @@ type AquariumLoadInput struct {
 
 // AquariumLoadResult returns UTF-8 Markdown content from aquarium_plugin_root.
 type AquariumLoadResult struct {
-	Skill        string `json:"skill"`
-	RefPath      string `json:"ref_path"`
-	ResolvedPath string `json:"resolved_path"`
-	SizeBytes    int    `json:"size_bytes"`
-	Content      string `json:"content"`
+	Skill         string   `json:"skill"`
+	RefPath       string   `json:"ref_path"`
+	ResolvedPath  string   `json:"resolved_path"`
+	SizeBytes     int      `json:"size_bytes"`
+	Content       string   `json:"content"`
+	AvailableRefs []string `json:"available_refs,omitempty"`
+}
+
+func normalizeAquariumSkillSlug(raw string) string {
+	s := strings.TrimSpace(raw)
+	s = strings.TrimPrefix(s, "$")
+	s = strings.TrimPrefix(s, "aquarium:")
+	return s
 }
 
 // AquariumLoad reads a live host Aquarium SKILL.md or references/*.md file safely without following symlinks.
 func (m *Manager) AquariumLoad(_ context.Context, in AquariumLoadInput) (AquariumLoadResult, error) {
-	skill := strings.TrimSpace(in.Skill)
+	skill := normalizeAquariumSkillSlug(in.Skill)
 	if !skillSlugRe.MatchString(skill) {
-		return AquariumLoadResult{}, domain.NewError("AQUARIUM_INVALID_SKILL", fmt.Sprintf("skill %q must match ^[a-z][a-z0-9-]{0,63}$", in.Skill))
+		return AquariumLoadResult{}, domain.NewError("AQUARIUM_INVALID_SKILL", fmt.Sprintf("skill %q must match ^[a-z][a-z0-9-]{0,63}$ (optional leading $ or aquarium: prefix)", in.Skill))
 	}
 
 	pluginRoot, err := m.resolveAquariumPluginRoot()
@@ -47,9 +56,11 @@ func (m *Manager) AquariumLoad(_ context.Context, in AquariumLoadInput) (Aquariu
 		return AquariumLoadResult{}, err
 	}
 
-	ref := strings.TrimSpace(in.RefPath)
+	rawRef := strings.TrimSpace(in.RefPath)
 	var targetPath string
-	if ref == "" {
+	var canonicalRef string
+	var availableRefs []string
+	if rawRef == "" || rawRef == "SKILL.md" {
 		p, err := verifyRelativeNoSymlinks(skillDir, "SKILL.md", pluginRoot)
 		if err != nil {
 			if errors.Is(err, os.ErrNotExist) {
@@ -58,11 +69,14 @@ func (m *Manager) AquariumLoad(_ context.Context, in AquariumLoadInput) (Aquariu
 			return AquariumLoadResult{}, err
 		}
 		targetPath = p
+		canonicalRef = ""
+		availableRefs = listMarkdownRefsNoSymlinks(skillDir, pluginRoot)
 	} else {
-		normRef := filepath.ToSlash(filepath.Clean(filepath.FromSlash(ref)))
+		normRef := filepath.ToSlash(filepath.Clean(filepath.FromSlash(rawRef)))
 		if !strings.HasPrefix(normRef, "references/") || !strings.HasSuffix(normRef, ".md") || strings.Contains(normRef, "..") {
-			return AquariumLoadResult{}, domain.NewError("AQUARIUM_INVALID_REF_PATH", fmt.Sprintf("ref_path %q must be a relative Markdown file under references/*.md", in.RefPath))
+			return AquariumLoadResult{}, domain.NewError("AQUARIUM_INVALID_REF_PATH", fmt.Sprintf("ref_path %q must be SKILL.md or a relative Markdown file under references/*.md", in.RefPath))
 		}
+		canonicalRef = normRef
 
 		if p, skillErr := verifyRelativeNoSymlinks(skillDir, normRef, pluginRoot); skillErr == nil {
 			targetPath = p
@@ -70,7 +84,14 @@ func (m *Manager) AquariumLoad(_ context.Context, in AquariumLoadInput) (Aquariu
 			sharedPath, sharedErr := verifyRelativeNoSymlinks(pluginRoot, normRef, pluginRoot)
 			if sharedErr != nil {
 				if errors.Is(sharedErr, os.ErrNotExist) {
-					return AquariumLoadResult{}, domain.NewError("AQUARIUM_REF_NOT_FOUND", fmt.Sprintf("reference %q not found under skill %q or shared Aquarium references", normRef, skill))
+					return AquariumLoadResult{}, domain.NewErrorWithDetails(
+						"AQUARIUM_REF_NOT_FOUND",
+						fmt.Sprintf("reference %q not found under skill %q or shared Aquarium references", normRef, skill),
+						map[string]any{
+							"available_skill_refs":  nonNilStrings(listMarkdownRefsNoSymlinks(skillDir, pluginRoot)),
+							"available_shared_refs": nonNilStrings(listMarkdownRefsNoSymlinks(pluginRoot, pluginRoot)),
+						},
+					)
 				}
 				return AquariumLoadResult{}, sharedErr
 			}
@@ -92,12 +113,61 @@ func (m *Manager) AquariumLoad(_ context.Context, in AquariumLoadInput) (Aquariu
 	}
 
 	return AquariumLoadResult{
-		Skill:        skill,
-		RefPath:      ref,
-		ResolvedPath: targetPath,
-		SizeBytes:    len(data),
-		Content:      string(data),
+		Skill:         skill,
+		RefPath:       canonicalRef,
+		ResolvedPath:  targetPath,
+		SizeBytes:     len(data),
+		Content:       string(data),
+		AvailableRefs: availableRefs,
 	}, nil
+}
+
+func listMarkdownRefsNoSymlinks(baseDir, realPluginRoot string) []string {
+	refsRoot := filepath.Join(baseDir, "references")
+	fi, err := os.Lstat(refsRoot)
+	if err != nil || fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
+		return nil
+	}
+
+	var out []string
+	var walk func(curDir, relPrefix string)
+	walk = func(curDir, relPrefix string) {
+		entries, err := os.ReadDir(curDir)
+		if err != nil {
+			return
+		}
+		for _, entry := range entries {
+			name := entry.Name()
+			if name == "" || strings.HasPrefix(name, ".") {
+				continue
+			}
+			full := filepath.Join(curDir, name)
+			efi, lerr := os.Lstat(full)
+			if lerr != nil || efi.Mode()&os.ModeSymlink != 0 {
+				continue
+			}
+			relSlash := relPrefix + "/" + name
+			if efi.IsDir() {
+				walk(full, relSlash)
+				continue
+			}
+			if efi.Mode().IsRegular() && strings.HasSuffix(name, ".md") {
+				if _, verr := verifyRelativeNoSymlinks(baseDir, relSlash, realPluginRoot); verr == nil {
+					out = append(out, relSlash)
+				}
+			}
+		}
+	}
+	walk(refsRoot, "references")
+	sort.Strings(out)
+	return out
+}
+
+func nonNilStrings(in []string) []string {
+	if in == nil {
+		return []string{}
+	}
+	return in
 }
 
 func (m *Manager) resolveAquariumPluginRoot() (string, error) {

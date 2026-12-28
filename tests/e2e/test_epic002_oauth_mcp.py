@@ -165,7 +165,23 @@ def test_epic002_oauth_pkce_stable_refresh_and_mcp_12_tools(
             == "Tether Mac Host, Herdr, Aquarium, Sorage, and Room Bridge"
         )
         assert 0 < len(init_result["instructions"]) <= 400
-        for kw in ("macOS", "Herdr", "Aquarium", "Sorage", "architect", "Rendezvous"):
+        assert "." not in init_result["instructions"].rstrip(".")
+        assert init_result["instructions"].isascii()
+        for kw in (
+            "Tether",
+            "macOS",
+            "commits",
+            "tests",
+            "Herdr",
+            "Aquarium",
+            "Sorage",
+            "architect",
+            "Rendezvous",
+            "sanho",
+            "podway",
+            "airlock",
+            "gul",
+        ):
             assert kw in init_result["instructions"]
 
         mcp_req = urllib.request.Request(
@@ -187,19 +203,49 @@ def test_epic002_oauth_pkce_stable_refresh_and_mcp_12_tools(
         tools_payload = json.loads(raw_tools_bytes.decode("utf-8"))
         tools = tools_payload["result"]["tools"]
         want_keywords = {
-            "workspace_list": ("macOS", "architect", "Sorage"),
+            "workspace_list": (
+                "Tether:",
+                "sync",
+                "macOS",
+                "architect",
+                "Sorage",
+            ),
             "term_exec": (
+                "Tether:",
+                "commit",
+                "push",
                 "sorage",
                 "gaori",
                 "mulgae",
                 "tide",
                 "seachart",
+                "sanho",
+                "podway",
+                "airlock",
+                "gul",
                 "task-commit",
             ),
-            "herdr_open": ("agy", "claude", "codex", "zcode"),
-            "aquarium_load": ("Aquarium", "SKILL markdown", "task-commit"),
-            "room_turn": ("Rendezvous", "25s"),
+            "herdr_open": (
+                "Tether:",
+                "reviewer/worker",
+                "agy",
+                "claude",
+                "codex",
+                "zcode",
+            ),
+            "aquarium_load": (
+                "Tether:",
+                "Aquarium",
+                "SKILL markdown",
+                "herdr-review-repeat",
+                "release-handler",
+                "tool-adoption",
+                "task-commit",
+            ),
+            "room_turn": ("Tether:", "Rendezvous", "25s"),
         }
+        for tool in tools:
+            assert tool["description"].isascii()
         for tool in tools:
             assert tool.get("title")
             assert tool["title"] == tool["annotations"]["title"]

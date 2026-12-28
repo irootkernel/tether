@@ -71,13 +71,13 @@ tailscale funnel status
    - Existing `config.yaml` files containing deprecated `default_runtime` or `tui_session` continue to load with no manual edits (both keys are silently ignored; unknown keys still fail closed).
    - Re-run `tether daemon install` once after upgrading so `~/Library/LaunchAgents/xyz.rootkernel.tether.plist` refreshes its `PATH` to include `~/go/bin` after `~/.local/bin`.
 
-### Procedure F — Gemini Web & App Fast-Load Tuning and MCP Metadata Cache Refresh
+### Procedure F — Gemini Web & App Fast-Load Tuning, Front-Prefix Invocation, and MCP Metadata Cache Refresh
 
-Gemini Web (`gemini.google.com`) and Gemini App (macOS Desktop and Android/iOS Mobile) share the Google-account Connected Apps (`Cloud MCP`) registry; final eager- vs. deferred-tool routing remains controlled by Gemini's client-side policy. To reduce avoidable deferred-loading turns:
+Gemini Web (`gemini.google.com`) and Gemini App (macOS Desktop and Android/iOS Mobile) share the Google-account Connected Apps (`Cloud MCP`) registry; final eager- vs. deferred-tool routing remains controlled by Gemini's client-side policy. To maximize first-turn routing hit rate and eliminate avoidable retry turns:
 
-1. **Encourage Turn-0 eager loading:** Mention `Tether` early in prompts targeting local repos, `Herdr`, `Sorage`, `Aquarium`, or `room`, and verify Tether is enabled in the chat's `+` / Tools / Connected Apps drawer.
-2. **Reduce schema contention:** Disable or remove unused Connected Apps on the shared Google account across Web and App.
-3. **Use the updated `tether-aquarium` User Skill:** Copy the canonical template from [`docs/specs/workspace-herdr-and-aquarium-bridge.md`](../specs/workspace-herdr-and-aquarium-bridge.md#canonical-tether-aquarium-gemini-user-skill-template) so unloaded deferred targets expand in parallel (`expand_tools` + `lookup_skills`) when batching is available, with sequential fallback otherwise.
+1. **Lead first-turn prompts with `"Tether: "` (or `@Tether`):** Placing `"Tether: "` at the front of the opening message (followed by a colon or whitespace so word-boundary matching against the Connected App name succeeds cleanly, especially in non-English prompts that attach grammatical particles without spaces) guarantees Turn-1 routing across Web, Desktop, and Mobile.
+2. **Reduce schema contention:** Disable or remove unused Connected Apps on the shared Google account across Web and App, and verify Tether is enabled in the chat's `+` / Tools / Connected Apps drawer.
+3. **Install the canonical `tether-aquarium` User Skill (plus optional localized trigger shim):** Copy the canonical English template from [`docs/specs/workspace-herdr-and-aquarium-bridge.md`](../specs/workspace-herdr-and-aquarium-bridge.md#canonical-tether-aquarium-gemini-user-skill-template) so the first routed turn unlocks all 12 Tether tools in one batch (allowing subsequent terse follow-up turns to execute directly). Operators prompting primarily in Korean may additionally install the thin `tether-aquarium-ko` companion trigger skill in [`README.ko.md`](../../README.ko.md), which co-loads `tether-aquarium` in Turn 1 without duplicating workflow rules.
 4. **Keep the daemon and Funnel warm:** Keep `xyz.rootkernel.tether` (`launchd`) and Tailscale Funnel running so discovery does not stall on reconnects.
 5. **Refresh cached MCP metadata after upgrading `tether`:** When updated `initialize` instructions or `tools/list` titles/descriptions do not appear immediately in Gemini, toggle the Custom Connected App off/on or re-save its connection in Gemini Settings → Connected Apps.
 

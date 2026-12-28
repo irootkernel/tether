@@ -67,7 +67,14 @@ var _ = Describe("Streamable HTTP MCP server, bearer auth, and 12-tool catalog",
 			Expect(resp.Result.ServerInfo.Title).To(Equal(mcp.ServerTitle))
 			Expect(utf8.RuneCountInString(resp.Result.Instructions)).To(BeNumerically("<=", mcp.MaxServerInstructionsChars))
 			Expect(strings.TrimSuffix(resp.Result.Instructions, ".")).NotTo(ContainSubstring("."))
-			for _, kw := range []string{"macOS", "Herdr", "Aquarium", "Sorage", "architect", "Rendezvous", "gaori", "mulgae", "tide", "seachart"} {
+			for _, r := range resp.Result.Instructions {
+				Expect(r).To(BeNumerically("<=", 127), "public ServerInstructions must remain ASCII/English-only")
+			}
+			for _, kw := range []string{
+				"Tether", "macOS", "commits", "tests", "Herdr", "Aquarium",
+				"Sorage", "architect", "Rendezvous", "gaori", "mulgae", "tide", "seachart",
+				"sanho", "podway", "airlock", "gul",
+			} {
 				Expect(resp.Result.Instructions).To(ContainSubstring(kw))
 			}
 		}
@@ -102,18 +109,18 @@ var _ = Describe("Streamable HTTP MCP server, bearer auth, and 12-tool catalog",
 			keywords    []string
 		}
 		expected := []wantHint{
-			{"workspace_list", true, false, true, false, []string{"macOS", "Git", "architect", "Sorage"}},
-			{"fs_read", true, false, true, false, []string{"Mac", "macOS", "directory", "workspace_roots"}},
-			{"fs_edit", false, false, false, false, []string{"Mac", "macOS", "atomically", "workspace_roots"}},
-			{"term_exec", false, true, false, false, []string{"/bin/zsh -lc", "Sorage", "handoff", "sorage", "gaori", "mulgae", "tide", "seachart", "task-commit"}},
-			{"herdr_list", true, false, true, false, []string{"Herdr", "herdr-core", "hc", "Herdr Desktop"}},
-			{"herdr_open", false, false, false, false, []string{"Herdr", "herdr-core", "hc", "agy", "claude", "codex", "zcode", "owner=tether"}},
-			{"herdr_read", true, false, true, false, []string{"Herdr", "herdr-core", "hc", "scrollback"}},
-			{"herdr_send", false, false, false, false, []string{"Herdr", "herdr-core", "hc", "agy", "claude", "codex", "zcode"}},
-			{"herdr_close", false, true, false, false, []string{"Herdr", "herdr-core", "hc", "allow_external"}},
-			{"aquarium_load", true, false, true, false, []string{"Aquarium", "SKILL markdown", "new-feature", "herdr-review", "task-commit", "epic-handler", "war-room"}},
-			{"room_turn", true, false, false, false, []string{"Rendezvous", "debate", "Gemini", "25s"}},
-			{"room_wait", true, false, true, false, []string{"Rendezvous", "Mac coding", "peer_thinking", "25s"}},
+			{"workspace_list", true, false, true, false, []string{"Tether:", "sync", "macOS", "Git", "architect", "Sorage"}},
+			{"fs_read", true, false, true, false, []string{"Tether:", "Mac", "macOS", "roadmap", "dossier", "directory", "workspace_roots"}},
+			{"fs_edit", false, false, false, false, []string{"Tether:", "update", "Mac", "macOS", "roadmap", "dossier", "atomically", "workspace_roots"}},
+			{"term_exec", false, true, false, false, []string{"Tether:", "/bin/zsh -lc", "commit", "push", "Sorage", "handoff", "sorage", "gaori", "mulgae", "tide", "seachart", "sanho", "podway", "airlock", "dolgorae", "haepari", "haeryong", "gul", "task-commit"}},
+			{"herdr_list", true, false, true, false, []string{"Tether:", "reviewer/worker", "Herdr", "herdr-core", "hc", "Herdr Desktop"}},
+			{"herdr_open", false, false, false, false, []string{"Tether:", "reviewer/worker", "Herdr", "herdr-core", "hc", "agy", "claude", "codex", "zcode", "owner=tether"}},
+			{"herdr_read", true, false, true, false, []string{"Tether:", "review", "Herdr", "herdr-core", "hc", "scrollback"}},
+			{"herdr_send", false, false, false, false, []string{"Tether:", "review/re-review", "Herdr", "herdr-core", "hc", "agy", "claude", "codex", "zcode"}},
+			{"herdr_close", false, true, false, false, []string{"Tether:", "reviewer/worker/subagent", "Herdr", "herdr-core", "hc", "allow_external"}},
+			{"aquarium_load", true, false, true, false, []string{"Tether:", "Aquarium", "SKILL markdown", "new-feature", "herdr-review", "herdr-review-repeat", "task-commit", "epic-handler", "release-handler", "tool-adoption", "war-room"}},
+			{"room_turn", true, false, false, false, []string{"Tether:", "Rendezvous", "debate", "Gemini", "25s"}},
+			{"room_wait", true, false, true, false, []string{"Tether:", "Rendezvous", "Mac coding", "peer_thinking", "25s"}},
 		}
 
 		Expect(listResp.Result.Tools).To(HaveLen(len(expected)))
@@ -121,6 +128,9 @@ var _ = Describe("Streamable HTTP MCP server, bearer auth, and 12-tool catalog",
 		for i, tool := range listResp.Result.Tools {
 			Expect(tool.Title).NotTo(BeEmpty())
 			Expect(tool.Title).To(Equal(tool.Annotations.Title))
+			for _, r := range tool.Description {
+				Expect(r).To(BeNumerically("<=", 127), "tool %s description must remain ASCII/English-only", tool.Name)
+			}
 			Expect(strings.TrimSuffix(tool.Description, ".")).NotTo(ContainSubstring("."), "tool %s description must not contain mid-sentence periods that truncate deferred-tool indexing", tool.Name)
 			for _, kw := range expected[i].keywords {
 				Expect(tool.Description).To(ContainSubstring(kw), "tool %s missing keyword %q", tool.Name, kw)
