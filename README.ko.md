@@ -1,6 +1,6 @@
 # Tether (테더)
 
-**Tether** (`tether`)는 **Tailscale Funnel** 기반의 원격 MCP(`Streamable HTTP`) 및 로컬 Unix 도메인 소켓(`UDS`)으로 **Gemini Web, Desktop, Mobile**을 실제 macOS 호스트 환경, 단일 **`herdr-core` (`hc 0.1.23+`, `Herdr.app` / Herdr Mobile)** 런타임, **Aquarium** 워크플로, 5-Mode **`Sorage`** 오케스트레이션, 그리고 다중 세션 실시간 토론방(**Rendezvous `room`**)에 연결하는 Go(`1.27.1+`) 데몬 및 CLI입니다.
+**Tether** (`tether`)는 **Tailscale Funnel** 기반의 원격 MCP(`Streamable HTTP`) 및 로컬 Unix 도메인 소켓(`UDS`)으로 **Gemini Web, Desktop, Mobile**을 실제 macOS 호스트 환경, 단일 **`herdr-core` (`hc 0.1.23+`, `Herdr.app` / Herdr Mobile)** 런타임, **Aquarium** 워크플로, 5-Mode **`Sorage`** 오케스트레이션, 그리고 다중 세션 실시간 토론방(**Rendezvous `room`**)에 연결하는 Go(`1.27.5+`) 데몬 및 CLI입니다.
 
 Gemini의 로컬 샌드박스 제약을 없애면서도 단일 소유자 OAuth 2.1 보안, `realpath` 기반 디렉터리 격리, 라벨 기반 `herdr-core` 소유권 보호, `airlock.sock` 제어권 확인, Aquarium `task-commit` 커밋 가드를 유지합니다.
 
@@ -17,7 +17,7 @@ Gemini의 로컬 샌드박스 제약을 없애면서도 단일 소유자 OAuth 2
 
 ## 설치 및 빠른 시작
 
-**사전 준비:** Apple Silicon macOS (`darwin/arm64`), Go `1.27.1+`, Tailscale 로그인 및 Funnel 활성화, (선택) `herdr-core` (`hc 0.1.23+` / `Herdr.app`), `airlock`, `gaori`, `sorage`.
+**사전 준비:** Apple Silicon macOS (`darwin/arm64`), Go `1.27.5+`, Tailscale 로그인 및 Funnel 활성화, (선택) `herdr-core` (`hc 0.1.23+` / `Herdr.app`), `airlock`, `gaori`, `sorage`.
 
 ### 1. 바이너리 및 페어 스킬 로컬 설치
 
@@ -138,7 +138,7 @@ tether room <open | turn | wait | read | list | close> [--json]
 
 ## 로컬 개발 및 테스트
 
-필수 런타임: Go `1.27.1+`, Git `2.39+`, 블랙박스 E2E 및 링크 검증용 Python `3.11+` (`pytest`, `ruff` — [`mise.toml`](mise.toml) 참조).
+필수 런타임: Go `1.27.5+`, Git `2.39+`, 블랙박스 E2E 및 링크 검증용 Python `3.11+` (`pytest`, `ruff` — [`mise.toml`](mise.toml) 참조).
 
 ```bash
 make test-prepare   # mise 프리플라이트, gofmt -w·go vet·ruff format/check·Markdown 링크/#앵커 검사

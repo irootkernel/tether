@@ -1,6 +1,6 @@
 # Tether
 
-**Tether** (`tether`) is a Mac-local Remote MCP (`Streamable HTTP`) and Unix domain socket (`UDS`) daemon and CLI written in Go (`1.27.1+`). Over **Tailscale Funnel**, it connects **Gemini Web, Desktop, and Mobile** to your live macOS host environment, **`herdr-core` (`hc 0.1.23+`, backing `Herdr.app` and Herdr Mobile)**, **Aquarium** workflows, 5-Mode **`Sorage`** orchestration, and **Rendezvous `room`** debates.
+**Tether** (`tether`) is a Mac-local Remote MCP (`Streamable HTTP`) and Unix domain socket (`UDS`) daemon and CLI written in Go (`1.27.5+`). Over **Tailscale Funnel**, it connects **Gemini Web, Desktop, and Mobile** to your live macOS host environment, **`herdr-core` (`hc 0.1.23+`, backing `Herdr.app` and Herdr Mobile)**, **Aquarium** workflows, 5-Mode **`Sorage`** orchestration, and **Rendezvous `room`** debates.
 
 Tether removes Gemini's local sandbox limits while enforcing single-owner OAuth 2.1, `realpath` workspace containment, label-only `herdr-core` ownership, advisory `airlock.sock` takeover checks, and Aquarium `task-commit` gating.
 
@@ -17,7 +17,7 @@ Tether removes Gemini's local sandbox limits while enforcing single-owner OAuth 
 
 ## Installation & Quick Start
 
-**Prerequisites:** Apple Silicon macOS (`darwin/arm64`), Go `1.27.1+`, Tailscale signed in with Funnel enabled on your tailnet, and (optional) `herdr-core` (`hc 0.1.23+` / `Herdr.app`), `airlock`, `gaori`, and `sorage`.
+**Prerequisites:** Apple Silicon macOS (`darwin/arm64`), Go `1.27.5+`, Tailscale signed in with Funnel enabled on your tailnet, and (optional) `herdr-core` (`hc 0.1.23+` / `Herdr.app`), `airlock`, `gaori`, and `sorage`.
 
 ### 1. Build and Install `tether` + Paired Host Skill
 
@@ -103,7 +103,7 @@ tether room <open | turn | wait | read | list | close> [--json]
 
 ## Local Development
 
-Required runtimes: Go `1.27.1+`, Git `2.39+`, and Python `3.11+` (`pytest`, `ruff` — see [`mise.toml`](mise.toml)).
+Required runtimes: Go `1.27.5+`, Git `2.39+`, and Python `3.11+` (`pytest`, `ruff` — see [`mise.toml`](mise.toml)).
 
 ```bash
 make test-prepare   # mise preflight, gofmt -w, go vet, ruff format/check, and Markdown link/#anchor check
