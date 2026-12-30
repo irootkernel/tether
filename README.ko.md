@@ -13,7 +13,7 @@ Gemini의 로컬 샌드박스 제약을 없애면서도 단일 소유자 OAuth 2
 - **Aquarium 하이브리드 실행 & 5-Mode `Sorage` 오케스트레이션:** 설치된 Aquarium `SKILL.md` 및 `references/*.md`를 실시간 로드(`aquarium_load` — `$aquarium:` 접두사·`ref_path: "SKILL.md"` 정규화 및 `available_refs` 목록 자동 반환 지원)하고 `term_exec` 내부에서 로드맵 직접 `git commit`을 차단하며, Mode 1 직접 실행(`gaori --json`, `<= 25s` / `timeout_sec: 30`), Mode 2 Level-1 `Sorage Channel` 위임(`[C] co-<id>`), Mode 3 다중 프로젝트 `Sorage Exchange`(`[C] ex-<short8>`), Mode 4 비동기 Handoff/Project Memo(`workspace: "architect"`), Mode 5 실시간 Rendezvous `room` 토론을 지원합니다.
 - **실시간 랑데부 토론방 (`Room` — Gemini ↔ Gemini 및 Gemini ↔ 호스트 AI):** 25초 하트비트 롱폴링, `readOnlyHint: true` 자동 턴 교대, `max_rounds` 상한을 갖춘 `room` 브로커와 로컬 UDS 기반 `tether room` CLI(`$use-tether`)를 통해 두 Gemini 세션 간 토론이나 호스트 AI와의 실시간 다중 라운드 토론을 중계합니다.
 - **대화형 `tether init`, macOS `launchd` 자동 시작 & 관리형 Tailscale Funnel + OAuth 2.1 (`PKCE S256`):** 순수 Go `Tab` 디렉터리 자동 완성 기반 복수 `workspace_roots` 설정, 마스킹된 OAuth 페어링 비밀번호 설정(최소 12자·대/소문자·숫자·특수문자, `PBKDF2-HMAC-SHA256` 파생키 저장), 재실행 시 기존 값 유지/변경 인터뷰, `~/Library/LaunchAgents/xyz.rootkernel.tether.plist` 부팅·로그인 자동 실행, `Gul`(`:443`) 충돌을 막는 안전한 Funnel 포트 자동 연결·변경(`443`/`8443`/`10000`)을 제공하며, 10분 `tether oauth pair` 시간 외에는 `/oauth/authorize`를 잠금(`403`) 상태로 유지합니다.
-- **`tide v0.1.0` (`TIDE-CLI` / `TIDE-1`) 네이티브 호환 (`0` 로컬 STDIO MCP):** `version`, 무쓰기 `doctor`(`service_state: "running" | "stopped"`), `config`, `clean`, `daemon` 및 `skills/use-tether`(`tide-tree-sha256/v1`)를 제공하며, 로컬 코딩 하네스의 MCP 토큰 예산을 소모하지 않도록 `surfaces.mcp.supported: false`를 선언합니다.
+- **`tide v0.1.1` (`TIDE-CLI` / `TIDE-1`, `ADR-0006`) 네이티브 호환 (`0` 로컬 STDIO MCP):** `version`(`surfaces.cli` Read-Only / Write 및 `state_scopes`를 포함한 7-surface `tide.contract/v1`), 무쓰기 `doctor`(`service_state: "running" | "stopped"`), `config`, `clean`, `daemon` 및 `skills/use-tether`(`tide-tree-sha256/v1`)를 제공하며, 로컬 코딩 하네스의 MCP 토큰 예산을 소모하지 않도록 `surfaces.mcp.supported: false`를 선언합니다.
 
 ## 설치 및 빠른 시작
 
@@ -116,7 +116,7 @@ description: 한국어 로컬 Mac/macOS Git 저장소/레포, 파일/문서/폴�
 - 이 스킬에 5-Mode 실행 절차를 중복 기술하지 않고 항상 `tether-aquarium`을 단일 정본(SSOT)으로 유지한다.
 ```
 
-## CLI 명령어 (`v0.1.0`)
+## CLI 명령어 (`v0.1.1`)
 
 ```bash
 # 대화형 초기 설정 및 재설정 마법사 (Tab 디렉터리 경로 자동 완성)

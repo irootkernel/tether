@@ -57,6 +57,6 @@ var _ = Describe("App composition root", func() {
 		var out, errBuf bytes.Buffer
 		code := app.RunWithEnv([]string{"version"}, &out, &errBuf, func(string) string { return "" }, nil)
 		Expect(code).To(Equal(0))
-		Expect(out.String()).To(ContainSubstring("tether v0.1.0"))
+		Expect(out.String()).To(ContainSubstring("tether v0.1.1"))
 	})
 })

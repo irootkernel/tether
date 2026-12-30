@@ -1,17 +1,17 @@
 # Specifications
 
-This directory owns the **AS-IS** maintainer-facing specifications for Tether's `tide v0.1.0` (`tide.contract/v1`) contracts, CLI/daemon/config surfaces, Tailscale Funnel + OAuth 2.1 (`PKCE S256`) & 12-tool Streamable HTTP MCP catalog, 2-tier workspace + single `herdr-core` + Aquarium/5-Mode `Sorage` hybrid bridge, and Rendezvous `room` multi-session debate protocol.
+This directory owns the **AS-IS** maintainer-facing specifications for Tether's `tide v0.1.1` (`tide.contract/v1`, `ADR-0006` `surfaces.cli`) contracts, CLI/daemon/config surfaces, Tailscale Funnel + OAuth 2.1 (`PKCE S256`) & 12-tool Streamable HTTP MCP catalog, 2-tier workspace + single `herdr-core` + Aquarium/5-Mode `Sorage` hybrid bridge, and Rendezvous `room` multi-session debate protocol.
 
 ## Bootstrap Status Note
 
-All five `v0.1.0` delivery epics (`EPIC-001`–`EPIC-005` in [`docs/roadmap/README.md`](../roadmap/README.md)) are implemented and verified across `cmd/tether`, `internal/*`, and `skills/use-tether`.
+All delivery epics (`EPIC-001`–`EPIC-009` in [`docs/roadmap/README.md`](../roadmap/README.md)) and `EPIC-000` `TASK-040` (`tide v0.1.1` contract alignment) are implemented and verified across `cmd/tether`, `internal/*`, and `skills/use-tether`.
 
 ## Detailed Specifications
 
 | Document | Scope |
 | --- | --- |
-| [`tide v0.1.0` & Aquarium TO-BE wire reference](tide-and-aquarium-tobe.md) | System-installed `tide` (`v0.1.0`) `tide check --cli` validation probes, complete `tide.contract/v1` (`"tide_version": "1.0"`, `0` local STDIO MCP, `uds` service), `tide.doctor/v1`, `tide.error/v1`, and `tide-tree-sha256/v1` byte framing + 4 official golden vectors |
-| [CLI, daemon, and config contract](cli-daemon-and-config-contract.md) | `TIDE-CLI` command/output grammar (`version`, `doctor`, `config show\|init\|reset`, `clean`, `daemon run\|start\|stop\|restart\|status`, `oauth`, `room`), `< 103`-byte `TETHER_HOME` rules, strict flat `config.yaml`, and `tether.envelope/v1` |
+| [`tide v0.1.1` & Aquarium TO-BE wire reference](tide-and-aquarium-tobe.md) | `tide` (`v0.1.1`, via `TETHER_TIDE_BIN` or `PATH`) `tide check --cli` validation probes, complete 7-surface `tide.contract/v1` (`"tide_version": "1.0"`, `ADR-0006` `surfaces.cli`, `0` local STDIO MCP, `uds` service), `tide.doctor/v1`, `tide.error/v1`, and `tide-tree-sha256/v1` byte framing + 4 official golden vectors |
+| [CLI, daemon, and config contract](cli-daemon-and-config-contract.md) | `TIDE-CLI` command/output grammar (`version`, `doctor`, `config show\|init\|reset`, `clean`, `daemon run\|start\|stop\|restart\|status\|install\|uninstall`, `oauth`, `room`), `< 103`-byte `TETHER_HOME` rules, strict flat `config.yaml`, and `tether.envelope/v1` |
 | [OAuth 2.1, Tailscale Funnel, and 12-tool MCP catalog](oauth-funnel-and-mcp-tools.md) | Tailscale Funnel (`:8443` -> `127.0.0.1:47502`), `/.well-known/oauth-authorization-server`, `PKCE S256`, closed-by-default 10-minute (`<= 600s`) `tether oauth pair` lease, non-rotating Refresh Tokens, Streamable HTTP `POST /mcp`, and the 12 MCP tool schemas/annotations |
 | [Workspace, `herdr-core`, and Aquarium bridge](workspace-herdr-and-aquarium-bridge.md) | Two-tier `workspace_roots` `realpath` containment + project alias discovery, login-PATH (`~/go/bin`) `term_exec` + `task-commit` guard, single `herdr-core` (`hc 0.1.23+`) ownership isolation & `airlock.sock` guard, `aquarium_load` 5-Mode execution, Gemini router skill template, and `sorage` CLI usage |
 | [Rendezvous `room` debate protocol](rendezvous-room-protocol.md) | Multi-session Gemini ↔ Gemini and Gemini ↔ Host AI (`tether room` UDS CLI) state machine, 25-second bounded-longpoll heartbeats, `max_rounds` caps, sequence fencing, and idempotent retries |

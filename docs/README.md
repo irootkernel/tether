@@ -19,7 +19,7 @@ The Go binary version constant (`internal/cli`) and paired skill digest own the 
 
 | Role | Canonical owner | Boundary | Purpose |
 | --- | --- | --- | --- |
-| Specifications | [`docs/specs/README.md`](specs/README.md) | **AS-IS** | `tide v0.1.0` (`tide.contract/v1`) contracts, CLI/daemon/config surfaces, Tailscale Funnel + OAuth 2.1 (`PKCE S256`) & 12-tool Streamable HTTP MCP catalog, 2-tier workspace + single `herdr-core` + Aquarium/5-Mode `Sorage` bridge, and Rendezvous `room` protocol |
+| Specifications | [`docs/specs/README.md`](specs/README.md) | **AS-IS** | `tide v0.1.1` (`tide.contract/v1`, `ADR-0006` `surfaces.cli`) contracts, CLI/daemon/config surfaces, Tailscale Funnel + OAuth 2.1 (`PKCE S256`) & 12-tool Streamable HTTP MCP catalog, 2-tier workspace + single `herdr-core` + Aquarium/5-Mode `Sorage` bridge, and Rendezvous `room` protocol |
 | Architecture | [`docs/architecture/README.md`](architecture/README.md) | **AS-IS** | Dual local UDS + loopback HTTP (Tailscale Funnel `:8443`) transport topology, package layout, and isolation boundaries across `Gul`, `herdr-core`, `Airlock`, `Aquarium`, and `Sorage` |
 | Architecture decision records | [`docs/architecture-decision-records/README.md`](architecture-decision-records/README.md) | **AS-IS** | Accepted, superseded, deprecated, and rejected architectural decisions with durable rationale |
 | Implementation tips | [`docs/implementation-tips/README.md`](implementation-tips/README.md) | **AS-IS** | Non-normative maintainer guidance for `< 103`-byte UDS / ephemeral loopback testing, fake `hc`/`herdr-app` harnesses, `race` safety, and releases |
@@ -30,7 +30,7 @@ The Go binary version constant (`internal/cli`) and paired skill digest own the 
 
 ## Maintainer Navigation
 
-- Start with [Specifications](specs/README.md) for the [`tide v0.1.0` (`tide.contract/v1`) wire reference](specs/tide-and-aquarium-tobe.md), [CLI, daemon, and config contract](specs/cli-daemon-and-config-contract.md), [OAuth 2.1, Tailscale Funnel, and 12-tool MCP catalog](specs/oauth-funnel-and-mcp-tools.md), [Workspace, `herdr-core`, and Aquarium bridge](specs/workspace-herdr-and-aquarium-bridge.md), and [Rendezvous `room` debate protocol](specs/rendezvous-room-protocol.md).
+- Start with [Specifications](specs/README.md) for the [`tide v0.1.1` (`tide.contract/v1`) wire reference](specs/tide-and-aquarium-tobe.md), [CLI, daemon, and config contract](specs/cli-daemon-and-config-contract.md), [OAuth 2.1, Tailscale Funnel, and 12-tool MCP catalog](specs/oauth-funnel-and-mcp-tools.md), [Workspace, `herdr-core`, and Aquarium bridge](specs/workspace-herdr-and-aquarium-bridge.md), and [Rendezvous `room` debate protocol](specs/rendezvous-room-protocol.md).
 - Read [Architecture](architecture/README.md) for the transport and ownership boundaries connecting Gemini Web/App, Tailscale Funnel, `tether`, `herdr-core` (`hc`), `Airlock`, Aquarium, and `sorage`.
 - Review [Architecture decision records](architecture-decision-records/README.md) (`ADR-0001`–`ADR-0004`) for why `tether` combines a local UDS listener with a loopback-only Tailscale Funnel HTTP server, closed-by-default OAuth pairing, single `herdr-core` (`[C]` dual naming + `airlock.sock` guard), 5-Mode `Sorage` orchestration, and bounded-longpoll Rendezvous rooms.
 - Follow [Implementation tips](implementation-tips/README.md) and [Testing and releasing](implementation-tips/testing-and-releasing.md) when modifying OAuth, MCP, `herdr`, or `room` handlers.

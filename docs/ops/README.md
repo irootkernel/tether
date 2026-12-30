@@ -17,7 +17,7 @@ This directory owns **AS-IS** operator runbooks for Tether's Mac-local UDS + loo
 | Document | Scope and Ownership |
 | --- | --- |
 | [Daemon, Tailscale Funnel, and OAuth runbook](daemon-funnel-and-oauth-runbook.md) | First-time Gemini `+ Custom` (`+ 맞춤`) pairing, Tailscale Funnel `:8443` setup/shutoff, permission repair, and instant OAuth token revocation |
-| [Release policy](release-policy.md) | Normative repository release policy designated by root `AGENTS.md`: SemVer rules, `CHANGELOG.md` settlement, `make test` + `make test-deploy` + `tide check` (`tide v0.1.0`) gates |
+| [Release policy](release-policy.md) | Normative repository release policy designated by root `AGENTS.md`: SemVer rules, `CHANGELOG.md` settlement, `make test` + `make test-deploy` + `tide check` (`tide v0.1.1`) gates |
 
 ## Runbook Requirements
 

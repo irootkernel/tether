@@ -592,5 +592,5 @@ def test_negative_sentinel_skill_digest_release_preflight_and_packaging(
         check=False,
     )
     assert pkg_proc.returncode == 0, pkg_proc.stderr
-    assert (out_release_dir / "tether-v0.1.0-darwin-arm64.tar.gz").is_file()
+    assert (out_release_dir / "tether-v0.1.1-darwin-arm64.tar.gz").is_file()
     assert (out_release_dir / "SHA256SUMS").is_file()

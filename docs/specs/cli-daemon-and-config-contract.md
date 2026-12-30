@@ -1,6 +1,6 @@
 # CLI, Daemon, and Config Contract
 
-*(Implemented `v0.1.0` normative contract across `internal/cli`, `internal/config`, and `internal/daemon`.)*
+*(Implemented `v0.1.1` normative contract across `internal/cli`, `internal/config`, and `internal/daemon`.)*
 
 ## 1. Home Directory, Permissions, and Socket Path Budget
 
@@ -33,12 +33,12 @@ Non-`TIDE` operational commands emit `tether.envelope/v1` when `--json` is passe
 - Success: `{"schema":"tether.envelope/v1","ok":true,"data":<object>,"request_id":"<id>"}`
 - Error: `{"schema":"tether.envelope/v1","ok":false,"error":{"code":"<CODE>","message":"<msg>","retryable":false},"request_id":"<id>"}`
 
-1. **`tether version [--json | --contract --json]`** and **`tether doctor [--json | --contract --json]`**: Conform strictly to [`tide-and-aquarium-tobe.md`](tide-and-aquarium-tobe.md) (human first line `"tether v0.1.0 — <status> (service: <state>)"`). `doctor` includes a non-starting, non-blocking `herdr_core.readiness` `AF_UNIX` JSON-RPC 2.0 probe (`hello` -> `server.status`, always `pass` when stopped) and checks optional `hc`, `herdr-app`, and `tailscale` binaries.
+1. **`tether version [--json | --contract --json]`** and **`tether doctor [--json | --contract --json]`**: Conform strictly to [`tide-and-aquarium-tobe.md`](tide-and-aquarium-tobe.md) (human first line `"tether v0.1.1 — <status> (service: <state>)"`). `doctor` includes a non-starting, non-blocking `herdr_core.readiness` `AF_UNIX` JSON-RPC 2.0 probe (`hello` -> `server.status`, always `pass` when stopped) and checks optional `hc`, `herdr-app`, and `tailscale` binaries.
 2. **`tether init [--restart] [--no-launchd] [--no-funnel]`**: Interactive 4-step TTY onboarding and re-configuration wizard (`[1/4]` `workspace_roots` with pure-Go `CGO_ENABLED=0` `Tab` directory completion, `[2/4]` loopback bind & Tailscale Funnel port `443` / `8443` / `10000` with MagicDNS discovery and `FUNNEL_PORT_IN_USE` collision protection, `[3/4]` `aquarium_plugin_root`, and `[4/4]` OAuth pairing password). Supports re-run current-value prompts (`Keep` vs `Change`), optional `~/Library/LaunchAgents/xyz.rootkernel.tether.plist` auto-start installation, and automatic `tether daemon restart` + Tailscale Funnel sync on config edits. Non-TTY stdin exits `2` immediately directing automated callers to `tether config init`.
 3. **`tether config <show | init | reset [--dry-run | --yes]> [--json]`** and **`tether clean (--older-than <Nd> | --all) [--dry-run] [--json]`**: Conform strictly to [`tide-and-aquarium-tobe.md`](tide-and-aquarium-tobe.md).
 4. **`tether daemon <run | start | stop | restart | status | install | uninstall> [--funnel-port <443|8443|10000>] [--no-funnel] [--funnel-off] [--json]`**:
    - `run`: Acquires `flock` on `run/tether.lock`, strips `AQUARIUM_CONTEXT`, unlinks stale `run/tether.sock`, binds `0600` UDS + loopback `listen_addr`, and drains cleanly on `SIGINT`/`SIGTERM` without touching `herdr-core` (`hc`) or `tailscale` processes.
    - `install` / `uninstall`: Manages macOS `launchd` LaunchAgent `~/Library/LaunchAgents/xyz.rootkernel.tether.plist` (`RunAtLoad: true`, `KeepAlive: true`, `PATH` including `~/.local/share/mise/shims`, `~/.local/bin`, **`~/go/bin`**, and `/opt/homebrew/bin`, plus `TETHER_HOME`) via `launchctl bootstrap` / `bootout` / `kickstart -k`. Re-running `tether daemon install` refreshes an existing plist's `PATH`.
    - `start` / `stop` / `restart` / `status`: `launchd`-aware background lifecycle supervision (`restart` reloads via `launchctl kickstart -k` when the LaunchAgent is installed for `<TETHER_HOME>`, updates `funnel_port` / `public_base_url` when `--funnel-port` is passed, and synchronizes `tailscale funnel --bg --https=<funnel_port>` whenever `public_base_url` is configured; `status` exits `0` in both `running` and `stopped` states, printing `"tether daemon: <running|stopped> (socket: <path>[, pid: <pid>])"` in human mode).
-5. **`tether oauth <init-client | pair | status | revoke> [--json]`**: Specified in [`oauth-funnel-and-mcp-tools.md`](oauth-funnel-and-mcp-tools.md).
+5. **`tether oauth <init-client | set-password | pair | status | revoke> [--json]`**: Specified in [`oauth-funnel-and-mcp-tools.md`](oauth-funnel-and-mcp-tools.md).
 6. **`tether room <open | turn | wait | read | list | close> [--json]`**: Communicates with the running daemon over local `0600` UDS (`run/tether.sock`), specified in [`rendezvous-room-protocol.md`](rendezvous-room-protocol.md).

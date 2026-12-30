@@ -173,9 +173,18 @@ type CleanSurface struct {
 	Scopes    []string `json:"scopes"`
 }
 
-// ContractSurfaces enumerates all 6 required tide.contract/v1 surfaces.
+// CLISurface describes operational Read-Only / Write CLI mutability and Tool-Managed Storage scopes in tide.contract/v1.
+type CLISurface struct {
+	ReadOnlyCommands    []string `json:"read_only_commands"`
+	WriteCommands       []string `json:"write_commands"`
+	StateScopes         []string `json:"state_scopes"`
+	WorktreeRuntimeDirs []string `json:"worktree_runtime_dirs"`
+}
+
+// ContractSurfaces enumerates all 7 required tide.contract/v1 surfaces.
 type ContractSurfaces struct {
 	Doctor  DoctorSurface  `json:"doctor"`
+	CLI     CLISurface     `json:"cli"`
 	Receipt BoolSurface    `json:"receipt"`
 	MCP     BoolSurface    `json:"mcp"`
 	Service ServiceSurface `json:"service"`
@@ -217,6 +226,34 @@ func BuildContract(version string) ContractReport {
 				Supported:  true,
 				TargetKind: "none",
 				TargetFlag: nil,
+			},
+			CLI: CLISurface{
+				ReadOnlyCommands: []string{
+					"daemon status",
+					"oauth status",
+					"room open",
+					"room turn",
+					"room wait",
+					"room read",
+					"room list",
+					"room close",
+				},
+				WriteCommands: []string{
+					"init",
+					"daemon run",
+					"daemon start",
+					"daemon stop",
+					"daemon restart",
+					"daemon install",
+					"daemon uninstall",
+					"oauth init-client",
+					"oauth set-password",
+					"oauth pair",
+					"oauth revoke",
+					"clean",
+				},
+				StateScopes:         []string{"tool_home", "uds_daemon"},
+				WorktreeRuntimeDirs: []string{},
 			},
 			Receipt: BoolSurface{Supported: false},
 			MCP:     BoolSurface{Supported: false},

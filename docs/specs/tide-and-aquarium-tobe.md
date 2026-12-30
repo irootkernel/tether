@@ -1,7 +1,7 @@
-# `tide v0.1.0` Conformance & Aquarium TO-BE Wire Reference
+# `tide v0.1.1` Conformance & Aquarium TO-BE Wire Reference
 
-This document makes `tether` 100% self-contained for isolated development and `tide` (`v0.1.0`) validation. Note the version distinction:
-- **Validator CLI binary version:** `tide v0.1.0` (`TMPDIR=/tmp tide check ./bin/tether --cli --source-root .`).
+This document makes `tether` 100% self-contained for isolated development and `tide` (`v0.1.1`) validation. Note the version distinction:
+- **Validator CLI binary version:** `tide v0.1.1` (`TMPDIR=/tmp tide check ./bin/tether --cli --source-root .`; `make test-deploy` honors fail-closed `TETHER_TIDE_BIN` when a specific validator binary path is supplied ahead of host `PATH`).
 - **Contract JSON field:** `tide.contract/v1` carries `"tide_version": "1.0"` as its wire-format protocol field.
 
 ## 1. Host-Pinned Non-Interference & Ecosystem Role (`ADR-0008`)
@@ -10,21 +10,22 @@ This document makes `tether` 100% self-contained for isolated development and `t
 - **`0` Local STDIO MCP (`surfaces.mcp.supported: false`):** Coding harnesses running locally on the Mac (`agy`, Claude Code, Codex, ZCode) already execute natively on the host and interact with `tether` rooms via the lightweight `$use-tether` CLI (`tether room ...` over local UDS). Declaring `surfaces.mcp: {"supported": false}` keeps local coding-harness MCP token overhead at `0` bytes while dedicating `tether daemon`'s Streamable HTTP `POST /mcp` endpoint exclusively to remote Gemini Web, Desktop, and Mobile sessions.
 - **Absence / Stopped Never Blocks:** When `tether` is stopped (`service_state: "stopped"`), `tether doctor` performs zero filesystem writes and exits `0` (`status: "ready"`).
 
-## 2. Mandatory `tide v0.1.0` (`tide check --cli`) Conformance Rules
+## 2. Mandatory `tide v0.1.1` (`tide check --cli`) Conformance Rules
 
 Canonical validation command (always pass `TMPDIR=/tmp` outside any Git repository):
 
 ```bash
-TMPDIR=/tmp tide check ./bin/tether --cli --source-root .
+TMPDIR=/tmp "${TETHER_TIDE_BIN:-tide}" check ./bin/tether --cli --source-root .
 ```
 
-1. **Zero-access `tether version --contract --json`:**
+1. **Zero-access `tether version --contract --json` & `ADR-0006` `surfaces.cli`:**
    - Must exit `0` from `/tmp` with `chmod 0000` `HOME` / `ROOT_KERNEL_HOME` / `TETHER_HOME`, zero filesystem reads/writes, and zero network calls.
    - `tether version --contract` without `--json` must exit `2` with empty `stdout` and `tether: --contract requires --json\n` on `stderr`.
+   - `surfaces.cli` must declare disjoint `read_only_commands` (`daemon status`, `oauth status`, `room open|turn|wait|read|list|close`) and `write_commands` (`init`, `daemon run|start|stop|restart|install|uninstall`, `oauth init-client|set-password|pair|revoke`, `clean`) alongside `state_scopes: ["tool_home", "uds_daemon"]` and `worktree_runtime_dirs: []` (`tide1.contract.read-only`). Fixed `TIDE-CLI` built-ins (`version`, `doctor`, `help`, `config show|init|reset`) and `--dry-run` invocations remain implicitly `Read-Only` / `Zero-Write`, unlisted command prefixes fail closed to `Write`, and operational writes confined inside declared Tool-Managed Storage `state_scopes` (`<TETHER_HOME>` / local UDS daemon) remain `Read-Only`.
    - `paired_skills[0]` (`use-tether` -> `skills/use-tether`) must match `tide-tree-sha256/v1` byte-for-byte.
 2. **Version, Help, and `tide.error/v1`:**
-   - `tether version` / `tether --version` -> `tether v0.1.0\n` (exit `0`).
-   - `tether version --json` -> `{"name":"tether","version":"0.1.0"}\n` (**bare SemVer without leading `v`**).
+   - `tether version` / `tether --version` -> `tether v0.1.1\n` (exit `0`).
+   - `tether version --json` -> `{"name":"tether","version":"0.1.1"}\n` (**bare SemVer without leading `v`**).
    - `-h`, `--help`, `help`, `help version` -> exit `0` with non-empty `stdout` and empty `stderr`.
    - Unknown flag in JSON/contract mode -> exit `2` with 1 valid `tide.error/v1` JSON object (`error.code == "INVALID_USAGE"`) on `stdout` and empty `stderr`.
 3. **Zero-write `tether doctor` & Stopped-Daemon Invariant:**
@@ -45,7 +46,7 @@ TMPDIR=/tmp tide check ./bin/tether --cli --source-root .
   "tide_version": "1.0",
   "tool": {
     "name": "tether",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "revision": null,
     "target_platform": "darwin/arm64"
   },
@@ -54,6 +55,34 @@ TMPDIR=/tmp tide check ./bin/tether --cli --source-root .
       "supported": true,
       "target_kind": "none",
       "target_flag": null
+    },
+    "cli": {
+      "read_only_commands": [
+        "daemon status",
+        "oauth status",
+        "room open",
+        "room turn",
+        "room wait",
+        "room read",
+        "room list",
+        "room close"
+      ],
+      "write_commands": [
+        "init",
+        "daemon run",
+        "daemon start",
+        "daemon stop",
+        "daemon restart",
+        "daemon install",
+        "daemon uninstall",
+        "oauth init-client",
+        "oauth set-password",
+        "oauth pair",
+        "oauth revoke",
+        "clean"
+      ],
+      "state_scopes": ["tool_home", "uds_daemon"],
+      "worktree_runtime_dirs": []
     },
     "receipt": {
       "supported": false
@@ -102,7 +131,7 @@ TMPDIR=/tmp tide check ./bin/tether --cli --source-root .
   "schema": "tide.doctor/v1",
   "tool": {
     "name": "tether",
-    "version": "0.1.0"
+    "version": "0.1.1"
   },
   "target": {
     "kind": "none",
@@ -138,5 +167,5 @@ TMPDIR=/tmp tide check ./bin/tether --cli --source-root .
 
 ### 3.3 `tide.error/v1` & `tide-tree-sha256/v1` Golden Vectors
 
-- `tide.error/v1`: `{"schema":"tide.error/v1","tool":{"name":"tether","version":"0.1.0"},"error":{"code":"<CODE>","message":"<msg <= 512 UTF-8 B>","retryable":false}}` using the closed 11-code enum (`INVALID_USAGE`, `REPOSITORY_SYMLINKED`, `NOT_A_GIT_REPOSITORY`, `WORKTREE_DIRTY`, `INDEX_UNMERGED`, `SUBJECT_CHANGED`, `RECEIPT_TARGET_EXISTS`, `RECEIPT_WRITE_FAILED`, `RECEIPT_TOO_LARGE`, `SKILL_TREE_UNSAFE`, `INTERNAL_ERROR`) and minimal raw-UTF-8 `QuoteJSON`.
+- `tide.error/v1`: `{"schema":"tide.error/v1","tool":{"name":"tether","version":"0.1.1"},"error":{"code":"<CODE>","message":"<msg <= 512 UTF-8 B>","retryable":false}}` using the closed 11-code enum (`INVALID_USAGE`, `REPOSITORY_SYMLINKED`, `NOT_A_GIT_REPOSITORY`, `WORKTREE_DIRTY`, `INDEX_UNMERGED`, `SUBJECT_CHANGED`, `RECEIPT_TARGET_EXISTS`, `RECEIPT_WRITE_FAILED`, `RECEIPT_TOO_LARGE`, `SKILL_TREE_UNSAFE`, `INTERNAL_ERROR`) and minimal raw-UTF-8 `QuoteJSON`.
 - `tide-tree-sha256/v1`: Bytewise-sorted regular files under `skills/use-tether` (skipping regular `.DS_Store` files, failing closed with `SKILL_TREE_UNSAFE` on any symlink/FIFO/socket/device) hashed over `ASCII("tide-tree-sha256/v1") || 0x00 || [uint64_be(len(path)) || path || uint8(is_exec ? 1 : 0) || uint64_be(size) || sha256_32bytes]*`, verified in unit tests against the four official golden vectors (`f5b72e52...`, `a40ee5d9...`, `da11f0b9...`, `0e513b7f...`).

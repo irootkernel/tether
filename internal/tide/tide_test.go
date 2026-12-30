@@ -69,19 +69,64 @@ var _ = Describe("TIDE v1.0 digest, contract, and error wire surfaces", func() {
 		Expect(tide.EmbeddedUseTetherDigest()).To(Equal(onDisk))
 	})
 
-	It("builds the 6-surface tide.contract/v1 payload and encodes bounded raw-UTF-8 tide.error/v1", func() {
-		contract := tide.BuildContract("0.1.0")
+	It("builds the 7-surface tide.contract/v1 payload (ADR-0006 surfaces.cli) and encodes bounded raw-UTF-8 tide.error/v1", func() {
+		contract := tide.BuildContract("0.1.1")
 		Expect(contract.Schema).To(Equal(tide.SchemaContractV1))
 		Expect(contract.TideVersion).To(Equal("1.0"))
+		Expect(contract.Surfaces.CLI.ReadOnlyCommands).To(Equal([]string{
+			"daemon status",
+			"oauth status",
+			"room open",
+			"room turn",
+			"room wait",
+			"room read",
+			"room list",
+			"room close",
+		}))
+		Expect(contract.Surfaces.CLI.WriteCommands).To(Equal([]string{
+			"init",
+			"daemon run",
+			"daemon start",
+			"daemon stop",
+			"daemon restart",
+			"daemon install",
+			"daemon uninstall",
+			"oauth init-client",
+			"oauth set-password",
+			"oauth pair",
+			"oauth revoke",
+			"clean",
+		}))
+		Expect(contract.Surfaces.CLI.StateScopes).To(Equal([]string{"tool_home", "uds_daemon"}))
+		Expect(contract.Surfaces.CLI.WorktreeRuntimeDirs).NotTo(BeNil())
+		Expect(contract.Surfaces.CLI.WorktreeRuntimeDirs).To(BeEmpty())
 		Expect(contract.Surfaces.MCP.Supported).To(BeFalse())
 		Expect(contract.Surfaces.Service.Supported).To(BeTrue())
 		Expect(contract.Surfaces.Service.Transport).To(Equal("uds"))
 		Expect(contract.Capabilities).To(ContainElement("herdr-core-bridge/v1"))
 		Expect(contract.Capabilities).NotTo(ContainElement("herdr-dual-bridge/v1"))
 
+		var contractJSON bytes.Buffer
+		Expect(tide.WriteJSON(&contractJSON, contract)).To(Succeed())
+		Expect(contractJSON.String()).To(ContainSubstring(`"worktree_runtime_dirs":[]`))
+		var rawDoc map[string]any
+		Expect(json.Unmarshal(contractJSON.Bytes(), &rawDoc)).To(Succeed())
+		rawSurfaces, ok := rawDoc["surfaces"].(map[string]any)
+		Expect(ok).To(BeTrue())
+		Expect(rawSurfaces).To(HaveLen(7))
+		Expect(rawSurfaces).To(SatisfyAll(
+			HaveKey("doctor"),
+			HaveKey("cli"),
+			HaveKey("receipt"),
+			HaveKey("mcp"),
+			HaveKey("service"),
+			HaveKey("clean"),
+			HaveKey("config"),
+		))
+
 		var buf bytes.Buffer
 		longMsg := strings.Repeat("가", 300) + " <raw>"
-		Expect(tide.WriteError(&buf, "0.1.0", tide.ErrInvalidUsage, longMsg, false)).To(Succeed())
+		Expect(tide.WriteError(&buf, "0.1.1", tide.ErrInvalidUsage, longMsg, false)).To(Succeed())
 		var parsed tide.ErrorReport
 		Expect(json.Unmarshal(buf.Bytes(), &parsed)).To(Succeed())
 		Expect(parsed.Schema).To(Equal(tide.SchemaErrorV1))

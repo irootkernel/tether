@@ -14,6 +14,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+import pytest
 from _support import REPO_ROOT, compute_tide_tree_digest
 
 
@@ -45,11 +46,40 @@ def test_zero_access_contract_and_skill_digest_recomputation(
     surfaces = contract["surfaces"]
     assert set(surfaces) == {
         "clean",
+        "cli",
         "config",
         "doctor",
         "mcp",
         "receipt",
         "service",
+    }
+    assert surfaces["cli"] == {
+        "read_only_commands": [
+            "daemon status",
+            "oauth status",
+            "room open",
+            "room turn",
+            "room wait",
+            "room read",
+            "room list",
+            "room close",
+        ],
+        "write_commands": [
+            "init",
+            "daemon run",
+            "daemon start",
+            "daemon stop",
+            "daemon restart",
+            "daemon install",
+            "daemon uninstall",
+            "oauth init-client",
+            "oauth set-password",
+            "oauth pair",
+            "oauth revoke",
+            "clean",
+        ],
+        "state_scopes": ["tool_home", "uds_daemon"],
+        "worktree_runtime_dirs": [],
     }
     assert surfaces["mcp"]["supported"] is False
     assert surfaces["service"] == {"supported": True, "transport": "uds"}
@@ -97,12 +127,57 @@ def test_zero_write_stopped_doctor_and_config_show_conformance(
     assert not short_tether_home.exists()
 
 
-def test_system_tide_cli_conformance(tether_bin: Path) -> None:
-    tide_bin = shutil.which("tide")
+def _resolve_tide_validator_bin(env: dict[str, str]) -> str:
+    if "TETHER_TIDE_BIN" in env:
+        explicit_tide = env["TETHER_TIDE_BIN"].strip()
+        assert explicit_tide != "", (
+            "TETHER_TIDE_BIN is set to an empty string; unset it or point to an executable tide validator"
+        )
+        if "/" in explicit_tide or os.sep in explicit_tide:
+            candidate = Path(explicit_tide)
+            assert candidate.is_file() and os.access(candidate, os.X_OK), (
+                f"TETHER_TIDE_BIN not found or not executable: {explicit_tide}"
+            )
+            return str(candidate.resolve())
+        resolved = shutil.which(explicit_tide, path=env.get("PATH"))
+        assert resolved is not None, (
+            f"TETHER_TIDE_BIN not found or not executable on PATH: {explicit_tide}"
+        )
+        return resolved
+    tide_bin = shutil.which("tide", path=env.get("PATH"))
     assert tide_bin is not None, (
-        "system tide validator binary is required on PATH for make test-deploy"
+        "system tide validator binary is required on PATH (or via TETHER_TIDE_BIN) for make test-deploy"
     )
+    return tide_bin
+
+
+def test_system_tide_cli_conformance(tether_bin: Path, tmp_path: Path) -> None:
+    non_exec = tmp_path / "non-exec-tide"
+    non_exec.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    non_exec.chmod(0o644)
+    dir_target = tmp_path / "tide-dir"
+    dir_target.mkdir()
+
+    for bad_env in (
+        {"TETHER_TIDE_BIN": ""},
+        {"TETHER_TIDE_BIN": "   "},
+        {"TETHER_TIDE_BIN": str(tmp_path / "missing-tide-bin")},
+        {"TETHER_TIDE_BIN": str(non_exec)},
+        {"TETHER_TIDE_BIN": str(dir_target)},
+        {"TETHER_TIDE_BIN": "definitely-missing-tide-cmd", "PATH": str(tmp_path)},
+    ):
+        with pytest.raises(AssertionError, match="TETHER_TIDE_BIN"):
+            _resolve_tide_validator_bin(bad_env)
+
+    override_bin = tmp_path / "override-tide"
+    override_bin.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    override_bin.chmod(0o755)
+    assert _resolve_tide_validator_bin(
+        {"TETHER_TIDE_BIN": str(override_bin), "PATH": ""}
+    ) == str(override_bin.resolve())
+
     env = os.environ.copy()
+    tide_bin = _resolve_tide_validator_bin(env)
     env["TMPDIR"] = "/tmp"
     proc = subprocess.run(
         [
@@ -112,6 +187,7 @@ def test_system_tide_cli_conformance(tether_bin: Path) -> None:
             "--cli",
             "--source-root",
             str(REPO_ROOT),
+            "--json",
         ],
         cwd=REPO_ROOT,
         env=env,
@@ -120,6 +196,12 @@ def test_system_tide_cli_conformance(tether_bin: Path) -> None:
         check=False,
     )
     assert proc.returncode == 0, f"stdout:\n{proc.stdout}\nstderr:\n{proc.stderr}"
+    report = json.loads(proc.stdout)
+    assert report["result"] == "pass", report
+    checks_by_id = {chk["id"]: chk["status"] for chk in report["checks"]}
+    assert checks_by_id.get("tide1.contract.read-only") == "pass", (
+        f"tide v0.1.1+ validator required (missing/failed tide1.contract.read-only): {checks_by_id}"
+    )
 
 
 def test_sealed_binary_webcrypto_oauth_challenge_and_aquarium_bridge(

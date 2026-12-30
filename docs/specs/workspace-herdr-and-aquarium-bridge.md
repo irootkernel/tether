@@ -1,6 +1,6 @@
 # Workspace Containment, Single `herdr-core` Runtime, and Aquarium Bridge
 
-*(Implemented `v0.1.0` normative contract across `internal/workspace` and `internal/herdr`.)*
+*(Implemented `v0.1.1` normative contract across `internal/workspace` and `internal/herdr`.)*
 
 ## 1. Two-Tier Workspace Directory Resolution (`internal/workspace`)
 

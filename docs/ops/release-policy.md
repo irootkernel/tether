@@ -16,10 +16,10 @@ This document is the normative release policy for `irootkernel/tether`, designat
    - Pass `make test` (`test-prepare` -> `test-unit` -> `test-int` -> `test-e2e`) via `$use-gaori` (`base`).
    - Pass `make test-deploy` via `$use-gaori` (`deploy`).
    - Pass `make test-release` via `$use-gaori` (`test-release`).
-4. **`tide v0.1.0` & Security Invariant Verification:**
-   - Verify `tether version` outputs 1-line `tether v<version>`, `tether version --json` outputs bare SemVer `{"name":"tether","version":"<version>"}`, and neutral-`/tmp` `tether version --contract --json` exits `0` under zero-access conditions with all 6 required `surfaces` (`surfaces.mcp: {"supported": false}`, `surfaces.service: {"supported": true, "transport": "uds"}`) and exact `skills/use-tether` `tide-tree-sha256/v1` parity.
+4. **`tide v0.1.1` & Security Invariant Verification:**
+   - Verify `tether version` outputs 1-line `tether v<version>`, `tether version --json` outputs bare SemVer `{"name":"tether","version":"<version>"}`, and neutral-`/tmp` `tether version --contract --json` exits `0` under zero-access conditions with all 7 required `surfaces` (`ADR-0006` `surfaces.cli`, `surfaces.mcp: {"supported": false}`, `surfaces.service: {"supported": true, "transport": "uds"}`) and exact `skills/use-tether` `tide-tree-sha256/v1` parity.
    - Verify `tether doctor --contract --json` reports `status: "ready", service_state: "stopped"` (`exit 0`, zero writes) in an isolated temp home when stopped.
-   - Run the system-installed `tide` (`v0.1.0`) validator: `TMPDIR=/tmp tide check ./bin/tether --cli --source-root .`.
+   - Run the `tide` (`v0.1.1`, via fail-closed `TETHER_TIDE_BIN` or host `PATH`) validator: `TMPDIR=/tmp "${TETHER_TIDE_BIN:-tide}" check ./bin/tether --cli --source-root .`.
 5. **Host-Pinned Guard (`ADR-0008`):** Building or tagging a release candidate must never overwrite `~/.local/bin/tether`, `~/.agents/skills/use-tether`, live Tailscale Funnel rules, or a running host daemon without separate host-install approval.
 
 ## Bounded Release Procedure

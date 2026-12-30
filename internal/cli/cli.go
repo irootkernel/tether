@@ -13,7 +13,7 @@ import (
 )
 
 // Version is the semantic version reported by tether version surfaces.
-const Version = "0.1.0"
+const Version = "0.1.1"
 
 // Run executes a tether CLI invocation against injected streams and returns a TIDE-CLI exit code (0, 1, or 2).
 func Run(args []string, stdout, stderr io.Writer) int {

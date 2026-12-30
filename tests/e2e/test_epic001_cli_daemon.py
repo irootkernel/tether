@@ -60,6 +60,43 @@ def test_tide_contract_doctor_config_and_clean_e2e(
     contract = json.loads(contract_res.stdout)
     assert contract["schema"] == "tide.contract/v1"
     assert contract["tide_version"] == "1.0"
+    assert set(contract["surfaces"]) == {
+        "clean",
+        "cli",
+        "config",
+        "doctor",
+        "mcp",
+        "receipt",
+        "service",
+    }
+    assert contract["surfaces"]["cli"] == {
+        "read_only_commands": [
+            "daemon status",
+            "oauth status",
+            "room open",
+            "room turn",
+            "room wait",
+            "room read",
+            "room list",
+            "room close",
+        ],
+        "write_commands": [
+            "init",
+            "daemon run",
+            "daemon start",
+            "daemon stop",
+            "daemon restart",
+            "daemon install",
+            "daemon uninstall",
+            "oauth init-client",
+            "oauth set-password",
+            "oauth pair",
+            "oauth revoke",
+            "clean",
+        ],
+        "state_scopes": ["tool_home", "uds_daemon"],
+        "worktree_runtime_dirs": [],
+    }
     assert contract["surfaces"]["mcp"] == {"supported": False}
     assert contract["surfaces"]["service"] == {"supported": True, "transport": "uds"}
     assert contract["paired_skills"][0]["name"] == "use-tether"

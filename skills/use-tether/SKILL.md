@@ -22,7 +22,7 @@ tether room read --room <room-slug> [--json]
 tether clean --all --dry-run [--json]
 ```
 
-- `tether version --json` emits bare SemVer (`{"name":"tether","version":"0.1.0"}`).
+- `tether version --json` emits bare SemVer (`{"name":"tether","version":"0.1.1"}`).
 - When the daemon is stopped, `tether doctor` performs zero filesystem writes, probes `herdr-core` via a non-starting read-only `AF_UNIX` JSON-RPC 2.0 (`hello` -> `server.status`) check, checks optional `hc`, `herdr-app`, and `tailscale` binaries, and reports `status: "ready"` with `service_state: "stopped"` (`exit 0`).
 
 ## Single `herdr-core` `[C]` Terminal Convention & Isolation

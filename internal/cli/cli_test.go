@@ -36,7 +36,7 @@ var _ = Describe("TIDE-CLI version, doctor, config, clean, daemon, OAuth, and ro
 			return "", errors.New("home inaccessible")
 		})
 		Expect(code).To(Equal(0))
-		Expect(out.String()).To(Equal("tether v0.1.0\n"))
+		Expect(out.String()).To(Equal("tether v0.1.1\n"))
 		Expect(errBuf.Len()).To(Equal(0))
 
 		for _, argv := range [][]string{{"version", "--json"}, {"--json", "version"}, {"--version", "--json"}} {
@@ -50,7 +50,7 @@ var _ = Describe("TIDE-CLI version, doctor, config, clean, daemon, OAuth, and ro
 			var ident tide.ToolIdentity
 			Expect(json.Unmarshal(out.Bytes(), &ident)).To(Succeed())
 			Expect(ident.Name).To(Equal("tether"))
-			Expect(ident.Version).To(Equal("0.1.0"))
+			Expect(ident.Version).To(Equal("0.1.1"))
 		}
 
 		out.Reset()
@@ -85,6 +85,9 @@ var _ = Describe("TIDE-CLI version, doctor, config, clean, daemon, OAuth, and ro
 		Expect(errBuf.Len()).To(Equal(0))
 		var contract tide.ContractReport
 		Expect(json.Unmarshal(out.Bytes(), &contract)).To(Succeed())
+		var rawContract map[string]any
+		Expect(json.Unmarshal(out.Bytes(), &rawContract)).To(Succeed())
+		Expect(rawContract["surfaces"]).To(HaveLen(7))
 		Expect(contract.Schema).To(Equal("tide.contract/v1"))
 		Expect(contract.TideVersion).To(Equal("1.0"))
 		Expect(contract.Surfaces.MCP.Supported).To(BeFalse())
@@ -92,6 +95,33 @@ var _ = Describe("TIDE-CLI version, doctor, config, clean, daemon, OAuth, and ro
 		Expect(contract.Surfaces.Doctor.Supported).To(BeTrue())
 		Expect(contract.Surfaces.Doctor.TargetKind).To(Equal("none"))
 		Expect(contract.Surfaces.Doctor.TargetFlag).To(BeNil())
+		Expect(contract.Surfaces.CLI.ReadOnlyCommands).To(Equal([]string{
+			"daemon status",
+			"oauth status",
+			"room open",
+			"room turn",
+			"room wait",
+			"room read",
+			"room list",
+			"room close",
+		}))
+		Expect(contract.Surfaces.CLI.WriteCommands).To(Equal([]string{
+			"init",
+			"daemon run",
+			"daemon start",
+			"daemon stop",
+			"daemon restart",
+			"daemon install",
+			"daemon uninstall",
+			"oauth init-client",
+			"oauth set-password",
+			"oauth pair",
+			"oauth revoke",
+			"clean",
+		}))
+		Expect(contract.Surfaces.CLI.StateScopes).To(Equal([]string{"tool_home", "uds_daemon"}))
+		Expect(contract.Surfaces.CLI.WorktreeRuntimeDirs).NotTo(BeNil())
+		Expect(contract.Surfaces.CLI.WorktreeRuntimeDirs).To(BeEmpty())
 		Expect(contract.Surfaces.Service.Supported).To(BeTrue())
 		Expect(contract.Surfaces.Service.Transport).To(Equal("uds"))
 		Expect(contract.PairedSkills).To(HaveLen(1))
@@ -126,7 +156,7 @@ var _ = Describe("TIDE-CLI version, doctor, config, clean, daemon, OAuth, and ro
 		Expect(code).To(Equal(0))
 		Expect(errBuf.Len()).To(Equal(0))
 		lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
-		Expect(lines[0]).To(Equal("tether v0.1.0 — ready (service: stopped)"))
+		Expect(lines[0]).To(Equal("tether v0.1.1 — ready (service: stopped)"))
 		for _, row := range lines[1:] {
 			Expect(row).To(HavePrefix("[pass] "))
 		}

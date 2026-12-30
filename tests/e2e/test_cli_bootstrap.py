@@ -16,7 +16,7 @@ def test_version_cli_human_and_json(tether_bin: Path, tmp_path: Path) -> None:
         check=False,
     )
     assert human.returncode == 0
-    assert human.stdout == "tether v0.1.0\n"
+    assert human.stdout == "tether v0.1.1\n"
     assert human.stderr == ""
 
     as_json = subprocess.run(
@@ -28,4 +28,4 @@ def test_version_cli_human_and_json(tether_bin: Path, tmp_path: Path) -> None:
     )
     assert as_json.returncode == 0
     payload = json.loads(as_json.stdout)
-    assert payload == {"name": "tether", "version": "0.1.0"}
+    assert payload == {"name": "tether", "version": "0.1.1"}
