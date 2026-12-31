@@ -43,13 +43,14 @@ This repository explicitly adopts whole-repository directory `AGENTS.md` coverag
 
 | Implementation Area | Guide Path | Coverage Status | Notes |
 | --- | --- | --- | --- |
-| CLI and daemon binary entrypoint (`cmd/*`) | [`cmd/AGENTS.md`](../cmd/AGENTS.md) | Complete | Thin process composition root (`cmd/tether`) delegating to `internal/cli` |
-| Core CLI, config, daemon, OAuth, MCP, workspace, `herdr`, `room`, and `tide` packages (`internal/*`) | [`internal/AGENTS.md`](../internal/AGENTS.md) | Complete | Covers all eleven internal package boundaries |
-| Distributed paired Agent Skill (`skills/use-tether/*`) | [`skills/AGENTS.md`](../skills/AGENTS.md) | Complete | Placed at `skills/` (outside `skills/use-tether/`) so maintainer guidance never enters the packaged skill digest |
-| UDS/HTTP integration, black-box CLI/daemon E2E, and fake-`hc` suites (`tests/*`) | [`tests/AGENTS.md`](../tests/AGENTS.md) | Complete | Covers `< 103`-byte UDS / ephemeral HTTP Go integration suites and Python `pytest` E2E suites |
+| CLI and daemon binary entrypoint (`cmd/*`) | [`cmd/AGENTS.md`](../cmd/AGENTS.md) | Complete | Thin process composition root (`cmd/tether`) delegating to `internal/app` |
+| Core `app`, `domain`, CLI, config, daemon, OAuth, MCP, workspace, `herdr`, `room`, and `tide` packages (`internal/*`) | [`internal/AGENTS.md`](../internal/AGENTS.md) | Complete | Covers all eleven internal package boundaries |
+| Verification preflight, Markdown link checker, and release packaging scripts (`scripts/*`) | [`scripts/AGENTS.md`](../scripts/AGENTS.md) | Complete | Covers non-installing `mise` wrapper, link/containment checker, release preflight, and archive packaging |
+| Distributed paired Agent Skill (`skills/use-tether/*`) | [`skills/AGENTS.md`](../skills/AGENTS.md) | Complete | Covers `embed.go` and `skills/use-tether/*`; placed at `skills/` (outside `skills/use-tether/`) so maintainer guidance never enters the packaged skill digest |
+| UDS/HTTP integration, black-box E2E, deploy conformance, and release soak suites (`tests/*`) | [`tests/AGENTS.md`](../tests/AGENTS.md) | Complete | Covers shared `_support.py`, Go Ginkgo integration + fake `hc`/`launchctl`/`tailscale` harnesses, and disjoint `pytest` `e2e/`, `deploy/`, and `release/` tiers |
 
-- **Declared coverage:** Whole repository (`cmd/`, `internal/`, `skills/`, `tests/`).
-- **Remaining gaps:** None. Root [`AGENTS.md`](../AGENTS.md) is the sole repository-wide governance instruction file; zero root or nested `CLAUDE.md` files exist.
+- **Declared coverage:** Whole repository (`cmd/`, `internal/`, `scripts/`, `skills/`, `tests/`).
+- **Remaining gaps:** None. Root [`AGENTS.md`](../AGENTS.md) is the sole repository-wide governance instruction file; zero root or nested `CLAUDE.md` or `GEMINI.md` files exist.
 
 ## Source-of-Truth Precedence
 

@@ -10,4 +10,4 @@ This index owns **AS-IS** non-normative maintainer guidance for developing, test
 
 ## Starting Point
 
-Read [`AGENTS.md`](../../AGENTS.md) and the directory guides in [`cmd/AGENTS.md`](../../cmd/AGENTS.md), [`internal/AGENTS.md`](../../internal/AGENTS.md), [`skills/AGENTS.md`](../../skills/AGENTS.md), and [`tests/AGENTS.md`](../../tests/AGENTS.md) before modifying packages. Select the narrowest verification stage from [`TESTING.md`](../../TESTING.md) while iterating, then run full `make test` before review.
+Read [`AGENTS.md`](../../AGENTS.md) and the directory guides in [`cmd/AGENTS.md`](../../cmd/AGENTS.md), [`internal/AGENTS.md`](../../internal/AGENTS.md), [`scripts/AGENTS.md`](../../scripts/AGENTS.md), [`skills/AGENTS.md`](../../skills/AGENTS.md), and [`tests/AGENTS.md`](../../tests/AGENTS.md) before modifying packages. Select the narrowest verification stage from [`TESTING.md`](../../TESTING.md) while iterating, then run full `make test` before review.
