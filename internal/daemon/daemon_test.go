@@ -116,7 +116,7 @@ var _ = Describe("Daemon environment hygiene, muxes, and clean retention", func(
 		deadPID := config.PIDPath(home)
 
 		for _, f := range []string{oauthFile, stateFile, oldAudit, recentAudit, roomLog, deadPID} {
-			Expect(os.WriteFile(f, []byte(`{"ok":true}`+"\n"), 0o600)).To(Succeed())
+			Expect(config.WriteFileAtomic0600(f, []byte(`{"ok":true}`+"\n"))).To(Succeed())
 		}
 
 		now := time.Date(2026, 12, 24, 3, 0, 0, 0, time.UTC)
@@ -154,8 +154,8 @@ var _ = Describe("Daemon environment hygiene, muxes, and clean retention", func(
 		_, err = os.Lstat(recentAudit)
 		Expect(err).NotTo(HaveOccurred())
 
-		Expect(os.WriteFile(deadPID, []byte(`{"pid":999}`+"\n"), 0o600)).To(Succeed())
-		lockFile, err := os.OpenFile(config.LockPath(home), os.O_CREATE|os.O_RDWR, 0o600)
+		Expect(config.WriteFileAtomic0600(deadPID, []byte(`{"pid":999}`+"\n"))).To(Succeed())
+		lockFile, err := config.OpenLockFile0600(config.LockPath(home))
 		Expect(err).NotTo(HaveOccurred())
 		DeferCleanup(func() { _ = lockFile.Close() })
 		Expect(daemon.AcquireLock(lockFile)).To(Succeed())

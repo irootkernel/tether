@@ -26,6 +26,13 @@ func TestHerdr(t *testing.T) {
 	RunSpecs(t, "Internal Herdr Runtime Suite")
 }
 
+func mustJSON(v any) []byte {
+	GinkgoHelper()
+	raw, err := json.Marshal(v)
+	Expect(err).NotTo(HaveOccurred())
+	return raw
+}
+
 func assertHerdrErr(err error, code string) *domain.Error {
 	GinkgoHelper()
 	Expect(err).To(HaveOccurred())
@@ -167,7 +174,14 @@ var _ = Describe("Unified herdr-core (hc 0.1.20+) adapter", func() {
 				return raw, nil, nil
 
 			case "run":
-				return []byte(`{"address":"t8","name":"c-tether-core-job","state":"live","cwd":"` + realRepoDir + `","labels":{"owner":"tether","subagent_pane":"1"},"status":{"state":"idle"}}`), nil, nil
+				return mustJSON(map[string]any{
+					"address": "t8",
+					"name":    "c-tether-core-job",
+					"state":   "live",
+					"cwd":     realRepoDir,
+					"labels":  map[string]string{"owner": "tether", "subagent_pane": "1"},
+					"status":  map[string]any{"state": "idle"},
+				}), nil, nil
 
 			case "get":
 				target := args[len(args)-1]
@@ -323,14 +337,39 @@ var _ = Describe("Unified herdr-core (hc 0.1.20+) adapter", func() {
 				if args[0] == "ls" {
 					lsAttempts++
 					if lsAttempts < 3 {
-						return []byte(`{"spaces":[{"id":"sp-main","folder":"` + realRepoDir + `","tabs":[{"id":"tb-existing","terminals":[]}]}]}`), nil, nil
+						return mustJSON(map[string]any{
+							"spaces": []map[string]any{
+								{
+									"id":     "sp-main",
+									"folder": realRepoDir,
+									"tabs":   []map[string]any{{"id": "tb-existing", "terminals": []any{}}},
+								},
+							},
+						}), nil, nil
 					}
-					return []byte(`{"spaces":[{"id":"sp-main","folder":"` + realRepoDir + `","tabs":[{"id":"tb-existing","terminals":[]},{"id":"tb-c-det","terminals":[{"terminal":"t42","pane":"pn-42"}]}]}]}`), nil, nil
+					return mustJSON(map[string]any{
+						"spaces": []map[string]any{
+							{
+								"id":     "sp-main",
+								"folder": realRepoDir,
+								"tabs": []map[string]any{
+									{"id": "tb-existing", "terminals": []any{}},
+									{"id": "tb-c-det", "terminals": []map[string]any{{"terminal": "t42", "pane": "pn-42"}}},
+								},
+							},
+						},
+					}), nil, nil
 				}
 				return []byte(`{"ok":true}`), nil, nil
 			}
 			hcRunArgs = append([]string{}, args...)
-			return []byte(`{"address":"t42","name":"c-rev-a1b2","state":"live","cwd":"` + realRepoDir + `","labels":{"owner":"tether","subagent_pane":"1","herdr.space":"sp-main","herdr.tab":"tb-c-det"}}`), nil, nil
+			return mustJSON(map[string]any{
+				"address": "t42",
+				"name":    "c-rev-a1b2",
+				"state":   "live",
+				"cwd":     realRepoDir,
+				"labels":  map[string]string{"owner": "tether", "subagent_pane": "1", "herdr.space": "sp-main", "herdr.tab": "tb-c-det"},
+			}), nil, nil
 		}
 
 		getenv := func(k string) string {
@@ -478,7 +517,15 @@ var _ = Describe("Unified herdr-core (hc 0.1.20+) adapter", func() {
 					lsAttempts++
 					if lsAttempts == 1 {
 						// Initial resolveSpaceAndTab call.
-						return []byte(`{"spaces":[{"id":"sp-main","folder":"` + realRepoDir + `","tabs":[{"id":"tb-1","terminals":[]}]}]}`), nil, nil
+						return mustJSON(map[string]any{
+							"spaces": []map[string]any{
+								{
+									"id":     "sp-main",
+									"folder": realRepoDir,
+									"tabs":   []map[string]any{{"id": "tb-1", "terminals": []any{}}},
+								},
+							},
+						}), nil, nil
 					}
 				}
 				dl, hasDL := callCtx.Deadline()
@@ -486,13 +533,37 @@ var _ = Describe("Unified herdr-core (hc 0.1.20+) adapter", func() {
 				adoptDeadlines = append(adoptDeadlines, dl)
 				if args[0] == "ls" {
 					if lsAttempts == 2 {
-						return []byte(`{"spaces":[{"id":"sp-main","folder":"` + realRepoDir + `","tabs":[{"id":"tb-1","terminals":[]}]}]}`), nil, nil
+						return mustJSON(map[string]any{
+							"spaces": []map[string]any{
+								{
+									"id":     "sp-main",
+									"folder": realRepoDir,
+									"tabs":   []map[string]any{{"id": "tb-1", "terminals": []any{}}},
+								},
+							},
+						}), nil, nil
 					}
-					return []byte(`{"spaces":[{"id":"sp-main","folder":"` + realRepoDir + `","tabs":[{"id":"tb-c-d","terminals":[{"terminal":"t50","pane":"pn-50"}]}]}]}`), nil, nil
+					return mustJSON(map[string]any{
+						"spaces": []map[string]any{
+							{
+								"id":     "sp-main",
+								"folder": realRepoDir,
+								"tabs": []map[string]any{
+									{"id": "tb-c-d", "terminals": []map[string]any{{"terminal": "t50", "pane": "pn-50"}}},
+								},
+							},
+						},
+					}), nil, nil
 				}
 				return []byte(`{"ok":true}`), nil, nil
 			}
-			return []byte(`{"address":"t50","name":"c-rev-d1","state":"live","cwd":"` + realRepoDir + `","labels":{"owner":"tether","subagent_pane":"1"}}`), nil, nil
+			return mustJSON(map[string]any{
+				"address": "t50",
+				"name":    "c-rev-d1",
+				"state":   "live",
+				"cwd":     realRepoDir,
+				"labels":  map[string]string{"owner": "tether", "subagent_pane": "1"},
+			}), nil, nil
 		}
 
 		getenv := func(k string) string {
@@ -531,16 +602,22 @@ var _ = Describe("Unified herdr-core (hc 0.1.20+) adapter", func() {
 		Expect(os.MkdirAll(subDir, 0o755)).To(Succeed())
 
 		var hcRunArgs []string
-		spacesJSON := ""
+		var spacesJSON []byte
 		runner := func(_ context.Context, bin string, args []string, _ []string) ([]byte, []byte, error) {
 			if bin == "/fake/herdr-app" {
 				if args[0] == "ls" {
-					return []byte(spacesJSON), nil, nil
+					return spacesJSON, nil, nil
 				}
 				return []byte(`{"ok":true}`), nil, nil
 			}
 			hcRunArgs = append([]string{}, args...)
-			return []byte(`{"address":"t60","name":"c-rev-s1","state":"live","cwd":"` + realRepoDir + `","labels":{"owner":"tether","subagent_pane":"1"}}`), nil, nil
+			return mustJSON(map[string]any{
+				"address": "t60",
+				"name":    "c-rev-s1",
+				"state":   "live",
+				"cwd":     realRepoDir,
+				"labels":  map[string]string{"owner": "tether", "subagent_pane": "1"},
+			}), nil, nil
 		}
 
 		getenv := func(k string) string {
@@ -556,7 +633,11 @@ var _ = Describe("Unified herdr-core (hc 0.1.20+) adapter", func() {
 		rt.SetTabIDGenerator(func(map[string]struct{}) string { return "tb-c-s1" })
 
 		// Case 1: Space points to workspace container root /.../ws (no .git) -> must NOT adopt /.../ws/tether.
-		spacesJSON = `{"spaces":[{"id":"sp-container","folder":"` + wsRoot + `","tabs":[]}]}`
+		spacesJSON = mustJSON(map[string]any{
+			"spaces": []map[string]any{
+				{"id": "sp-container", "folder": wsRoot, "tabs": []any{}},
+			},
+		})
 		hcRunArgs = nil
 		_, err := rt.Open(ctx, herdr.OpenRequest{WorkspaceDir: realRepoDir, Name: "rev-s1"}, []string{wsRoot}, testDefaultConfig(wsRoot))
 		Expect(err).NotTo(HaveOccurred())
@@ -565,7 +646,11 @@ var _ = Describe("Unified herdr-core (hc 0.1.20+) adapter", func() {
 		}
 
 		// Case 2: Space points to git repo root /.../ws/tether (has .git) -> MUST adopt /.../ws/tether/sub.
-		spacesJSON = `{"spaces":[{"id":"sp-repo","folder":"` + realRepoDir + `","tabs":[]}]}`
+		spacesJSON = mustJSON(map[string]any{
+			"spaces": []map[string]any{
+				{"id": "sp-repo", "folder": realRepoDir, "tabs": []any{}},
+			},
+		})
 		hcRunArgs = nil
 		_, err = rt.Open(ctx, herdr.OpenRequest{WorkspaceDir: subDir, Name: "rev-s1"}, []string{wsRoot}, testDefaultConfig(wsRoot))
 		Expect(err).NotTo(HaveOccurred())

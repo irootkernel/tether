@@ -2,6 +2,8 @@ package mcp_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -412,6 +414,9 @@ var _ = Describe("Two-track HostProfile resolution and 4-profile MCP metadata", 
 					wantJSON, err := json.Marshal(mcp.Catalog())
 					Expect(err).NotTo(HaveOccurred())
 					Expect(gotJSON).To(Equal(wantJSON))
+					const pinnedDarwinAquariumCatalogV011SHA256 = "91a8b03fcebadd3346b2930db605a17c4c3aaabca8833f0b424f04c588b72032"
+					sum := sha256.Sum256(gotJSON)
+					Expect(hex.EncodeToString(sum[:])).To(Equal(pinnedDarwinAquariumCatalogV011SHA256))
 				}
 			} else {
 				Expect(tools).To(HaveLen(11))

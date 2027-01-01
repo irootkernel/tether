@@ -70,7 +70,7 @@ release-preflight:
 	@/usr/bin/python3 -I -B scripts/run_prepared.py --repository . -- $(PYTHON) -I -B scripts/release_preflight.py --repository .
 
 release-package:
-	@/usr/bin/python3 -I -B scripts/run_prepared.py --repository . -- $(PYTHON) -I -B scripts/package_release.py --repository . --release-dir "$(RELEASE_DIR)"
+	@/usr/bin/python3 -I -B scripts/run_prepared.py --repository . -- $(PYTHON) -I -B scripts/package_release.py --repository . --release-dir "$(RELEASE_DIR)" --targets darwin/arm64,windows/arm64,windows/amd64
 
 release:
 	@$(MAKE) --no-print-directory release-preflight

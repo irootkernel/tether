@@ -17,6 +17,8 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 TREE_DIGEST_PREFIX = b"tide-tree-sha256/v1"
+NEUTRAL_CWD = Path(tempfile.gettempdir()) if sys.platform == "win32" else Path("/tmp")
+SHORT_TMP_DIR = str(NEUTRAL_CWD)
 
 
 def make_writable_recursive(root: Path) -> None:
@@ -48,14 +50,16 @@ def resolve_or_build_tether_binary(
         assert binary.is_file(), (
             f"TETHER_TEST_INSTALLED_BINARY does not exist: {binary}"
         )
-        assert os.access(binary, os.X_OK), (
-            f"TETHER_TEST_INSTALLED_BINARY is not executable: {binary}"
-        )
+        if sys.platform != "win32":
+            assert os.access(binary, os.X_OK), (
+                f"TETHER_TEST_INSTALLED_BINARY is not executable: {binary}"
+            )
         yield binary
         return
 
-    build_dir = Path(tempfile.mkdtemp(prefix=prefix, dir="/tmp"))
-    output_bin = build_dir / "tether"
+    build_dir = Path(tempfile.mkdtemp(prefix=prefix, dir=SHORT_TMP_DIR))
+    bin_name = "tether.exe" if sys.platform == "win32" else "tether"
+    output_bin = build_dir / bin_name
     env = os.environ.copy()
     env.update(
         GOTOOLCHAIN="local",
@@ -96,7 +100,7 @@ def resolve_or_build_tether_binary(
 def managed_short_tether_home(
     request: pytest.FixtureRequest, prefix: str
 ) -> Iterator[Path]:
-    base = Path(tempfile.mkdtemp(prefix=prefix, dir="/tmp"))
+    base = Path(tempfile.mkdtemp(prefix=prefix, dir=SHORT_TMP_DIR))
     home = base / "th"
     yield home
     rep_call = getattr(request.node, "_tether_rep_call", None)
@@ -139,7 +143,11 @@ def compute_tide_tree_digest(skill_root: Path) -> str:
                 raise ValueError(f"SKILL_TREE_UNSAFE: non-regular {child_rel}")
             if name == ".DS_Store":
                 continue
-            is_exec = bool(stat.S_IMODE(st.st_mode) & 0o111)
+            is_exec = (
+                False
+                if sys.platform == "win32"
+                else bool(stat.S_IMODE(st.st_mode) & 0o111)
+            )
             entries.append((child_rel, is_exec, child_abs.read_bytes()))
 
     _walk(skill_root, "")

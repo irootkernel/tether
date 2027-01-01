@@ -9,6 +9,7 @@ import json
 import os
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import urllib.error
@@ -16,6 +17,9 @@ import urllib.parse
 import urllib.request
 from collections.abc import Iterator
 from pathlib import Path
+
+import pytest
+from _support import NEUTRAL_CWD, SHORT_TMP_DIR
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -28,7 +32,9 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 @contextlib.contextmanager
 def _mock_core_socket() -> Iterator[Path]:
     """Run a minimal in-process AF_UNIX JSON-RPC 2.0 herdr-core mock."""
-    with tempfile.TemporaryDirectory(prefix="tt-hc-", dir="/tmp") as tmp_dir:
+    if not hasattr(socket, "AF_UNIX"):
+        pytest.skip("AF_UNIX not supported by this Python build")
+    with tempfile.TemporaryDirectory(prefix="tt-hc-", dir=SHORT_TMP_DIR) as tmp_dir:
         sock_path = Path(tmp_dir) / "hc.sock"
         srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         srv.bind(str(sock_path))
@@ -99,7 +105,9 @@ def _mock_core_socket() -> Iterator[Path]:
 @contextlib.contextmanager
 def _mock_airlock_socket(locked: bool) -> Iterator[Path]:
     """Run a minimal in-process HTTP-over-AF_UNIX airlock.sock mock."""
-    with tempfile.TemporaryDirectory(prefix="tt-al-", dir="/tmp") as tmp_dir:
+    if not hasattr(socket, "AF_UNIX"):
+        pytest.skip("AF_UNIX not supported by this Python build")
+    with tempfile.TemporaryDirectory(prefix="tt-al-", dir=SHORT_TMP_DIR) as tmp_dir:
         al_home = Path(tmp_dir)
         run_dir = al_home / "run"
         run_dir.mkdir(mode=0o700)
@@ -157,7 +165,7 @@ def _mock_airlock_socket(locked: bool) -> Iterator[Path]:
 def _build_fake_hc_bin(out_dir: Path) -> Path:
     env = os.environ.copy()
     env.update(GOTOOLCHAIN="local", GOPROXY="off", GOSUMDB="off")
-    fake_hc = out_dir / "fake-hc"
+    fake_hc = out_dir / ("fake-hc.exe" if sys.platform == "win32" else "fake-hc")
     proc = subprocess.run(
         [
             "go",
@@ -185,7 +193,7 @@ def _run_cli(
     env.update(extra_env)
     return subprocess.run(
         [str(binary), *args],
-        cwd=Path("/tmp"),
+        cwd=NEUTRAL_CWD,
         env=env,
         capture_output=True,
         text=True,
@@ -298,7 +306,7 @@ def test_herdr_core_survives_daemon_restart_and_rejects_legacy_runtimes(
         cfg = short_tether_home / "config.yaml"
         cfg.write_text(
             cfg.read_text(encoding="utf-8").replace(
-                'workspace_roots: ""', f'workspace_roots: "{ws_root}"'
+                'workspace_roots: ""', f"workspace_roots: {json.dumps(str(ws_root))}"
             )
             + 'default_runtime: "tui"\ntui_session: "legacy"\n',
             encoding="utf-8",
@@ -412,7 +420,7 @@ def test_airlock_takeover_lock_blocks_herdr_send_and_close(
         cfg = short_tether_home / "config.yaml"
         cfg.write_text(
             cfg.read_text(encoding="utf-8").replace(
-                'workspace_roots: ""', f'workspace_roots: "{ws_root}"'
+                'workspace_roots: ""', f"workspace_roots: {json.dumps(str(ws_root))}"
             ),
             encoding="utf-8",
         )

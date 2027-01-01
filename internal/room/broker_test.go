@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -279,7 +280,11 @@ var _ = Describe("Rendezvous room broker state machine and persistence", func() 
 		done1Log := filepath.Join(config.RoomsLogDir(home), "done-1.jsonl")
 		fi, err := os.Lstat(done1Log)
 		Expect(err).NotTo(HaveOccurred())
-		Expect(fi.Mode().Perm()).To(Equal(os.FileMode(0o600)))
+		if runtime.GOOS != "windows" {
+			Expect(fi.Mode().Perm()).To(Equal(os.FileMode(0o600)))
+		} else {
+			Expect(config.VerifySecretFileReadOnly(done1Log)).To(Succeed())
+		}
 		raw, err := os.ReadFile(done1Log)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(string(raw)).To(ContainSubstring("concluding message for done-1"))

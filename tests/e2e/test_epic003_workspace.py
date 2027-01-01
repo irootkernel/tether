@@ -12,6 +12,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from _support import NEUTRAL_CWD
+
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[override]
@@ -25,7 +27,7 @@ def _run_cli(
     env["TETHER_HOME"] = str(home)
     return subprocess.run(
         [str(binary), *args],
-        cwd=Path("/tmp"),
+        cwd=NEUTRAL_CWD,
         env=env,
         capture_output=True,
         text=True,
@@ -139,8 +141,11 @@ def test_epic003_workspace_fs_term_exec_commit_guard_and_aquarium_load(
     cfg_path = short_tether_home / "config.yaml"
     cfg_txt = cfg_path.read_text(encoding="utf-8")
     cfg_txt = cfg_txt.replace(
-        'workspace_roots: ""', f'workspace_roots: "{ws_root}"'
-    ).replace('aquarium_plugin_root: ""', f'aquarium_plugin_root: "{aq_root}"')
+        'workspace_roots: ""', f"workspace_roots: {json.dumps(str(ws_root))}"
+    ).replace(
+        'aquarium_plugin_root: ""',
+        f"aquarium_plugin_root: {json.dumps(str(aq_root))}",
+    )
     cfg_path.write_text(cfg_txt, encoding="utf-8")
 
     start = _run_cli(

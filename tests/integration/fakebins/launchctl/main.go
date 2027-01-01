@@ -1,3 +1,5 @@
+//go:build darwin
+
 // Fake macOS launchctl CLI binary used by tests/e2e via TETHER_LAUNCHCTL_BIN.
 package main
 

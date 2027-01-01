@@ -13,6 +13,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from _support import NEUTRAL_CWD
+
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[override]
@@ -26,7 +28,7 @@ def _run_cli(
     env["TETHER_HOME"] = str(home)
     return subprocess.run(
         [str(binary), *args],
-        cwd=Path("/tmp"),
+        cwd=NEUTRAL_CWD,
         env=env,
         capture_output=True,
         text=True,

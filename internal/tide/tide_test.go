@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -58,9 +59,14 @@ var _ = Describe("TIDE v1.0 digest, contract, and error wire surfaces", func() {
 
 		dir := GinkgoT().TempDir()
 		Expect(os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("# Demo\n"), 0o644)).To(Succeed())
-		Expect(os.Symlink("SKILL.md", filepath.Join(dir, "link.md"))).To(Succeed())
-		_, err = tide.DigestDir(dir)
-		Expect(tide.IsSkillTreeUnsafe(err)).To(BeTrue())
+		symErr := os.Symlink("SKILL.md", filepath.Join(dir, "link.md"))
+		if runtime.GOOS != "windows" {
+			Expect(symErr).NotTo(HaveOccurred())
+		}
+		if symErr == nil {
+			_, err = tide.DigestDir(dir)
+			Expect(tide.IsSkillTreeUnsafe(err)).To(BeTrue())
+		}
 	})
 
 	It("keeps the embedded use-tether digest synchronized with skills/use-tether", func() {

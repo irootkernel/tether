@@ -6,7 +6,11 @@ import json
 import os
 import socket
 import subprocess
+import sys
 from pathlib import Path
+
+import pytest
+from _support import NEUTRAL_CWD
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -50,7 +54,7 @@ def _run_cli(
     env.update(extra_env)
     return subprocess.run(
         [str(binary), *args],
-        cwd=Path("/tmp"),
+        cwd=NEUTRAL_CWD,
         env=env,
         input=stdin_data,
         capture_output=True,
@@ -59,6 +63,9 @@ def _run_cli(
     )
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="macOS launchd LaunchAgent E2E test"
+)
 def test_epic007_interactive_init_tab_completion_launchd_and_funnel_port_switching(
     tether_bin: Path, short_tether_home: Path, tmp_path: Path
 ) -> None:

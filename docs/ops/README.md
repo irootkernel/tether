@@ -1,16 +1,17 @@
 # Tether Operations
 
-This directory owns **AS-IS** operator runbooks for Tether's Mac-local UDS + loopback Streamable HTTP daemon, Tailscale Funnel (`:8443`) integration, and OAuth 2.1 pairing lifecycle, alongside the normative repository release policy designated by root [`AGENTS.md`](../../AGENTS.md).
+This directory owns **AS-IS** operator runbooks for Tether's local host IPC (`0600` UDS on macOS / Protected SDDL Named Pipe on Windows) + loopback Streamable HTTP daemon, Tailscale Funnel (`:8443`) integration, and OAuth 2.1 pairing lifecycle, alongside the normative repository release policy designated by root [`AGENTS.md`](../../AGENTS.md).
 
 ## Current Operational Surface
 
-`tether` runs as an optional single-user macOS background daemon (`tether daemon run`, `surfaces.service: {"supported": true, "transport": "uds"}`):
+`tether` runs as an optional single-user background daemon on macOS (`darwin/arm64`) or Windows (`windows/arm64`, `windows/amd64`) (`tether daemon run`, `surfaces.service: {"supported": true, "transport": "uds"}`):
 
-- **State & runtime home:** `${TETHER_HOME:-${ROOT_KERNEL_HOME:-~/.root-kernel}/tether}` (`mode 0700`).
-- **Local UDS endpoint:** `<TETHER_HOME>/run/tether.sock` (`mode 0600`, ~`50` bytes <= macOS `103`-byte `sun_path` limit, `peer_check: "uid"`).
+- **State & runtime home:** `${TETHER_HOME:-${ROOT_KERNEL_HOME:-~/.root-kernel}/tether}` (`mode 0700` on macOS; NTFS Protected DACL current user + `SYSTEM` only on Windows).
+- **Local control-plane endpoint:** `<TETHER_HOME>/run/tether.sock` (`mode 0600`, ~`50` bytes <= macOS `103`-byte `sun_path` limit, `peer_check: "uid"`) on macOS, or `\\.\pipe\tether-<hash16>` (Protected SDDL DACL + client SQOS/owner-SID verified) on Windows.
 - **Loopback HTTP endpoint:** `127.0.0.1:47502` (forwarded externally via `tailscale funnel --bg --https=8443 47502`, isolated from `Gul` `:443`).
-- **OAuth 2.1 credential store:** `<TETHER_HOME>/oauth/client.json` (`mode 0600`, hashed `client_secret` and active token digests).
-- **Redacted audit log:** `<TETHER_HOME>/logs/audit.jsonl` (`mode 0600`, recording OAuth, MCP tool, `herdr-core`, and `room` events with zero raw secrets or bearer tokens).
+- **Auto-start supervision:** macOS `launchd` LaunchAgent `~/Library/LaunchAgents/xyz.rootkernel.tether.plist` or UAC-free per-user Windows Task Scheduler logon task `\RootKernel\Tether` (`conhost.exe --headless <tether.exe> daemon run --home <home> --daemon-log`).
+- **OAuth 2.1 credential store:** `<TETHER_HOME>/oauth/client.json` (`0600` / Protected NTFS DACL, hashed `client_secret` and active token digests).
+- **Redacted audit log:** `<TETHER_HOME>/logs/audit.jsonl` (`0600` / Protected NTFS DACL, recording OAuth, MCP tool, `herdr-core`, and `room` events with zero raw secrets or bearer tokens).
 
 ## Operations Runbooks and Policy
 

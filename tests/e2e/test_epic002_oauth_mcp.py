@@ -7,10 +7,13 @@ import hashlib
 import json
 import os
 import subprocess
+import sys
 import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+
+from _support import NEUTRAL_CWD
 
 BANNED_STANDALONE_TOKENS = (
     "aquarium",
@@ -48,7 +51,7 @@ def _run_cli(
         env.pop("TETHER_IGNORE_LOCAL_CONFIG", None)
     return subprocess.run(
         [str(binary), *args],
-        cwd=Path("/tmp"),
+        cwd=NEUTRAL_CWD,
         env=env,
         capture_output=True,
         text=True,
@@ -202,17 +205,23 @@ def test_epic002_oauth_pkce_stable_refresh_and_mcp_11_tool_standalone(
             ).decode("utf-8")
         )
         init_result = init_payload["result"]
-        assert (
-            init_result["serverInfo"]["title"]
-            == "Tether Mac Host, Herdr, and Room Bridge"
+        want_standalone_title = (
+            "Tether Windows Host, Herdr, and Room Bridge"
+            if sys.platform == "win32"
+            else "Tether Mac Host, Herdr, and Room Bridge"
         )
+        want_os_kw = "Windows" if sys.platform == "win32" else "macOS"
+        want_shell_kw = (
+            "PowerShell (pwsh)" if sys.platform == "win32" else "/bin/zsh -lc"
+        )
+        assert init_result["serverInfo"]["title"] == want_standalone_title
         assert 0 < len(init_result["instructions"]) <= 400
         assert "." not in init_result["instructions"].rstrip(".")
         assert init_result["instructions"].isascii()
         for kw in (
             "Tether",
-            "macOS",
-            "/bin/zsh -lc",
+            want_os_kw,
+            want_shell_kw,
             "Pure Herdr",
             "herdr_open",
             "herdr_send",
@@ -309,7 +318,8 @@ def test_epic002_oauth_pkce_and_mcp_12_tool_aquarium_profile(
     unmounted_aq = tmp_path / "unmounted-aquarium-root"
     cfg_path.write_text(
         cfg_path.read_text(encoding="utf-8").replace(
-            'aquarium_plugin_root: ""', f'aquarium_plugin_root: "{unmounted_aq}"'
+            'aquarium_plugin_root: ""',
+            f"aquarium_plugin_root: {json.dumps(str(unmounted_aq))}",
         ),
         encoding="utf-8",
     )
@@ -350,16 +360,19 @@ def test_epic002_oauth_pkce_and_mcp_12_tool_aquarium_profile(
             ).decode("utf-8")
         )
         init_result = init_payload["result"]
-        assert (
-            init_result["serverInfo"]["title"]
-            == "Tether Mac Host, Herdr, Aquarium, Sorage, and Room Bridge"
+        want_aq_title = (
+            "Tether Windows Host, Herdr, Aquarium, Sorage, and Room Bridge"
+            if sys.platform == "win32"
+            else "Tether Mac Host, Herdr, Aquarium, Sorage, and Room Bridge"
         )
+        want_os_kw = "Windows" if sys.platform == "win32" else "macOS"
+        assert init_result["serverInfo"]["title"] == want_aq_title
         assert 0 < len(init_result["instructions"]) <= 400
         assert "." not in init_result["instructions"].rstrip(".")
         assert init_result["instructions"].isascii()
         for kw in (
             "Tether",
-            "macOS",
+            want_os_kw,
             "commits",
             "tests",
             "Herdr",
@@ -385,7 +398,7 @@ def test_epic002_oauth_pkce_and_mcp_12_tool_aquarium_profile(
             "workspace_list": (
                 "Tether:",
                 "sync",
-                "macOS",
+                want_os_kw,
                 "architect",
                 "Sorage",
             ),

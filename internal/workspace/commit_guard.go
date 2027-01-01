@@ -50,7 +50,7 @@ func ValidateCommandCommitGate(command string, isRoadmapRepo, allowTaskCommit bo
 	if !allowTaskCommit && !hasGateEnv {
 		return &domain.Error{
 			Code:    "COMMIT_GATE_DENIED",
-			Message: "direct `git commit` inside an Aquarium roadmap repository is blocked; call `aquarium_load(skill=\"task-commit\")` and pass `allow_task_commit: true` with a compliant [HEADER] subject and Aquarium-Workflow/Aquarium-Epic/Aquarium-Task trailers",
+			Message: "direct `git commit` inside a roadmap repository is blocked; pass `allow_task_commit: true` with a compliant [HEADER] subject and ordered `Aquarium-Workflow:`, `Aquarium-Epic:`, and `Aquarium-Task:` trailers (call `aquarium_load(skill=\"task-commit\")` first if available in Aquarium profile)",
 		}
 	}
 

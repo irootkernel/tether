@@ -174,6 +174,17 @@ func extractHomeFromWinArgs(argLine string) (string, bool) {
 	return "", false
 }
 
+func encodeUTF16LEWithBOM(s string) []byte {
+	u16 := utf16.Encode([]rune(s))
+	out := make([]byte, 2+len(u16)*2)
+	out[0] = 0xFF
+	out[1] = 0xFE
+	for i, v := range u16 {
+		binary.LittleEndian.PutUint16(out[2+2*i:2+2*i+2], v)
+	}
+	return out
+}
+
 func decodeUTF16(data []byte, order binary.ByteOrder) string {
 	u16 := make([]uint16, len(data)/2)
 	for i := range u16 {
@@ -232,7 +243,7 @@ func decodeTaskSchedulerXML(raw []byte) string {
 	return string(raw)
 }
 
-// BuildTaskSchedulerXML renders the Windows Task Scheduler 1.2 UTF-8 XML definition for `tether daemon run`.
+// BuildTaskSchedulerXML renders the Windows Task Scheduler 1.2 UTF-16LE (with BOM) XML definition for `tether daemon run`.
 func BuildTaskSchedulerXML(exePath, tetherHome, _ /* userHome */, userID string) []byte {
 	cleanHome := filepath.Clean(tetherHome)
 	trimmedUserID := strings.TrimSpace(userID)
@@ -240,7 +251,7 @@ func BuildTaskSchedulerXML(exePath, tetherHome, _ /* userHome */, userID string)
 	execArgs := "--headless " + quoteWinArg(exePath) + " daemon run --home " + quoteWinArg(cleanHome) + " --daemon-log"
 
 	var b strings.Builder
-	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>` + "\n")
+	b.WriteString(`<?xml version="1.0" encoding="UTF-16"?>` + "\n")
 	b.WriteString(`<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">` + "\n")
 	b.WriteString("  <RegistrationInfo>\n")
 	_, _ = fmt.Fprintf(&b, "    <Description>Tether Remote MCP Daemon (home: %s, home_sha256: %s)</Description>\n", xmlEscape(cleanHome), taskHomeHash(cleanHome))
@@ -284,7 +295,7 @@ func BuildTaskSchedulerXML(exePath, tetherHome, _ /* userHome */, userID string)
 	b.WriteString("    </Exec>\n")
 	b.WriteString("  </Actions>\n")
 	b.WriteString("</Task>\n")
-	return []byte(b.String())
+	return encodeUTF16LEWithBOM(b.String())
 }
 
 type taskSchedulerXML struct {
@@ -547,6 +558,9 @@ func AutoStartInstalledMessage(res AutoStartResult) string {
 
 // AutoStartUninstalledMessage formats the human-readable output after uninstalling auto-start on Windows.
 func AutoStartUninstalledMessage(res AutoStartResult) string {
+	if !res.Removed {
+		return fmt.Sprintf("no matching Task Scheduler task %s removed for this home\n", res.Path)
+	}
 	return fmt.Sprintf("uninstalled Task Scheduler task %s\n", res.Path)
 }
 

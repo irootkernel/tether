@@ -86,7 +86,7 @@ func CatalogForProfile(p HostProfile) []ToolDefinition {
 	fsEditCreateDesc := "When true, create a new regular file instead of replacing a block."
 	if isStandalone {
 		fsEditCreateDesc = "When true, create a new file instead of replacing a block."
-		allowCommitDesc = "Explicitly authorize gated repository git commits when commit guard enforcement is active."
+		allowCommitDesc = "Explicitly authorize gated repository git commits with [HEADER] subject and required repository trailers when commit guard enforcement is active."
 		herdrOpenDesc = "Tether: open a Herdr background reviewer/worker terminal (herdr-core/hc, Herdr Desktop) such as [C] co-<id> for agy, claude, codex, or zcode with --label owner=tether."
 		herdrReadDesc = "Tether: read Herdr (herdr-core/hc, Herdr Desktop) terminal output, OSC 7501 status, and review scrollback lines from an existing workspace-scoped or tether-owned terminal without opening a new one."
 		herdrSendDesc = "Tether: send prompts, review/re-review instructions, or commands (with optional wait=true) to a Herdr (herdr-core/hc, Herdr Desktop) coding-agent terminal (agy, claude, codex, zcode) without stealing focus."

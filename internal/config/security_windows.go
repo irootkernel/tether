@@ -580,18 +580,30 @@ func rejectReparseOrDir(targetPath string) error {
 	return nil
 }
 
-func createProtectedTempFile(dir string) (*os.File, string, error) {
-	sa, err := makeProtectedSecurityAttributes(false)
+func makeOwnerOnlySecurityAttributes() (*windows.SecurityAttributes, error) {
+	userSID, _, err := currentUserAndSystemSIDs()
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
+	sddl := "O:" + userSID.String()
+	sd, err := windows.SecurityDescriptorFromString(sddl)
+	if err != nil {
+		return nil, fmt.Errorf("parse owner SDDL %q: %w", sddl, err)
+	}
+	return &windows.SecurityAttributes{
+		Length:             uint32(unsafe.Sizeof(windows.SecurityAttributes{})),
+		SecurityDescriptor: sd,
+	}, nil
+}
+
+func createTempFileWithSA(dir, prefix string, sa *windows.SecurityAttributes) (*os.File, string, error) {
 	var rnd [16]byte
 	const maxAttempts = 16
 	for attempt := 0; attempt < maxAttempts; attempt++ {
 		if _, err := rand.Read(rnd[:]); err != nil {
 			return nil, "", fmt.Errorf("generate temp suffix: %w", err)
 		}
-		tmpName := filepath.Join(dir, ".tmp-"+hex.EncodeToString(rnd[:]))
+		tmpName := filepath.Join(dir, prefix+hex.EncodeToString(rnd[:]))
 		p, err := windows.UTF16PtrFromString(tmpName)
 		if err != nil {
 			return nil, "", err
@@ -615,6 +627,22 @@ func createProtectedTempFile(dir string) (*os.File, string, error) {
 		return nil, "", &os.PathError{Op: "open", Path: tmpName, Err: err}
 	}
 	return nil, "", fmt.Errorf("create temp file in %s: exceeded %d collision retries: %w", dir, maxAttempts, os.ErrExist)
+}
+
+func createProtectedTempFile(dir string) (*os.File, string, error) {
+	sa, err := makeProtectedSecurityAttributes(false)
+	if err != nil {
+		return nil, "", err
+	}
+	return createTempFileWithSA(dir, ".tmp-", sa)
+}
+
+func createOwnedTempFile(dir string) (*os.File, string, error) {
+	sa, err := makeOwnerOnlySecurityAttributes()
+	if err != nil {
+		return nil, "", err
+	}
+	return createTempFileWithSA(dir, ".tether-edit-", sa)
 }
 
 // WriteFileAtomic0600 writes content atomically to a non-reparse regular file with a Protected File DACL inside dir.
@@ -693,11 +721,19 @@ func WriteFileAtomicPerm(targetPath string, content []byte, perm os.FileMode) er
 	}
 
 	dir := filepath.Dir(targetPath)
-	tmp, err := os.CreateTemp(dir, ".tether-edit-*")
+	var (
+		tmp     *os.File
+		tmpName string
+		err     error
+	)
+	if existingDACL != nil {
+		tmp, tmpName, err = createProtectedTempFile(dir)
+	} else {
+		tmp, tmpName, err = createOwnedTempFile(dir)
+	}
 	if err != nil {
 		return err
 	}
-	tmpName := tmp.Name()
 	cleanup := true
 	defer func() {
 		if cleanup {

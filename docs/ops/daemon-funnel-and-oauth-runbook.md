@@ -2,8 +2,8 @@
 
 ## Target, Environment, and Symptoms
 
-- **Target:** `tether` local UDS (`~/.root-kernel/tether/run/tether.sock`) + loopback Streamable HTTP daemon (`127.0.0.1:47502`) behind Tailscale Funnel (`:8443`).
-- **Supported environment:** Apple Silicon macOS (`darwin/arm64`) single-user developer workstation running Tailscale and `herdr-core` (`hc 0.1.23+`, backing `Herdr.app` / Herdr Mobile).
+- **Target:** `tether` local host IPC (`~/.root-kernel/tether/run/tether.sock` on macOS or `\\.\pipe\tether-<hash16>` on Windows) + loopback Streamable HTTP daemon (`127.0.0.1:47502`) behind Tailscale Funnel (`:8443`).
+- **Supported environment:** Single-user developer workstation on Apple Silicon macOS (`darwin/arm64`) or Windows (`windows/arm64`, `windows/amd64`, native `CGO_ENABLED=0` without WSL2) running Tailscale and optional `herdr-core` (`hc 0.1.23+`, backing Herdr Desktop / Herdr Mobile).
 - **Owner:** Local workstation operator (`Master`).
 - **Covered workflows & symptoms:**
   1. First-time setup and OAuth 2.1 (`PKCE S256`) pairing with Gemini Web Custom Connected Apps (`+ Custom` / `+ 맞춤`).
@@ -29,13 +29,13 @@ tailscale funnel status
 
 ## Bounded Procedures
 
-### Procedure A — First-Time Setup (`tether init`), `launchd` Auto-Start, and Gemini `+ Custom` (`+ 맞춤`) Pairing
+### Procedure A — First-Time Setup (`tether init`), Auto-Start (`launchd` / Windows Task Scheduler), and Gemini `+ Custom` (`+ 맞춤`) Pairing
 
-1. Run the interactive onboarding wizard (`Tab` autocompletes multiple `workspace_roots` directories, auto-detects Tailscale MagicDNS and occupied Funnel ports, installs `~/Library/LaunchAgents/xyz.rootkernel.tether.plist` for macOS login/boot auto-start, starts the daemon, and activates Tailscale Funnel on `:8443` without touching `Gul` `:443`):
+1. Run the interactive onboarding wizard (`Tab` autocompletes multiple `workspace_roots` directories including `~/`, `~\`, and `C:\`, auto-detects Tailscale MagicDNS and occupied Funnel ports, installs `~/Library/LaunchAgents/xyz.rootkernel.tether.plist` on macOS or UAC-free per-user Task Scheduler logon task `\RootKernel\Tether` on Windows (`--no-autostart` / `--no-launchd` skips auto-start), starts the daemon, and activates Tailscale Funnel on `:8443` without touching `Gul` `:443`):
    ```bash
    tether init
    ```
-   *(Re-run `tether init` anytime to inspect current values, edit settings, or switch Funnel ports with automatic `tether daemon restart`, or run `tether daemon restart --funnel-port 10000` directly.)*
+   *(Re-run `tether init` anytime to inspect current values, edit settings, or switch Funnel ports with automatic `tether daemon restart`, or run `tether daemon restart --funnel-port 10000` directly. On Windows, `\RootKernel\Tether` launches via `conhost.exe --headless`, which exits `0` regardless of child exit code, so automatic crash-restart via Task Scheduler `<RestartOnFailure>` is not guaranteed under `conhost.exe --headless` — logon auto-start and manual `tether daemon start|restart` remain authoritative. Optional system sleep prevention via `SetThreadExecutionState` can be evaluated by setting `TETHER_PREVENT_SLEEP=1` before starting `tether daemon run` — see [`DF-001`](../deferred-feedback/README.md).)*
 2. In Gemini Web Connectors settings, click **`+ 맞춤` (`+ Custom`)**, paste `<your-tailscale-funnel-origin-on-8443>/mcp`, expand **Additional settings**, and copy the generated Google OAuth redirect URI (`<copied-google-redirect-uri>`).
 3. Register the static single-owner OAuth client and open a 10-minute (`<= 600s`) pairing window on the Mac:
    ```bash
@@ -51,8 +51,24 @@ tailscale funnel status
 
 ### Procedure C — Stale Socket or Permission Repair
 
-1. Run `tether clean --all --dry-run` to inspect stale sockets/logs, then `tether clean --all` (which preserves `config.yaml` and `oauth/client.json`).
-2. Restore `chmod 0700 ~/.root-kernel/tether ~/.root-kernel/tether/run ~/.root-kernel/tether/oauth` and `chmod 0600 ~/.root-kernel/tether/config.yaml ~/.root-kernel/tether/oauth/client.json`, then verify `tether doctor`.
+1. Run `tether clean --all --dry-run` to inspect stale sockets/PIDs/logs, then `tether clean --all` (which preserves `config.yaml` and `oauth/client.json`).
+2. **macOS:** Restore `chmod 0700 ~/.root-kernel/tether ~/.root-kernel/tether/run ~/.root-kernel/tether/oauth` and `chmod 0600 ~/.root-kernel/tether/config.yaml ~/.root-kernel/tether/oauth/client.json`, then verify `tether doctor`.
+3. **Windows (PowerShell):** Repair drifted NTFS owner/DACLs directly so ownership returns to the current user SID (works on both workgroup and domain hosts), explicit ACEs are reset, inheritance is disabled (`SE_DACL_PROTECTED`), and only the current user SID and `SYSTEM` have access (with no reparse points or `Users`/`Everyone` ACEs):
+   ```powershell
+   $root = "$env:USERPROFILE\.root-kernel\tether"
+   $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+   icacls $root /setowner "*$sid" /T /Q
+   icacls $root /reset /T /Q
+   icacls $root /inheritance:r /grant:r "*${sid}:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" /Q
+   Get-ChildItem -LiteralPath $root -Recurse -Force | ForEach-Object {
+       if ($_.PSIsContainer) {
+           icacls $_.FullName /inheritance:r /grant:r "*${sid}:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" /Q
+       } else {
+           icacls $_.FullName /inheritance:r /grant:r "*${sid}:F" "*S-1-5-18:F" /Q
+       }
+   }
+   ```
+   *(Alternatively, back up `config.yaml` and `oauth/`, remove `<TETHER_HOME>`, and recreate it cleanly via `tether config init`.)* Then verify `tether doctor`.
 
 ### Procedure D — Bootstrapping the Dedicated `architect` Sorage Project
 
@@ -65,7 +81,7 @@ tailscale funnel status
 
 ### Procedure E — Operating `herdr-core` (`Herdr.app`), `airlock.sock` Takeover Guard, and Upgrades
 
-1. **Single `herdr-core` runtime:** `tether` targets only `herdr-core` (`hc 0.1.23+`). Session selection follows explicit `session` arg > inherited `HC_SESSION` > `"default"` (with explicit `HC_SOCKET` taking precedence on socket probing); targeting `Herdr.app`'s `default` session enables non-focus Space/Tab adoption and `[C] <role>-<id>` / `c-<role>-<id>` dual naming. `tether doctor` reports `herdr_core.readiness` via a non-starting `AF_UNIX` probe (`pass` even when Core is stopped).
+1. **Single `herdr-core` runtime:** `tether` targets only `herdr-core` (`hc 0.1.23+`). Session selection follows explicit `session` arg > inherited `HC_SESSION` > `"default"` (with explicit `HC_SOCKET` taking precedence on socket probing); targeting `Herdr.app`'s `default` session enables non-focus Space/Tab adoption and `[C] <role>-<id>` / `c-<role>-<id>` dual naming. `tether doctor` reports `herdr_core.readiness` via a non-starting `AF_UNIX` (macOS) or `core.json` / Named Pipe (owner-SID verified against `<CurrentUserSID>`, `SYSTEM`, or `BUILTIN\Administrators`) / `AF_UNIX` (Windows) probe (`pass` even when Core is stopped).
 2. **`Airlock` takeover guard:** If `herdr_send` or `herdr_close` returns `TAKEOVER_LOCKED`, release the takeover lock in `Airlock` before retrying (when `airlock.sock` is absent or stopped, mutations proceed normally).
 3. **Upgrading from pre-`EPIC-009` installs:**
    - Existing `config.yaml` files containing deprecated `default_runtime` or `tui_session` continue to load with no manual edits (both keys are silently ignored; unknown keys still fail closed).
@@ -77,8 +93,10 @@ Gemini Web (`gemini.google.com`) and Gemini App (macOS Desktop and Android/iOS M
 
 1. **Lead first-turn prompts with `"Tether: "` (or `@Tether`):** Placing `"Tether: "` at the front of the opening message (followed by a colon or whitespace so word-boundary matching against the Connected App name succeeds cleanly, especially in non-English prompts that attach grammatical particles without spaces) guarantees Turn-1 routing across Web, Desktop, and Mobile.
 2. **Reduce schema contention:** Disable or remove unused Connected Apps on the shared Google account across Web and App, and verify Tether is enabled in the chat's `+` / Tools / Connected Apps drawer.
-3. **Install the canonical `tether-aquarium` User Skill (plus optional localized trigger shim):** Copy the canonical English template from [`docs/specs/workspace-herdr-and-aquarium-bridge.md`](../specs/workspace-herdr-and-aquarium-bridge.md#canonical-tether-aquarium-gemini-user-skill-template) so the first routed turn unlocks all 12 Tether tools in one batch (allowing subsequent terse follow-up turns to execute directly, while unrouted desktop turns with Connected Folders still handle simple local file reads and edits without demanding Tether). Operators prompting primarily in Korean may additionally install the thin `tether-aquarium-ko` companion trigger skill in [`README.ko.md`](../../README.ko.md), which co-loads `tether-aquarium` in Turn 1 without duplicating workflow rules.
-4. **Keep the daemon and Funnel warm:** Keep `xyz.rootkernel.tether` (`launchd`) and Tailscale Funnel running so discovery does not stall on reconnects.
+3. **Choose the matching Gemini User Skill template (mutually exclusive):**
+   - **Aquarium hosts (12-tool profile):** Install the canonical English `tether-aquarium` template from [`docs/specs/workspace-herdr-and-aquarium-bridge.md`](../specs/workspace-herdr-and-aquarium-bridge.md#canonical-tether-aquarium-gemini-user-skill-template) (plus optional Korean `tether-aquarium-ko` companion in [`README.ko.md`](../../README.ko.md)) so Turn 1 unlocks all 12 tools in one batch.
+   - **Standalone hosts (11-tool Pure Herdr profile):** Works with **zero installed Gemini User Skills** via `ServerInstructions` alone; optionally install `tether-host` from [`README.md`](../../README.md#5-optional--standalone-gemini-user-skill-template-tether-host) (plus optional Korean `tether-host-ko` companion in [`README.ko.md`](../../README.ko.md)). **Never** enable `tether-host`/`tether-host-ko` and `tether-aquarium`/`tether-aquarium-ko` simultaneously in the same Gemini account.
+4. **Keep the daemon and Funnel warm:** Keep `xyz.rootkernel.tether` (`launchd` on macOS) or `\RootKernel\Tether` (Task Scheduler logon auto-start on Windows; run `tether daemon start|restart` manually after an unexpected crash because `conhost.exe --headless` masks non-zero child exits from `<RestartOnFailure>`) and Tailscale Funnel running so discovery does not stall on reconnects.
 5. **Refresh cached MCP metadata after upgrading `tether`:** When updated `initialize` instructions or `tools/list` titles/descriptions do not appear immediately in Gemini, toggle the Custom Connected App off/on or re-save its connection in Gemini Settings → Connected Apps.
 
 ## Success Verification, Rollback, and Escalation

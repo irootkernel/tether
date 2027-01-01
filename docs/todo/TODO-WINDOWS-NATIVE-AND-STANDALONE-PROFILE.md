@@ -61,7 +61,7 @@ Honoring `TETHER_IGNORE_LOCAL_CONFIG=1` (already exported by `Makefile` and docu
 
 ### 4.2 Three Mandatory Zero-Regression Safeguards
 
-1. **Safeguard 1 — Unmounted External Volume Protection (`/Volumes/...`):**
+1. **Safeguard 1 — Unmounted External Volume Protection (e.g., an external volume mount):**
    - Whenever `config.yaml` has a non-empty `aquarium_plugin_root`, `tether` **unconditionally selects the 12-tool `Aquarium` Profile** without `stat`-checking whether the path is currently mounted. If the daemon starts at macOS boot before an external volume mounts, Gemini's cached Connected App schema still retains `aquarium_load` (`aquarium_load` itself fails closed with `AQUARIUM_NOT_FOUND` only if called while unmounted).
 2. **Safeguard 2 — `skills/use-tether` Token Ceiling (`<= 5.8 KiB`) & CRLF Digest Guard:**
    - Refactor `skills/use-tether/SKILL.md` and `skills/use-tether/references/*.md` in-place for `macOS & Windows` neutrality (documenting Named Pipe vs UDS transport and marking `Sorage` Mode 2–4 sections *"Optional — when `sorage` and `architect` are configured on the host"*), keeping `skills/use-tether/SKILL.md` **`<= 5,939` bytes (`5.8 KiB`)** so local coding agents incur zero extra prompt token overhead.
@@ -87,6 +87,14 @@ Repeatable post-`EPIC-010` Windows VM test orchestration (pending managed Window
    - Verify NTFS Protected DACL (`Get-Acl` / `icacls` confirming zero `Users`/`Everyone`/`Authenticated Users` ACEs on `<TETHER_HOME>`, `oauth\client.json`, and `oauth\password.json`), Named Pipe server owner + SDDL DACL inspection (`O:<CurrentUserSID>D:P(A;;GA;;;SY)(A;;GA;;;<CurrentUserSID>)`), and deterministic Go unit/integration tests for client-side `SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION` + `GetSecurityInfo` unequal-owner-SID rejection.
    - Verify Win32 Job Object (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` + `TerminateJobObject`) reaping for bounded synchronous `term_exec` commands (spawning a PowerShell command that launches a child `ping`/`python` sleeper and confirming zero surviving grandchild PIDs or leaked directory locks after normal return and timeout).
    - Verify Windows Task Scheduler `\RootKernel\Tether` `InteractiveToken` logon registration (`tether daemon install` / `uninstall`) from a **non-elevated (filtered UAC interactive token) desktop PowerShell session** (confirming zero UAC elevation requirement), zero `conhost.exe` console flash (`HideWindow: true`), live Windows `herdr-core` (`hc`) `[C]` non-focus tab adoption in Herdr Desktop, Prism `windows/amd64` binary execution parity, and `Standalone` (11-tool) vs `Aquarium` (12-tool) OAuth 2.1 + Streamable HTTP `/mcp` session behavior.
+
+### 5.3 `TASK-045` Runtime-Unverified Desktop/GUI Items Pending Master Closeout Waiver
+
+The following three desktop/GUI items from §5.2 could not be observed directly on the headless SSH `UTM-Win` verification VM and remain explicitly open for Master's `EPIC-010` closeout acceptance/waiver decision (code/config wiring and CLI/loopback tests pass):
+
+1. **Non-elevated filtered-UAC (`S-1-16-8192`) Task Scheduler install:** `UTM-Win` runs with `EnableLUA=0` (left unmutated), so `LeastPrivilege` `InteractiveToken` registration executed at `S-1-16-12288` (High Mandatory Level) rather than a filtered Medium Mandatory Level token (`S-1-16-8192`).
+2. **Visual zero-console-flash check:** `HideWindow: true` and `conhost.exe --headless` launch arguments are configured and exercised, but zero visual window flash cannot be observed over headless SSH (`runtime_unverified_headless_ssh`).
+3. **Herdr Desktop GUI `[C]` non-focus tab adoption & focus preservation:** Live `hc 0.1.23` CLI `[C]` pane round-trip (`open` -> `ls` -> `read` -> `kill` -> `rm`) passed, but Herdr Desktop GUI tab rendering and focus preservation were not visually observed over headless SSH (`runtime_unverified_headless_ssh`).
 
 ## 6. Canonical AS-IS Promotion & Closeout Checklist (`EPIC-010`)
 

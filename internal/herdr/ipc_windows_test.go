@@ -463,12 +463,123 @@ var _ = Describe("Windows herdr-core (hc 0.1.23) and Airlock Dual IPC Bridge", f
 		Expect(res.Reachable).To(BeTrue(), "err=%s", res.Error)
 		Expect(res.CoreID).To(Equal("from-core-json"))
 
-		// 4. Removing APPDATA core.json resolves default hc 0.1.23 Named Pipe after stripping DOMAIN\.
+		// 4. Real hc 0.1.23 core.json (id/name/machine_id with NO socket key) falls through cleanly to default Named Pipe.
 		Expect(os.Remove(appDataCoreJSON)).To(Succeed())
+		realCoreJSONBody, err := json.Marshal(map[string]string{
+			"id":         "core-meta-1",
+			"name":       sess,
+			"machine_id": "machine-win-1",
+		})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(os.WriteFile(coreJSONPath, realCoreJSONBody, 0o600)).To(Succeed())
 		res = herdr.ProbeCoreReadiness(context.Background(), sess, getenv)
 		Expect(res.Reachable).To(BeTrue(), "err=%s", res.Error)
 		Expect(res.CoreID).To(Equal("from-default-pipe"))
 		Expect(res.SocketPath).To(Equal(defaultPipe))
+
+		// 5. Removing LOCALAPPDATA core.json also resolves default hc 0.1.23 Named Pipe after stripping DOMAIN\.
+		Expect(os.Remove(coreJSONPath)).To(Succeed())
+		res = herdr.ProbeCoreReadiness(context.Background(), sess, getenv)
+		Expect(res.Reachable).To(BeTrue(), "err=%s", res.Error)
+		Expect(res.CoreID).To(Equal("from-default-pipe"))
+		Expect(res.SocketPath).To(Equal(defaultPipe))
+	})
+
+	It("accepts current user, SYSTEM, and BUILTIN\\Administrators while rejecting Users, Everyone, and nil for external pipe owner SIDs", func() {
+		tu, err := windows.GetCurrentProcessToken().GetTokenUser()
+		Expect(err).NotTo(HaveOccurred())
+		userSID := tu.User.Sid
+
+		systemSID, err := windows.CreateWellKnownSid(windows.WinLocalSystemSid)
+		Expect(err).NotTo(HaveOccurred())
+		adminsSID, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(adminsSID.String()).To(Equal("S-1-5-32-544"))
+
+		usersSID, err := windows.CreateWellKnownSid(windows.WinBuiltinUsersSid)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(usersSID.String()).To(Equal("S-1-5-32-545"))
+
+		worldSID, err := windows.CreateWellKnownSid(windows.WinWorldSid)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(worldSID.String()).To(Equal("S-1-1-0"))
+
+		Expect(herdr.VerifyExternalPipeOwnerSID(userSID, userSID, systemSID, adminsSID)).To(Succeed())
+		Expect(herdr.VerifyExternalPipeOwnerSID(systemSID, userSID, systemSID, adminsSID)).To(Succeed())
+		Expect(herdr.VerifyExternalPipeOwnerSID(adminsSID, userSID, systemSID, adminsSID)).To(Succeed())
+
+		Expect(herdr.VerifyExternalPipeOwnerSID(usersSID, userSID, systemSID, adminsSID)).To(HaveOccurred())
+		Expect(herdr.VerifyExternalPipeOwnerSID(worldSID, userSID, systemSID, adminsSID)).To(HaveOccurred())
+		Expect(herdr.VerifyExternalPipeOwnerSID(nil, userSID, systemSID, adminsSID)).To(HaveOccurred())
+	})
+
+	It("enforces deterministic Windows AF_UNIX fallback path order (HC_SOCKET -> XDG_STATE_HOME -> LOCALAPPDATA -> APPDATA -> USERPROFILE\\.local\\state -> TempDir)", func() {
+		dir := shortTempDir("tw")
+		sess := "s" + randPipeSuffix()[:3]
+		// Use a unique non-existent username so no live default Named Pipe matches.
+		absentUser := "NoPipeUser" + randPipeSuffix()[:4]
+
+		explicitSock := filepath.Join(dir, "e.sock")
+		xdgSock := filepath.Join(dir, "x", "herdr-core", sess, sess+".sock")
+		localAppSock := filepath.Join(dir, "l", "herdr-core", sess, sess+".sock")
+		appDataSock := filepath.Join(dir, "a", "herdr-core", sess, sess+".sock")
+		profileSock := filepath.Join(dir, ".local", "state", "herdr-core", sess, sess+".sock")
+		tempDirSock := filepath.Join(os.TempDir(), "herdr-core", sess, sess+".sock")
+		DeferCleanup(func() { _ = os.RemoveAll(filepath.Join(os.TempDir(), "herdr-core", sess)) })
+
+		Expect(len(profileSock)).To(BeNumerically("<", 108), "profileSock exceeds Windows AF_UNIX sun_path budget: %q", profileSock)
+
+		startMockCoreSocket(explicitSock, validMockCoreHandler)
+		startMockCoreSocket(xdgSock, validMockCoreHandler)
+		startMockCoreSocket(localAppSock, validMockCoreHandler)
+		startMockCoreSocket(appDataSock, validMockCoreHandler)
+		startMockCoreSocket(profileSock, validMockCoreHandler)
+		startMockCoreSocket(tempDirSock, validMockCoreHandler)
+
+		envMap := map[string]string{
+			"USERNAME":       absentUser,
+			"HC_SOCKET":      explicitSock,
+			"XDG_STATE_HOME": filepath.Join(dir, "x"),
+			"LOCALAPPDATA":   filepath.Join(dir, "l"),
+			"APPDATA":        filepath.Join(dir, "a"),
+			"USERPROFILE":    dir,
+		}
+		getenv := func(k string) string { return envMap[k] }
+
+		// 1. HC_SOCKET wins first.
+		res := herdr.ProbeCoreReadiness(context.Background(), sess, getenv)
+		Expect(res.Reachable).To(BeTrue(), "err=%s", res.Error)
+		Expect(res.SocketPath).To(Equal(explicitSock))
+
+		// 2. XDG_STATE_HOME.
+		delete(envMap, "HC_SOCKET")
+		res = herdr.ProbeCoreReadiness(context.Background(), sess, getenv)
+		Expect(res.Reachable).To(BeTrue(), "err=%s", res.Error)
+		Expect(res.SocketPath).To(Equal(xdgSock))
+
+		// 3. LOCALAPPDATA.
+		delete(envMap, "XDG_STATE_HOME")
+		res = herdr.ProbeCoreReadiness(context.Background(), sess, getenv)
+		Expect(res.Reachable).To(BeTrue(), "err=%s", res.Error)
+		Expect(res.SocketPath).To(Equal(localAppSock))
+
+		// 4. APPDATA.
+		delete(envMap, "LOCALAPPDATA")
+		res = herdr.ProbeCoreReadiness(context.Background(), sess, getenv)
+		Expect(res.Reachable).To(BeTrue(), "err=%s", res.Error)
+		Expect(res.SocketPath).To(Equal(appDataSock))
+
+		// 5. USERPROFILE\.local\state.
+		delete(envMap, "APPDATA")
+		res = herdr.ProbeCoreReadiness(context.Background(), sess, getenv)
+		Expect(res.Reachable).To(BeTrue(), "err=%s", res.Error)
+		Expect(res.SocketPath).To(Equal(profileSock))
+
+		// 6. os.TempDir().
+		delete(envMap, "USERPROFILE")
+		res = herdr.ProbeCoreReadiness(context.Background(), sess, getenv)
+		Expect(res.Reachable).To(BeTrue(), "err=%s", res.Error)
+		Expect(res.SocketPath).To(Equal(tempDirSock))
 	})
 
 	It("performs advisory CheckAirlockTakeoverLock over Named Pipe and preserves absence-never-blocks", func() {
@@ -532,7 +643,13 @@ var _ = Describe("Windows herdr-core (hc 0.1.23) and Airlock Dual IPC Bridge", f
 		var capturedArgs []string
 		runner := func(_ context.Context, _ string, args []string, _ []string) ([]byte, []byte, error) {
 			capturedArgs = append([]string{}, args...)
-			return []byte(`{"address":"t77","name":"c-tether-win","state":"live","cwd":"` + strings.ReplaceAll(realRepoDir, `\`, `\\`) + `","labels":{"owner":"tether","subagent_pane":"1"}}`), nil, nil
+			return mustJSON(map[string]any{
+				"address": "t77",
+				"name":    "c-tether-win",
+				"state":   "live",
+				"cwd":     realRepoDir,
+				"labels":  map[string]string{"owner": "tether", "subagent_pane": "1"},
+			}), nil, nil
 		}
 		getenv := func(k string) string {
 			if k == "TETHER_HERDR_APP_BIN" {

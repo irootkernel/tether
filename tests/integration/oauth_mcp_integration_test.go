@@ -162,12 +162,17 @@ var _ = Describe("OAuth 2.1 PKCE S256 and Streamable HTTP MCP over loopback and 
 				Instructions string `json:"instructions"`
 			} `json:"result"`
 		}
+		wantAqProf := mcp.ResolveHostProfile(runtime.GOOS, cfg.AquariumPluginRoot, getenv, nil)
+		osKeyword := "macOS"
+		if runtime.GOOS == "windows" {
+			osKeyword = "Windows"
+		}
 		Expect(json.NewDecoder(initResp.Body).Decode(&initRPC)).To(Succeed())
-		Expect(initRPC.Result.ServerInfo.Title).To(Equal(mcp.ServerTitle))
+		Expect(initRPC.Result.ServerInfo.Title).To(Equal(mcp.ServerTitleForProfile(wantAqProf)))
 		Expect(utf8.RuneCountInString(initRPC.Result.Instructions)).To(BeNumerically(">", 0))
 		Expect(utf8.RuneCountInString(initRPC.Result.Instructions)).To(BeNumerically("<=", mcp.MaxServerInstructionsChars))
 		for _, kw := range []string{
-			"Tether", "macOS", "commits", "tests", "Herdr", "Aquarium",
+			"Tether", osKeyword, "commits", "tests", "Herdr", "Aquarium",
 			"Sorage", "architect", "Rendezvous", "gaori", "mulgae", "tide", "seachart",
 			"sanho", "podway", "airlock", "gul",
 		} {
@@ -193,7 +198,7 @@ var _ = Describe("OAuth 2.1 PKCE S256 and Streamable HTTP MCP over loopback and 
 		Expect(json.Unmarshal(rawListBody, &listRPC)).To(Succeed())
 		Expect(listRPC.Result.Tools).To(HaveLen(12))
 		wantKeywords := map[string][]string{
-			"workspace_list": {"Tether:", "sync", "macOS", "architect", "Sorage"},
+			"workspace_list": {"Tether:", "sync", osKeyword, "architect", "Sorage"},
 			"fs_read":        {"Tether:", "roadmap", "dossier", "specs"},
 			"fs_edit":        {"Tether:", "update", "roadmap", "dossier"},
 			"term_exec":      {"Tether:", "commit", "push", "sorage", "gaori", "mulgae", "tide", "seachart", "sanho", "podway", "airlock", "gul", "task-commit"},

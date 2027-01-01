@@ -1,26 +1,27 @@
 # Tether (테더)
 
-**Tether** (`tether`)는 **Tailscale Funnel** 기반의 원격 MCP(`Streamable HTTP`) 및 로컬 Unix 도메인 소켓(`UDS`)으로 **Gemini Web, Desktop, Mobile**을 실제 macOS 호스트 환경, 단일 **`herdr-core` (`hc 0.1.23+`, `Herdr.app` / Herdr Mobile)** 런타임, **Aquarium** 워크플로, 5-Mode **`Sorage`** 오케스트레이션, 그리고 다중 세션 실시간 토론방(**Rendezvous `room`**)에 연결하는 Go(`1.27.5+`) 데몬 및 CLI입니다.
+**Tether** (`tether`)는 **Tailscale Funnel** 기반의 원격 MCP(`Streamable HTTP`) 및 로컬 호스트 IPC(macOS `0600` UDS / Windows Protected SDDL Named Pipe)로 **Gemini Web, Desktop, Mobile**을 실제 macOS 또는 Windows 네이티브(`windows/arm64`, `windows/amd64`, `CGO_ENABLED=0`, WSL2 불필요) 호스트 환경, 단일 **`herdr-core` (`hc 0.1.23+`, Herdr Desktop / Herdr Mobile)** 런타임, 2트랙 **`Standalone`(11-도구 Pure Herdr) vs `Aquarium`(12-도구 + 5-Mode `Sorage`)** MCP 프로파일, 그리고 다중 세션 실시간 토론방(**Rendezvous `room`**)에 연결하는 Go(`1.27.5+`) 데몬 및 CLI입니다.
 
-Gemini의 로컬 샌드박스 제약을 없애면서도 단일 소유자 OAuth 2.1 보안, `realpath` 기반 디렉터리 격리, 라벨 기반 `herdr-core` 소유권 보호, `airlock.sock` 제어권 확인, Aquarium `task-commit` 커밋 가드를 유지합니다.
+Gemini의 로컬 샌드박스 제약을 없애면서도 단일 소유자 OAuth 2.1 보안, `realpath` 및 Windows `GetFinalPathNameByHandleW` NTFS 정션 격리, 라벨 기반 `herdr-core` 소유권 보호, `airlock` 제어권 확인, 로드맵 `git commit` 가드를 유지합니다.
 
 > 영문 정본 개요: [`README.md`](README.md) | 메인테이너 문서 인덱스: [`docs/README.md`](docs/README.md)
 
 ## 핵심 특징
 
-- **No-Sandbox 호스트 실행 & 2단계 디렉터리 지정:** 실제 macOS 사용자 세션(로그인 `PATH`, `mise` 심볼릭 경로, `~/.local/bin` 다음의 `~/go/bin` 포함)에서 동작하며, `workspace_roots` `realpath` 격리 경계 안에서 짧은 프로젝트 별칭(`workspace_list`)이나 경로로 파일 읽기·편집(`fs_read`, `fs_edit`)과 단발 명령(`term_exec`)을 수행합니다.
-- **단일 `herdr-core` (`hc 0.1.23+`) 제어 & `[C]` 비포커스 연동:** 비기동 `AF_UNIX` 준비 점검, `[C] <role>-<id>` / `c-<role>-<id>` 이중 명명, `default` 세션의 `Herdr.app` Space/Tab 비포커스 편입, 라벨 전용(`subagent_pane=1`, `owner=tether`) 노출·소유권 격리, `HERDR_PANE_BLOCKED` 보호, `airlock.sock` `TAKEOVER_LOCKED` 자문 확인을 제공합니다.
-- **Aquarium 하이브리드 실행 & 5-Mode `Sorage` 오케스트레이션:** 설치된 Aquarium `SKILL.md` 및 `references/*.md`를 실시간 로드(`aquarium_load` — `$aquarium:` 접두사·`ref_path: "SKILL.md"` 정규화 및 `available_refs` 목록 자동 반환 지원)하고 `term_exec` 내부에서 로드맵 직접 `git commit`을 차단하며, Mode 1 직접 실행(`gaori --json`, `<= 25s` / `timeout_sec: 30`), Mode 2 Level-1 `Sorage Channel` 위임(`[C] co-<id>`), Mode 3 다중 프로젝트 `Sorage Exchange`(`[C] ex-<short8>`), Mode 4 비동기 Handoff/Project Memo(`workspace: "architect"`), Mode 5 실시간 Rendezvous `room` 토론을 지원합니다.
-- **실시간 랑데부 토론방 (`Room` — Gemini ↔ Gemini 및 Gemini ↔ 호스트 AI):** 25초 하트비트 롱폴링, `readOnlyHint: true` 자동 턴 교대, `max_rounds` 상한을 갖춘 `room` 브로커와 로컬 UDS 기반 `tether room` CLI(`$use-tether`)를 통해 두 Gemini 세션 간 토론이나 호스트 AI와의 실시간 다중 라운드 토론을 중계합니다.
-- **대화형 `tether init`, macOS `launchd` 자동 시작 & 관리형 Tailscale Funnel + OAuth 2.1 (`PKCE S256`):** 순수 Go `Tab` 디렉터리 자동 완성 기반 복수 `workspace_roots` 설정, 마스킹된 OAuth 페어링 비밀번호 설정(최소 12자·대/소문자·숫자·특수문자, `PBKDF2-HMAC-SHA256` 파생키 저장), 재실행 시 기존 값 유지/변경 인터뷰, `~/Library/LaunchAgents/xyz.rootkernel.tether.plist` 부팅·로그인 자동 실행, `Gul`(`:443`) 충돌을 막는 안전한 Funnel 포트 자동 연결·변경(`443`/`8443`/`10000`)을 제공하며, 10분 `tether oauth pair` 시간 외에는 `/oauth/authorize`를 잠금(`403`) 상태로 유지합니다.
-- **`tide v0.1.1` (`TIDE-CLI` / `TIDE-1`, `ADR-0006`) 네이티브 호환 (`0` 로컬 STDIO MCP):** `version`(`surfaces.cli` Read-Only / Write 및 `state_scopes`를 포함한 7-surface `tide.contract/v1`), 무쓰기 `doctor`(`service_state: "running" | "stopped"`), `config`, `clean`, `daemon` 및 `skills/use-tether`(`tide-tree-sha256/v1`)를 제공하며, 로컬 코딩 하네스의 MCP 토큰 예산을 소모하지 않도록 `surfaces.mcp.supported: false`를 선언합니다.
+- **No-Sandbox 호스트 실행 (macOS & Windows 네이티브) & 2단계 디렉터리 지정:** 실제 macOS(`/bin/zsh -lc`, `mise` 및 `~/go/bin` `PATH`) 또는 Windows(숨김 UTF-8 `pwsh.exe`/`powershell.exe`, 종료 시 자식 프로세스 자동 정리 Win32 Job Object, `%USERPROFILE%\go\bin`·Scoop·WinGet `PATH`, WSL2 불필요) 사용자 세션에서 동작하며, `workspace_roots` 정규 경로 경계(심볼릭 링크 및 Windows `mklink /J` NTFS 정션 차단) 안에서 짧은 프로젝트 별칭(`workspace_list`)으로 파일 읽기·편집(`fs_read`, `fs_edit`)과 단발 명령(`term_exec`)을 수행합니다.
+- **2트랙 MCP 프로파일 (`Standalone` 11-도구 vs `Aquarium` 12-도구):** Aquarium이 미설정된 호스트에서는 `aquarium_load`와 Aquarium/Sorage 키워드를 제외한 깔끔한 **11-도구 `Standalone`**(Pure Herdr 위임) 카탈로그를 자동 제공하고, `aquarium_plugin_root`가 설정되었거나(부팅 시 외장 볼륨이 미마운트여도 유지) 기본 플러그인 경로가 감지되면 **12-도구 `Aquarium`**(`aquarium_load`, `gaori --json` Mode 1 직접 실행, 5-Mode `Sorage`) 카탈로그를 제공합니다.
+- **단일 `herdr-core` (`hc 0.1.23+`) 제어 & `[C]` 비포커스 연동:** 비기동 `AF_UNIX` 또는 Windows Named Pipe(`core.json` -> `\\.\pipe\herdr-core-<user>-<sess>.sock`) 준비 점검, `[C] <role>-<id>` / `c-<role>-<id>` 이중 명명, `default` 세션의 Herdr Desktop Space/Tab 비포커스 편입, 라벨 전용(`subagent_pane=1`, `owner=tether`) 노출·소유권 격리, `HERDR_PANE_BLOCKED` 보호, `airlock` `TAKEOVER_LOCKED` 자문 확인을 제공합니다.
+- **실시간 랑데부 토론방 (`Room` — Gemini ↔ Gemini 및 Gemini ↔ 호스트 AI):** 25초 하트비트 롱폴링, `readOnlyHint: true` 자동 턴 교대, `max_rounds` 상한을 갖춘 `room` 브로커와 로컬 IPC 기반 `tether room` CLI(`$use-tether`)를 통해 두 Gemini 세션 간 또는 호스트 AI와의 실시간 다중 라운드 토론을 중계합니다.
+- **대화형 `tether init`, 자동 시작 (`launchd` / Windows 작업 스케줄러) & 관리형 Tailscale Funnel + OAuth 2.1 (`PKCE S256`):** 순수 Go `Tab` 디렉터리 자동 완성(`~/`, `~\`, `C:\`), 마스킹된 OAuth 페어링 비밀번호 설정(`PBKDF2-HMAC-SHA256`), 재실행 편집 인터뷰, macOS `launchd`(`xyz.rootkernel.tether`) 또는 UAC 불필요 사용자별 Windows 작업 스케줄러(`\RootKernel\Tether`, `conhost.exe --headless`) 로그인 자동 실행(`--no-autostart`, `--no-launchd` 별칭 유지), `Gul`(`:443`) 충돌을 막는 안전한 Funnel 포트 관리(`443`/`8443`/`10000`)를 제공하며 10분 `tether oauth pair` 시간 외에는 `/oauth/authorize`를 잠금(`403`) 상태로 유지합니다.
+- **멀티 타깃 릴리즈 & `tide v0.1.1` 네이티브 호환 (`0` 로컬 STDIO MCP):** `darwin/arm64`(`.tar.gz`), `windows/arm64`(`.zip`/`.exe`), `windows/amd64`(`.zip`/`.exe`) 정적 바이너리와 통합 `SHA256SUMS` 매니페스트를 패키징하며, 7-surface `tide.contract/v1`(`ADR-0006` `surfaces.cli`), 무쓰기 `doctor`, `config`, `clean`, `daemon`, OS 중립 LF 고정 `skills/use-tether`(`tide-tree-sha256/v1`)를 제공합니다(`surfaces.mcp.supported: false`).
 
 ## 설치 및 빠른 시작
 
-**사전 준비:** Apple Silicon macOS (`darwin/arm64`), Go `1.27.5+`, Tailscale 로그인 및 Funnel 활성화, (선택) `herdr-core` (`hc 0.1.23+` / `Herdr.app`), `airlock`, `gaori`, `sorage`.
+**사전 준비:** Apple Silicon macOS (`darwin/arm64`) 또는 Windows (`windows/arm64`, `windows/amd64` — 네이티브, WSL2 불필요), Go `1.27.5+`(소스 빌드 시), Tailscale 로그인 및 Funnel 활성화, (선택) `herdr-core` (`hc 0.1.23+` / Herdr Desktop), `airlock`, `gaori`, `sorage`.
 
 ### 1. 바이너리 및 페어 스킬 로컬 설치
 
+**macOS:**
 ```bash
 make build
 install -m 0755 ./bin/tether ~/.local/bin/tether
@@ -28,20 +29,29 @@ rm -rf ~/.agents/skills/use-tether && cp -R skills/use-tether ~/.agents/skills/u
 tether version
 ```
 
-### 2. 대화형 초기 설정 (`tether init`), `launchd` 자동 시작 및 Funnel 개방
+**Windows (PowerShell — 또는 `tether-v<version>-windows-<arch>.zip` 압축 해제):**
+```powershell
+$env:CGO_ENABLED = "0"
+go build -trimpath -o "$env:USERPROFILE\.local\bin\tether.exe" ./cmd/tether
+Remove-Item -Recurse -Force "$env:USERPROFILE\.agents\skills\use-tether" -ErrorAction SilentlyContinue
+Copy-Item -Recurse -Force skills\use-tether "$env:USERPROFILE\.agents\skills\use-tether"
+tether.exe version
+```
+
+### 2. 대화형 초기 설정 (`tether init`), 자동 시작 (`launchd` / 작업 스케줄러) 및 Funnel 개방
 
 ```bash
 tether init
 ```
 
-`tether init`은 4단계 안내로 설정 파일 생성부터 페어링 비밀번호 설정, `launchd` 자동 실행, Tailscale Funnel 연결까지 처리합니다.
+`tether init`은 4단계 안내로 설정 파일 생성부터 페어링 비밀번호 설정, 로그인 자동 실행, Tailscale Funnel 연결까지 처리합니다.
 
-1. **복수 `workspace_roots` 디렉터리 설정 (`<Tab>` 경로 자동 완성):** 경로 앞부분(`~/` 지원)을 입력하고 `<Tab>`을 누르면 디렉터리를 자동 완성하거나 후보 폴더를 보여 줍니다. 프로젝트 상위 폴더를 하나 이상 추가한 뒤(하위 Git 저장소 개수 표시, `$HOME`·`~/.ssh`·`<TETHER_HOME>` 등 민감 경로 차단) 빈 줄에서 `Enter`를 누르면 끝납니다.
+1. **복수 `workspace_roots` 디렉터리 설정 (`<Tab>` 경로 자동 완성):** 경로 앞부분(`~/`, `~\`, `C:\` 지원)을 입력하고 `<Tab>`을 누르면 디렉터리를 자동 완성하거나 후보 폴더를 보여 줍니다. 프로젝트 상위 폴더를 하나 이상 추가한 뒤(하위 Git 저장소 개수 표시, `$HOME`·`~/.ssh`·`%USERPROFILE%\AppData`·`<TETHER_HOME>` 등 민감 경로 차단) 빈 줄에서 `Enter`를 누르면 끝납니다.
 2. **Tailscale Funnel 포트 선택 (`443`, `8443`, `10000`):** `tailscale status --json`과 `tailscale funnel status --json`을 조회해 MagicDNS 도메인과 사용 중인 포트를 확인합니다. `Gul` 등 다른 로컬 서비스가 쓰는 포트(`:443` 등)는 보호 대상으로 차단(`FUNNEL_PORT_IN_USE`)되며, 비어 있는 포트(`8443` 기본값 또는 `10000`)와 제안된 `public_base_url`을 확정합니다.
-3. **Aquarium 플러그인 경로:** 자동 감지된 `aquarium` 플러그인 경로를 `Enter`로 수락하거나 `<Tab>` 자동 완성으로 직접 지정합니다(생략 시 `-` 입력).
-4. **OAuth 페어링 비밀번호 설정:** 최소 12자 이상(대문자·소문자·숫자·특수문자 포함)의 비밀번호를 마스킹 입력합니다. `~/.root-kernel/tether/oauth/password.json`(`0600`)에는 평문이 아닌 솔트 기반 `PBKDF2-HMAC-SHA256`(`210,000`회) 파생키만 저장됩니다.
+3. **Aquarium 플러그인 경로:** 자동 감지된 `aquarium` 플러그인 경로를 `Enter`로 수락하거나 `<Tab>` 자동 완성으로 직접 지정합니다(생략 시 `-` 입력하여 11-도구 `Standalone` 모드로 동작).
+4. **OAuth 페어링 비밀번호 설정:** 최소 12자 이상(대문자·소문자·숫자·특수문자 포함)의 비밀번호를 마스킹 입력합니다. `<TETHER_HOME>/oauth/password.json`(macOS `0600` / Windows NTFS Protected DACL)에는 평문이 아닌 솔트 기반 `PBKDF2-HMAC-SHA256`(`210,000`회) 파생키만 저장됩니다.
 
-`~/.root-kernel/tether/config.yaml`(`0600`) 저장 후 `[Y/n]`에서 `Enter`를 누르면 **`~/Library/LaunchAgents/xyz.rootkernel.tether.plist`**(`RunAtLoad` + `KeepAlive`, `mise`·`~/go/bin`·Homebrew `PATH` 포함)를 등록하고 `tailscale funnel --bg --https=<funnel_port> <listen_port>`까지 실행합니다.
+`<TETHER_HOME>/config.yaml` 저장 후 `[Y/n]`에서 `Enter`를 누르면 로그인 자동 시작(macOS **`~/Library/LaunchAgents/xyz.rootkernel.tether.plist`** 또는 Windows UAC 불필요 작업 스케줄러 **`\RootKernel\Tether`**, 생략 시 `--no-autostart`)을 등록하고 `tailscale funnel --bg --https=<funnel_port> <listen_port>`까지 실행합니다.
 
 *(이전 버전에서 업그레이드하는 경우: 기존 `config.yaml`에 남은 `default_runtime`, `tui_session` 키는 오류 없이 무시됩니다. 기존 LaunchAgent plist `PATH`에 `~/go/bin`을 반영하려면 `tether daemon install`을 한 번 다시 실행하세요.)*
 
@@ -162,7 +172,7 @@ description: Standalone 환경에서 한국어 로컬 Git 저장소/레포, 터�
 
 ```bash
 # 대화형 초기 설정 및 재설정 마법사 (Tab 디렉터리 경로 자동 완성)
-tether init [--restart] [--no-launchd] [--no-funnel]
+tether init [--restart] [--no-autostart] [--no-launchd] [--no-funnel]
 
 # TIDE-CLI 및 TIDE-1 인트로스펙션
 tether version [--json | --contract --json]
@@ -170,7 +180,7 @@ tether doctor [--json | --contract --json]
 tether config <show | init | reset [--dry-run | --yes]> [--json]
 tether clean (--older-than <Nd> | --all) [--dry-run] [--json]
 
-# 데몬, macOS launchd 자동 시작, Funnel 포트 변경 및 OAuth 2.1 페어링
+# 데몬, 자동 시작 (macOS launchd / Windows 작업 스케줄러 \RootKernel\Tether), Funnel 포트 변경 및 OAuth 2.1
 tether daemon <run | start | stop | restart | status | install | uninstall> [--funnel-port <443|8443|10000>] [--no-funnel] [--funnel-off] [--json]
 tether oauth <init-client --redirect-uri <uri> | set-password [--password-stdin] | pair [--ttl-sec <1..600>] | status | revoke> [--json]
 

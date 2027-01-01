@@ -34,6 +34,19 @@ func encodeUTF16LEWithBOM(s string) []byte {
 	return out
 }
 
+func decodeUTF16LEWithBOM(raw []byte) string {
+	GinkgoHelper()
+	Expect(len(raw)).To(BeNumerically(">=", 2))
+	Expect(raw[0]).To(Equal(byte(0xFF)))
+	Expect(raw[1]).To(Equal(byte(0xFE)))
+	Expect((len(raw) - 2) % 2).To(Equal(0))
+	u16 := make([]uint16, (len(raw)-2)/2)
+	for i := range u16 {
+		u16[i] = binary.LittleEndian.Uint16(raw[2+2*i : 2+2*i+2])
+	}
+	return string(utf16.Decode(u16))
+}
+
 func encodeUTF16LEBOMLess(s string) []byte {
 	u16 := utf16.Encode([]rune(s))
 	out := make([]byte, len(u16)*2)
@@ -50,9 +63,10 @@ var _ = Describe("Windows Task Scheduler auto-start XML and lifecycle", func() {
 		userHome := `C:\Users\O'Connor`
 
 		xmlBytes := daemon.BuildTaskSchedulerXML(exePath, homePath, userHome, `CORP\alice`)
-		xmlStr := string(xmlBytes)
+		Expect(bytes.HasPrefix(xmlBytes, []byte{0xFF, 0xFE})).To(BeTrue())
+		xmlStr := decodeUTF16LEWithBOM(xmlBytes)
 
-		Expect(xmlStr).To(HavePrefix(`<?xml version="1.0" encoding="UTF-8"?>`))
+		Expect(xmlStr).To(HavePrefix(`<?xml version="1.0" encoding="UTF-16"?>`))
 		Expect(xmlStr).To(ContainSubstring(`<LogonTrigger>`))
 		Expect(xmlStr).To(ContainSubstring(`<Enabled>true</Enabled>`))
 		Expect(xmlStr).To(ContainSubstring(`<UserId>CORP\alice</UserId>`))
@@ -76,7 +90,9 @@ var _ = Describe("Windows Task Scheduler auto-start XML and lifecycle", func() {
 		Expect(xmlStr).To(ContainSubstring(`<Arguments>--headless &quot;C:\Program Files\Root &amp; Kernel\tether.exe&quot; daemon run --home &quot;C:\Users\O&apos;Connor\My Tether&lt;1&gt;&quot; --daemon-log</Arguments>`))
 		Expect(xmlStr).To(ContainSubstring(`<WorkingDirectory>C:\Users\O&apos;Connor\My Tether&lt;1&gt;</WorkingDirectory>`))
 
-		noUserXML := string(daemon.BuildTaskSchedulerXML(exePath, homePath, userHome, ""))
+		noUserBytes := daemon.BuildTaskSchedulerXML(exePath, homePath, userHome, "")
+		Expect(bytes.HasPrefix(noUserBytes, []byte{0xFF, 0xFE})).To(BeTrue())
+		noUserXML := decodeUTF16LEWithBOM(noUserBytes)
 		Expect(noUserXML).NotTo(ContainSubstring(`<UserId>`))
 	})
 
@@ -142,7 +158,10 @@ var _ = Describe("Windows Task Scheduler auto-start XML and lifecycle", func() {
 		Expect(calls[0].bin).To(Equal(`C:\fake\schtasks.exe`))
 		Expect(calls[0].args[:4]).To(Equal([]string{"/Create", "/TN", daemon.TaskSchedulerName, "/XML"}))
 		Expect(calls[0].args[5]).To(Equal("/F"))
-		Expect(string(capturedXMLBody)).To(ContainSubstring(filepath.Clean(home)))
+		Expect(bytes.HasPrefix(capturedXMLBody, []byte{0xFF, 0xFE})).To(BeTrue())
+		capturedXMLStr := decodeUTF16LEWithBOM(capturedXMLBody)
+		Expect(capturedXMLStr).To(HavePrefix(`<?xml version="1.0" encoding="UTF-16"?>`))
+		Expect(capturedXMLStr).To(ContainSubstring(filepath.Clean(home)))
 
 		// Temporary XML file in run/ must be cleaned up on return.
 		_, statErr := os.Lstat(capturedXMLPath)
@@ -167,13 +186,13 @@ var _ = Describe("Windows Task Scheduler auto-start XML and lifecycle", func() {
 		Expect(err).NotTo(HaveOccurred())
 		Expect(unResOther.Removed).To(BeFalse())
 		Expect(unResOther.ErrorCode).To(Equal("TASKSCHEDULER_UNINSTALL_FAILED"))
+		Expect(daemon.AutoStartUninstalledMessage(unResOther)).To(Equal("no matching Task Scheduler task " + daemon.TaskSchedulerName + " removed for this home\n"))
 		Expect(calls).To(HaveLen(1))
 		Expect(calls[0].args).To(Equal([]string{"/Query", "/TN", daemon.TaskSchedulerName, "/XML"}))
 
 		// Uninstall matching home (even when schtasks /Query returns UTF-16 LE BOM XML with encoding="UTF-16" and uppercased home path) deletes task cleanly.
 		calls = nil
-		utf16Text := strings.Replace(string(capturedXMLBody), `encoding="UTF-8"`, `encoding="UTF-16"`, 1)
-		utf16Text = strings.ReplaceAll(utf16Text, filepath.Clean(home), strings.ToUpper(filepath.Clean(home)))
+		utf16Text := strings.ReplaceAll(capturedXMLStr, filepath.Clean(home), strings.ToUpper(filepath.Clean(home)))
 		utf16XML := encodeUTF16LEWithBOM(utf16Text)
 		matchRunner := func(_ context.Context, bin string, args []string, _ []string) ([]byte, []byte, error) {
 			calls = append(calls, schCall{bin: bin, args: append([]string{}, args...)})
@@ -206,9 +225,10 @@ var _ = Describe("Windows Task Scheduler auto-start XML and lifecycle", func() {
 		}
 		uhFn := func() (string, error) { return GinkgoT().TempDir(), nil }
 
-		// 1. Apostrophe path with literal ' (not &apos;) in Task Scheduler XML matches cleanly.
+		// 1. Apostrophe path with literal ' (not &apos;) in UTF-8 Task Scheduler XML matches cleanly.
 		aposHome := `C:\Users\O'Connor\.root-kernel\tether`
-		aposXML := strings.ReplaceAll(string(daemon.BuildTaskSchedulerXML(`C:\Program Files\Tether\tether.exe`, aposHome, `C:\Users\O'Connor`, "")), "&apos;", "'")
+		aposXMLStr := strings.Replace(decodeUTF16LEWithBOM(daemon.BuildTaskSchedulerXML(`C:\Program Files\Tether\tether.exe`, aposHome, `C:\Users\O'Connor`, "")), `encoding="UTF-16"`, `encoding="UTF-8"`, 1)
+		aposXML := strings.ReplaceAll(aposXMLStr, "&apos;", "'")
 		var deletedApos bool
 		aposRunner := func(_ context.Context, _ string, args []string, _ []string) ([]byte, []byte, error) {
 			if len(args) > 0 && args[0] == "/Query" {
@@ -227,7 +247,7 @@ var _ = Describe("Windows Task Scheduler auto-start XML and lifecycle", func() {
 
 		// 2. Non-ASCII Korean UTF-16LE (both BOM and BOM-less) matches cleanly.
 		krHome := `C:\Users\홍길동\.root-kernel\tether`
-		krXMLStr := strings.Replace(string(daemon.BuildTaskSchedulerXML(`C:\Users\홍길동\bin\tether.exe`, krHome, `C:\Users\홍길동`, "")), `encoding="UTF-8"`, `encoding="UTF-16"`, 1)
+		krXMLStr := decodeUTF16LEWithBOM(daemon.BuildTaskSchedulerXML(`C:\Users\홍길동\bin\tether.exe`, krHome, `C:\Users\홍길동`, ""))
 		for _, encoded := range [][]byte{encodeUTF16LEWithBOM(krXMLStr), encodeUTF16LEBOMLess(krXMLStr)} {
 			deleted := false
 			krRunner := func(_ context.Context, _ string, args []string, _ []string) ([]byte, []byte, error) {
@@ -334,6 +354,7 @@ var _ = Describe("Windows Task Scheduler auto-start XML and lifecycle", func() {
 				callCtx = context.Background()
 			}
 			var csvCalled bool
+			var deleteCalled bool
 			fcRunner := func(_ context.Context, _ string, args []string, _ []string) ([]byte, []byte, error) {
 				if len(args) >= 4 && args[0] == "/Query" && args[1] == "/TN" {
 					return tc.stdout, tc.stderr, tc.err
@@ -342,11 +363,15 @@ var _ = Describe("Windows Task Scheduler auto-start XML and lifecycle", func() {
 					csvCalled = true
 					return tc.csvOut, nil, tc.csvErr
 				}
+				if len(args) > 0 && args[0] == "/Delete" {
+					deleteCalled = true
+				}
 				return nil, nil, errors.New("should not delete on query error")
 			}
 			fcRes, fcErr := daemon.UninstallAutoStart(callCtx, aposHome, "0.1.1", getenv, uhFn, fcRunner)
 			Expect(fcErr).To(HaveOccurred(), "expected fail-closed error for %s", tc.name)
 			Expect(fcRes.Removed).To(BeFalse(), "expected Removed=false for %s", tc.name)
+			Expect(deleteCalled).To(BeFalse(), "expected no /Delete call for %s", tc.name)
 			if tc.forbidCSVCall {
 				Expect(csvCalled).To(BeFalse(), "expected no CSV fallback call for %s", tc.name)
 			}
@@ -463,6 +488,7 @@ var _ = Describe("Windows Task Scheduler auto-start XML and lifecycle", func() {
 		// 4. Malformed (non-hex) and truncated (8-char) home_sha256 markers fail closed even when WorkingDirectory/Arguments match.
 		ibrahimSum := sha256.Sum256([]byte(strings.ToLower(filepath.Clean(ibrahimHome2))))
 		ibrahimHash := hex.EncodeToString(ibrahimSum[:8])
+		ibrahimXML2Str := decodeUTF16LEWithBOM(ibrahimXML2)
 		for _, tc := range []struct {
 			name    string
 			badHash string
@@ -470,15 +496,22 @@ var _ = Describe("Windows Task Scheduler auto-start XML and lifecycle", func() {
 			{name: "malformed home_sha256: xyz", badHash: "xyz"},
 			{name: "truncated 8-char home_sha256: 01234567", badHash: "01234567"},
 		} {
-			badXML := bytes.ReplaceAll(ibrahimXML2, []byte("home_sha256: "+ibrahimHash), []byte("home_sha256: "+tc.badHash))
+			badXMLStr := strings.ReplaceAll(ibrahimXML2Str, "home_sha256: "+ibrahimHash, "home_sha256: "+tc.badHash)
+			Expect(badXMLStr).NotTo(Equal(ibrahimXML2Str))
+			badXML := encodeUTF16LEWithBOM(badXMLStr)
+			var deleteCalled bool
 			badRes, badErr := daemon.UninstallAutoStart(context.Background(), ibrahimHome2, "0.1.1", getenv, uhFn, func(_ context.Context, _ string, args []string, _ []string) ([]byte, []byte, error) {
 				if len(args) > 0 && args[0] == "/Query" {
 					return badXML, nil, nil
+				}
+				if len(args) > 0 && args[0] == "/Delete" {
+					deleteCalled = true
 				}
 				return nil, nil, errors.New("should not delete on malformed home_sha256")
 			})
 			Expect(badErr).To(HaveOccurred(), "expected fail-closed error for %s", tc.name)
 			Expect(badRes.Removed).To(BeFalse(), "expected Removed=false for %s", tc.name)
+			Expect(deleteCalled).To(BeFalse(), "expected no /Delete call for %s", tc.name)
 		}
 	})
 
@@ -493,11 +526,12 @@ var _ = Describe("Windows Task Scheduler auto-start XML and lifecycle", func() {
 
 		krHome := `C:\Users\홍길동\.root-kernel\tether`
 		otherHome := `C:\Users\김철수\.root-kernel\tether`
-		baseXML := daemon.BuildTaskSchedulerXML(`C:\Users\홍길동\bin\tether.exe`, krHome, `C:\Users\홍길동`, "")
+		baseUTF8XML := []byte(strings.Replace(decodeUTF16LEWithBOM(daemon.BuildTaskSchedulerXML(`C:\Users\홍길동\bin\tether.exe`, krHome, `C:\Users\홍길동`, "")), `encoding="UTF-16"`, `encoding="UTF-8"`, 1))
 
 		// 1. CP949 raw invalid-UTF-8 bytes (0xC8 0xAB 0xB1 0xE6 0xB5 0xBF for 홍길동) in <Description>/<WorkingDirectory> alongside ASCII home_sha256.
 		cp949Name := []byte{0xC8, 0xAB, 0xB1, 0xE6, 0xB5, 0xBF}
-		cp949XML := bytes.ReplaceAll(baseXML, []byte("홍길동"), cp949Name)
+		cp949XML := bytes.ReplaceAll(baseUTF8XML, []byte("홍길동"), cp949Name)
+		Expect(cp949XML).NotTo(Equal(baseUTF8XML))
 
 		deletedOwn := false
 		ownCP949Runner := func(_ context.Context, _ string, args []string, _ []string) ([]byte, []byte, error) {
@@ -526,7 +560,8 @@ var _ = Describe("Windows Task Scheduler auto-start XML and lifecycle", func() {
 		Expect(resOther.Removed).To(BeFalse())
 
 		// 2. ?-substituted non-ASCII path with matching home_sha256 matches own home cleanly.
-		qXML := bytes.ReplaceAll(baseXML, []byte("홍길동"), []byte("???"))
+		qXML := bytes.ReplaceAll(baseUTF8XML, []byte("홍길동"), []byte("???"))
+		Expect(qXML).NotTo(Equal(baseUTF8XML))
 		deletedQ := false
 		qRunner := func(_ context.Context, _ string, args []string, _ []string) ([]byte, []byte, error) {
 			if len(args) > 0 && args[0] == "/Query" {
@@ -547,14 +582,20 @@ var _ = Describe("Windows Task Scheduler auto-start XML and lifecycle", func() {
 		krSum := sha256.Sum256([]byte(strings.ToLower(filepath.Clean(krHome))))
 		krHash := hex.EncodeToString(krSum[:8])
 		legacyCP949XML := bytes.ReplaceAll(cp949XML, []byte(", home_sha256: "+krHash), nil)
+		Expect(legacyCP949XML).NotTo(Equal(cp949XML))
+		var legacyDeleteCalled bool
 		legacyRunner := func(_ context.Context, _ string, args []string, _ []string) ([]byte, []byte, error) {
 			if len(args) > 0 && args[0] == "/Query" {
 				return legacyCP949XML, nil, nil
+			}
+			if len(args) > 0 && args[0] == "/Delete" {
+				legacyDeleteCalled = true
 			}
 			return nil, nil, errors.New("should not delete on legacy non-UTF-8 parse error")
 		}
 		resLegacy, legacyErr := daemon.UninstallAutoStart(context.Background(), krHome, "0.1.1", getenv, uhFn, legacyRunner)
 		Expect(legacyErr).To(HaveOccurred())
 		Expect(resLegacy.Removed).To(BeFalse())
+		Expect(legacyDeleteCalled).To(BeFalse())
 	})
 })

@@ -306,23 +306,47 @@ func waitNamedPipe(pipeName *uint16, timeoutMs uint32) error {
 	return nil
 }
 
-func currentUserAndSystemSIDs() (*windows.SID, *windows.SID, error) {
+func currentUserSystemAndAdminsSIDs() (*windows.SID, *windows.SID, *windows.SID, error) {
 	tu, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
-		return nil, nil, fmt.Errorf("get current process token user: %w", err)
+		return nil, nil, nil, fmt.Errorf("get current process token user: %w", err)
 	}
 	if tu == nil || tu.User.Sid == nil {
-		return nil, nil, errors.New("current process token returned nil user SID")
+		return nil, nil, nil, errors.New("current process token returned nil user SID")
 	}
 	sysSID, err := windows.CreateWellKnownSid(windows.WinLocalSystemSid)
 	if err != nil {
-		return nil, nil, fmt.Errorf("create SYSTEM well-known SID: %w", err)
+		return nil, nil, nil, fmt.Errorf("create SYSTEM well-known SID: %w", err)
 	}
-	return tu.User.Sid, sysSID, nil
+	adminSID, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("create BUILTIN\\Administrators well-known SID: %w", err)
+	}
+	return tu.User.Sid, sysSID, adminSID, nil
+}
+
+// VerifyExternalPipeOwnerSID verifies that an external herdr-core or airlock Named Pipe's owner SID
+// matches the current user, Local SYSTEM, or BUILTIN\Administrators (non-admin processes cannot
+// squat a pipe owned by BUILTIN\Administrators; live hc 0.1.23 pipes created under an elevated
+// Administrator token are owned by S-1-5-32-544).
+func VerifyExternalPipeOwnerSID(owner, currentUser, system, admins *windows.SID) error {
+	if owner == nil || !owner.IsValid() {
+		return errors.New("named pipe owner SID is nil or invalid")
+	}
+	if currentUser != nil && currentUser.IsValid() && owner.Equals(currentUser) {
+		return nil
+	}
+	if system != nil && system.IsValid() && owner.Equals(system) {
+		return nil
+	}
+	if admins != nil && admins.IsValid() && owner.Equals(admins) {
+		return nil
+	}
+	return fmt.Errorf("named pipe owner SID %s does not match current user, SYSTEM, or BUILTIN\\Administrators", owner.String())
 }
 
 func verifyConnectedPipeOwner(h windows.Handle) error {
-	userSID, systemSID, err := currentUserAndSystemSIDs()
+	userSID, systemSID, adminSID, err := currentUserSystemAndAdminsSIDs()
 	if err != nil {
 		return err
 	}
@@ -339,13 +363,7 @@ func verifyConnectedPipeOwner(h windows.Handle) error {
 	if err != nil {
 		return fmt.Errorf("extract named pipe owner SID: %w", err)
 	}
-	if ownerSID == nil || !ownerSID.IsValid() {
-		return errors.New("named pipe owner SID is nil or invalid")
-	}
-	if ownerSID.Equals(userSID) || ownerSID.Equals(systemSID) {
-		return nil
-	}
-	return fmt.Errorf("named pipe owner SID %s does not match current user or SYSTEM", ownerSID.String())
+	return VerifyExternalPipeOwnerSID(ownerSID, userSID, systemSID, adminSID)
 }
 
 type namedPipeClientConn struct {

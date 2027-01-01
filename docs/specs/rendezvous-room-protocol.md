@@ -2,7 +2,7 @@
 
 *(Implemented `v0.1.1` normative contract across `internal/room` and `internal/cli`.)*
 
-`internal/room` provides an in-daemon Go channel-backed **Rendezvous debate broker** shared identically between Remote MCP (`room_turn`, `room_wait` for Gemini Web/Desktop/Mobile sessions) and local `0600` UDS CLI (`tether room open|turn|wait|read|list|close` for host-resident coding agents via `$use-tether`).
+`internal/room` provides an in-daemon Go channel-backed **Rendezvous debate broker** shared identically between Remote MCP (`room_turn`, `room_wait` for Gemini Web/Desktop/Mobile sessions) and local host IPC CLI (`tether room open|turn|wait|read|list|close` over `0600` UDS on macOS or Protected SDDL Named Pipe `\\.\pipe\tether-<hash16>` on Windows for host-resident coding agents via `$use-tether`).
 
 ## 1. Room Model and State Machine
 
@@ -32,7 +32,7 @@ Cloud MCP clients and HTTPS reverse tunnels drop idle HTTP requests around 30–
 
 ## 3. Local UDS CLI Parity (`tether room`)
 
-Host coding agents (`agy`, Claude Code, Codex, ZCode) running in `herdr` panes invoke the exact same broker over `<TETHER_HOME>/run/tether.sock` (`0600` UDS, zero OAuth needed locally):
+Host coding agents (`agy`, Claude Code, Codex, ZCode) running in `herdr` panes invoke the exact same broker over local host IPC (`<TETHER_HOME>/run/tether.sock` `0600` UDS on macOS, or owner-SID verified Named Pipe `\\.\pipe\tether-<hash16>` on Windows — zero OAuth needed locally):
 
 ```bash
 tether room open --room <slug> [--max-rounds 4] [--topic "..."] [--json]

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -33,7 +34,11 @@ var _ = BeforeSuite(func() {
 	suiteBinDir, err = os.MkdirTemp(config.ShortTempDir(), "tt-intbin-*")
 	Expect(err).NotTo(HaveOccurred())
 
-	fakeHCBin = filepath.Join(suiteBinDir, "fake-hc")
+	fakeHCName := "fake-hc"
+	if runtime.GOOS == "windows" {
+		fakeHCName = "fake-hc.exe"
+	}
+	fakeHCBin = filepath.Join(suiteBinDir, fakeHCName)
 
 	cmd := exec.Command("go", "build", "-trimpath", "-o", fakeHCBin, "./fakebins/hc")
 	out, buildErr := cmd.CombinedOutput()

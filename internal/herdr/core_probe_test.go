@@ -148,19 +148,24 @@ var _ = Describe("Non-starting AF_UNIX herdr-core readiness probe", func() {
 		startMockCoreSocket(realSock, validMockCoreHandler)
 
 		linkSock := filepath.Join(dir, "link.sock")
-		Expect(os.Symlink(realSock, linkSock)).To(Succeed())
-		res := herdr.ProbeCoreReadiness(context.Background(), "", func(k string) string {
-			if k == "HC_SOCKET" {
-				return linkSock
-			}
-			return ""
-		})
-		Expect(res.Reachable).To(BeFalse())
-		Expect(res.Error).To(ContainSubstring("symlink"))
+		symErr := os.Symlink(realSock, linkSock)
+		if runtime.GOOS != "windows" {
+			Expect(symErr).NotTo(HaveOccurred())
+		}
+		if symErr == nil {
+			res := herdr.ProbeCoreReadiness(context.Background(), "", func(k string) string {
+				if k == "HC_SOCKET" {
+					return linkSock
+				}
+				return ""
+			})
+			Expect(res.Reachable).To(BeFalse())
+			Expect(res.Error).To(ContainSubstring("symlink"))
+		}
 
 		regular := filepath.Join(dir, "not-a-sock")
 		Expect(os.WriteFile(regular, []byte("x"), 0o600)).To(Succeed())
-		res = herdr.ProbeCoreReadiness(context.Background(), "", func(k string) string {
+		res := herdr.ProbeCoreReadiness(context.Background(), "", func(k string) string {
 			if k == "HC_SOCKET" {
 				return regular
 			}

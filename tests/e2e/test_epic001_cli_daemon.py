@@ -6,7 +6,10 @@ import json
 import os
 import stat
 import subprocess
+import sys
 from pathlib import Path
+
+from _support import NEUTRAL_CWD
 
 
 def _run_tether(
@@ -26,7 +29,7 @@ def _run_tether(
         env.update(extra_env)
     return subprocess.run(
         [str(binary), *args],
-        cwd=cwd or Path("/tmp"),
+        cwd=cwd or NEUTRAL_CWD,
         env=env,
         capture_output=True,
         text=True,
@@ -46,7 +49,7 @@ def test_tide_contract_doctor_config_and_clean_e2e(
             tether_bin,
             ["version", "--contract", "--json"],
             locked / "home",
-            cwd=Path("/tmp"),
+            cwd=NEUTRAL_CWD,
             extra_env={
                 "HOME": str(locked / "u"),
                 "ROOT_KERNEL_HOME": str(locked / "rk"),
@@ -123,9 +126,11 @@ def test_tide_contract_doctor_config_and_clean_e2e(
     # 3. `tether config init`, duplicate rejection, and `0700`/`0600` file modes.
     init_ok = _run_tether(tether_bin, ["config", "init", "--json"], short_tether_home)
     assert init_ok.returncode == 0
-    assert stat.S_IMODE(short_tether_home.lstat().st_mode) == 0o700
     cfg_file = short_tether_home / "config.yaml"
-    assert stat.S_IMODE(cfg_file.lstat().st_mode) == 0o600
+    assert cfg_file.is_file()
+    if sys.platform != "win32":
+        assert stat.S_IMODE(short_tether_home.lstat().st_mode) == 0o700
+        assert stat.S_IMODE(cfg_file.lstat().st_mode) == 0o600
 
     init_dup = _run_tether(tether_bin, ["config", "init", "--json"], short_tether_home)
     assert init_dup.returncode == 2
@@ -182,13 +187,22 @@ def test_background_daemon_start_status_restart_stop_and_clean(
 
     # Verify stopped state and run global clean preserving config.yaml and oauth/.
     _run_tether(tether_bin, ["config", "init", "--json"], short_tether_home)
-    oauth_dir = short_tether_home / "oauth"
-    oauth_dir.mkdir(mode=0o700, exist_ok=True)
-    client_file = oauth_dir / "client.json"
-    client_file.write_text('{"client_id":"keep"}\n', encoding="utf-8")
-    client_file.chmod(0o600)
+    init_client = _run_tether(
+        tether_bin,
+        [
+            "oauth",
+            "init-client",
+            "--redirect-uri",
+            "http://127.0.0.1:59123/cb",
+            "--json",
+        ],
+        short_tether_home,
+    )
+    assert init_client.returncode == 0, init_client.stderr
+    client_file = short_tether_home / "oauth" / "client.json"
+    assert client_file.is_file()
 
     clean_res = _run_tether(tether_bin, ["clean", "--all", "--json"], short_tether_home)
-    assert clean_res.returncode == 0
+    assert clean_res.returncode == 0, clean_res.stderr
     assert (short_tether_home / "config.yaml").is_file()
     assert client_file.is_file()

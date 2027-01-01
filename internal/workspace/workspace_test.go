@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -137,17 +138,22 @@ var _ = Describe("Two-tier workspace containment, task-commit guard, and Aquariu
 		assertDomainErrCode(err, "WORKSPACE_OUTSIDE_ROOTS")
 
 		escapeLink := filepath.Join(repoTether, "escape.txt")
-		Expect(os.Symlink(outsideSecret, escapeLink)).To(Succeed())
-		_, err = mgr.FSRead(ctx, workspace.FSReadInput{Workspace: "tether", RelPath: "escape.txt"})
-		assertDomainErrCode(err, "WORKSPACE_OUTSIDE_ROOTS")
+		symErr := os.Symlink(outsideSecret, escapeLink)
+		if runtime.GOOS != "windows" {
+			Expect(symErr).NotTo(HaveOccurred())
+		}
+		if symErr == nil {
+			_, err = mgr.FSRead(ctx, workspace.FSReadInput{Workspace: "tether", RelPath: "escape.txt"})
+			assertDomainErrCode(err, "WORKSPACE_OUTSIDE_ROOTS")
 
-		_, err = mgr.FSEdit(ctx, workspace.FSEditInput{
-			Workspace:   "tether",
-			RelPath:     "escape.txt",
-			Target:      "top-secret",
-			Replacement: "pwned",
-		})
-		assertDomainErrCode(err, "WORKSPACE_OUTSIDE_ROOTS")
+			_, err = mgr.FSEdit(ctx, workspace.FSEditInput{
+				Workspace:   "tether",
+				RelPath:     "escape.txt",
+				Target:      "top-secret",
+				Replacement: "pwned",
+			})
+			assertDomainErrCode(err, "WORKSPACE_OUTSIDE_ROOTS")
+		}
 	})
 
 	It("enforces the roadmap task-commit guard and loads live Aquarium skills in-memory", func() {
@@ -173,14 +179,21 @@ var _ = Describe("Two-tier workspace containment, task-commit guard, and Aquariu
 		Expect(os.WriteFile(filepath.Join(sharedRefDir, "shared-rules.md"), []byte("# Shared Rules\n"), 0o644)).To(Succeed())
 		outsideFile := filepath.Join(sandbox, "secret.md")
 		_ = os.WriteFile(outsideFile, []byte("secret"), 0o600)
-		_ = os.Symlink(outsideFile, filepath.Join(taskCommitDir, "escape.md"))
+		escapeRefErr := os.Symlink(outsideFile, filepath.Join(taskCommitDir, "escape.md"))
+		if runtime.GOOS != "windows" {
+			Expect(escapeRefErr).NotTo(HaveOccurred())
+		}
 
+		mockUserHome := "/Users/tester"
+		if runtime.GOOS == "windows" {
+			mockUserHome = `C:\Users\tester`
+		}
 		mgr := workspace.NewManager(func() (config.Config, error) {
 			cfg := config.Default()
 			cfg.WorkspaceRoots = wsRoot
 			cfg.AquariumPluginRoot = aqRoot
 			return cfg, nil
-		}, nil, func() (string, error) { return "/Users/tester", nil })
+		}, nil, func() (string, error) { return mockUserHome, nil })
 		mgr.SetDirtyProbe(func(context.Context, string) bool {
 			Fail("dirtyProbe must not execute during TermExec or AquariumLoad")
 			return false
@@ -195,7 +208,11 @@ var _ = Describe("Two-tier workspace containment, task-commit guard, and Aquariu
 		_, err := mgr.TermExec(ctx, workspace.TermExecInput{Workspace: "roadmap-app", Command: `echo "git commit test"`})
 		Expect(err).NotTo(HaveOccurred())
 		envStr := strings.Join(lastReq.Env, "\n")
-		Expect(envStr).To(ContainSubstring("/Users/tester/.local/share/mise/shims:/Users/tester/.local/bin:/Users/tester/go/bin:/opt/homebrew/bin"))
+		if runtime.GOOS != "windows" {
+			Expect(envStr).To(ContainSubstring("/Users/tester/.local/share/mise/shims:/Users/tester/.local/bin:/Users/tester/go/bin:/opt/homebrew/bin"))
+		} else {
+			Expect(strings.ToLower(envStr)).To(ContainSubstring(`c:\users\tester\.local\bin;c:\users\tester\go\bin`))
+		}
 
 		for _, blockedCmd := range []string{
 			`git commit -m "wip"`,
@@ -217,6 +234,9 @@ var _ = Describe("Two-tier workspace containment, task-commit guard, and Aquariu
 		assertDomainErrCode(err, "COMMIT_GATE_DENIED")
 
 		compliantCmd := "git commit -F - << 'EOF'\n[FEAT] Add compliant roadmap feature\n\nAquarium-Workflow: aquarium:task-commit\nAquarium-Epic: EPIC-003\nAquarium-Task: TASK-008\nEOF"
+		if runtime.GOOS == "windows" {
+			compliantCmd = "@'\n[FEAT] Add compliant roadmap feature\n\nAquarium-Workflow: aquarium:task-commit\nAquarium-Epic: EPIC-003\nAquarium-Task: TASK-008\n'@ | git commit -F -"
+		}
 		_, err = mgr.TermExec(ctx, workspace.TermExecInput{
 			Workspace:       "roadmap-app",
 			AllowTaskCommit: true,
@@ -264,8 +284,10 @@ var _ = Describe("Two-tier workspace containment, task-commit guard, and Aquariu
 		_, err = mgr.AquariumLoad(ctx, workspace.AquariumLoadInput{Skill: "task-commit", RefPath: "references/../SKILL.md"})
 		assertDomainErrCode(err, "AQUARIUM_INVALID_REF_PATH")
 
-		_, err = mgr.AquariumLoad(ctx, workspace.AquariumLoadInput{Skill: "task-commit", RefPath: "references/escape.md"})
-		assertDomainErrCode(err, "AQUARIUM_UNSAFE_PATH")
+		if escapeRefErr == nil {
+			_, err = mgr.AquariumLoad(ctx, workspace.AquariumLoadInput{Skill: "task-commit", RefPath: "references/escape.md"})
+			assertDomainErrCode(err, "AQUARIUM_UNSAFE_PATH")
+		}
 
 		_, err = mgr.AquariumLoad(ctx, workspace.AquariumLoadInput{Skill: "$aquarium:task-commit", RefPath: "references/missing.md"})
 		assertDomainErrCode(err, "AQUARIUM_REF_NOT_FOUND")

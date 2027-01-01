@@ -8,10 +8,12 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 from pathlib import Path
 from typing import Any
 
-from _support import REPO_ROOT, compute_tide_tree_digest
+import pytest
+from _support import NEUTRAL_CWD, REPO_ROOT, compute_tide_tree_digest
 
 LINK_CHECKER = REPO_ROOT / "scripts" / "check_markdown_links.py"
 RELEASE_PREFLIGHT = REPO_ROOT / "scripts" / "release_preflight.py"
@@ -310,21 +312,23 @@ def validate_gaori_tester_yaml(path: Path) -> list[str]:
 
 
 def test_live_makefile_and_gaori_v2_structural_conformance(tmp_path: Path) -> None:
-    assert validate_make_plan(REPO_ROOT / "Makefile") == []
+    if sys.platform != "win32":
+        assert validate_make_plan(REPO_ROOT / "Makefile") == []
 
-    fake_bin = tmp_path / "sealed-tether"
-    fake_bin.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-    fake_bin.chmod(0o755)
-    assert (
-        validate_make_plan(
-            REPO_ROOT / "Makefile",
-            extra_env={"TETHER_TEST_INSTALLED_BINARY": str(fake_bin)},
+        fake_bin = tmp_path / "sealed-tether"
+        fake_bin.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        fake_bin.chmod(0o755)
+        assert (
+            validate_make_plan(
+                REPO_ROOT / "Makefile",
+                extra_env={"TETHER_TEST_INSTALLED_BINARY": str(fake_bin)},
+            )
+            == []
         )
-        == []
-    )
     assert validate_gaori_tester_yaml(REPO_ROOT / ".gaori" / "tester.yaml") == []
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="GNU make plan check is POSIX-only")
 def test_negative_sentinel_makefile_mutations_fail_closed(tmp_path: Path) -> None:
     base_makefile = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
 
@@ -435,7 +439,7 @@ def test_negative_sentinel_skill_digest_release_preflight_and_packaging(
     # 1. Negative sentinel on paired skill digest parity: 1-byte mutation fails closed.
     contract_proc = subprocess.run(
         [str(tether_bin), "version", "--contract", "--json"],
-        cwd=Path("/tmp"),
+        cwd=NEUTRAL_CWD,
         capture_output=True,
         text=True,
         check=False,
@@ -574,8 +578,21 @@ def test_negative_sentinel_skill_digest_release_preflight_and_packaging(
     assert dirty.returncode == 1
     assert "not clean" in dirty.stderr
 
-    # 3. Verify release packaging into an isolated out-of-worktree RELEASE_DIR produces archive + SHA256SUMS.
+    # 3. Verify multi-target release packaging into an isolated out-of-worktree RELEASE_DIR prunes
+    #    stale prior-version / partial-run SHA256SUMS rows, produces darwin .tar.gz with normalized
+    #    uid/gid/uname/gname, emits windows .zip/.exe artifacts, and writes a consolidated 6-line
+    #    sorted SHA256SUMS.
     out_release_dir = tmp_path / "release-out"
+    out_release_dir.mkdir(parents=True, exist_ok=True)
+    (out_release_dir / "SHA256SUMS").write_text(
+        "0" * 64
+        + "  tether-v0.1.0-darwin-arm64\n"
+        + "1" * 64
+        + "  tether-v0.1.0-darwin-arm64.tar.gz\n"
+        + "2" * 64
+        + "  tether-v0.1.1-windows-amd64.zip\n",
+        encoding="utf-8",
+    )
     pkg_proc = subprocess.run(
         [
             sys.executable,
@@ -586,11 +603,47 @@ def test_negative_sentinel_skill_digest_release_preflight_and_packaging(
             str(REPO_ROOT),
             "--release-dir",
             str(out_release_dir),
+            "--targets",
+            "darwin/arm64,windows/arm64,windows/amd64",
         ],
         capture_output=True,
         text=True,
         check=False,
     )
     assert pkg_proc.returncode == 0, pkg_proc.stderr
-    assert (out_release_dir / "tether-v0.1.1-darwin-arm64.tar.gz").is_file()
-    assert (out_release_dir / "SHA256SUMS").is_file()
+    expected_files = [
+        "tether-v0.1.1-darwin-arm64",
+        "tether-v0.1.1-darwin-arm64.tar.gz",
+        "tether-v0.1.1-windows-amd64.exe",
+        "tether-v0.1.1-windows-amd64.zip",
+        "tether-v0.1.1-windows-arm64.exe",
+        "tether-v0.1.1-windows-arm64.zip",
+    ]
+    for fname in expected_files:
+        assert (out_release_dir / fname).is_file(), (
+            f"missing packaged artifact: {fname}"
+        )
+    sums_path = out_release_dir / "SHA256SUMS"
+    assert sums_path.is_file()
+    sums_lines = [
+        ln for ln in sums_path.read_text(encoding="utf-8").splitlines() if ln.strip()
+    ]
+    assert len(sums_lines) == 6
+    assert not any("v0.1.0" in ln for ln in sums_lines)
+    recorded_names = [ln.split("  ", 1)[1] for ln in sums_lines]
+    assert recorded_names == sorted(expected_files)
+
+    with tarfile.open(
+        out_release_dir / "tether-v0.1.1-darwin-arm64.tar.gz", "r:gz"
+    ) as tf:
+        members = tf.getmembers()
+        assert members, "expected non-empty darwin .tar.gz release archive"
+        for member in members:
+            assert member.uid == 0, f"non-zero uid {member.uid} on {member.name}"
+            assert member.gid == 0, f"non-zero gid {member.gid} on {member.name}"
+            assert member.uname == "", (
+                f"non-empty uname {member.uname!r} on {member.name}"
+            )
+            assert member.gname == "", (
+                f"non-empty gname {member.gname!r} on {member.name}"
+            )

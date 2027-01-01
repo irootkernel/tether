@@ -240,7 +240,7 @@ var _ = Describe("TIDE-CLI version, doctor, config, clean, daemon, OAuth, and ro
 		Expect(errBuf.Len()).To(Equal(0))
 
 		badContent := []byte("listen_addr: \"0.0.0.0:47502\"\n")
-		Expect(os.WriteFile(cfgPath, badContent, 0o600)).To(Succeed())
+		Expect(config.WriteFileAtomic0600(cfgPath, badContent)).To(Succeed())
 		out.Reset()
 		errBuf.Reset()
 		Expect(cli.RunWithEnv([]string{"config", "show", "--json"}, &out, &errBuf, getenv, nil)).To(Equal(1))

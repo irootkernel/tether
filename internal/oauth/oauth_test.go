@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -179,7 +180,11 @@ var _ = Describe("Closed-by-default OAuth 2.1 PKCE S256, stable refresh tokens, 
 		auditPath := config.AuditLogPath(home)
 		auditInfo, err := os.Lstat(auditPath)
 		Expect(err).NotTo(HaveOccurred())
-		Expect(auditInfo.Mode().Perm()).To(Equal(os.FileMode(0o600)))
+		if runtime.GOOS != "windows" {
+			Expect(auditInfo.Mode().Perm()).To(Equal(os.FileMode(0o600)))
+		} else {
+			Expect(config.VerifySecretFileReadOnly(auditPath)).To(Succeed())
+		}
 		auditRaw, err := os.ReadFile(auditPath)
 		Expect(err).NotTo(HaveOccurred())
 		for _, secret := range []string{initRes.ClientSecret, pair2.PairingCode, authCode, tokResp.AccessToken, tokResp.RefreshToken, verifier} {

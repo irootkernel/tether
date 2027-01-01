@@ -10,12 +10,13 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import urllib.parse
 import urllib.request
 from pathlib import Path
 
 import pytest
-from _support import REPO_ROOT, compute_tide_tree_digest
+from _support import NEUTRAL_CWD, REPO_ROOT, compute_tide_tree_digest
 
 
 def test_zero_access_contract_and_skill_digest_recomputation(
@@ -29,7 +30,7 @@ def test_zero_access_contract_and_skill_digest_recomputation(
     )
     proc = subprocess.run(
         [str(tether_bin), "version", "--contract", "--json"],
-        cwd=Path("/tmp"),
+        cwd=NEUTRAL_CWD,
         env=env,
         capture_output=True,
         text=True,
@@ -102,7 +103,7 @@ def test_zero_write_stopped_doctor_and_config_show_conformance(
 
     doc_proc = subprocess.run(
         [str(tether_bin), "doctor", "--contract", "--json"],
-        cwd=Path("/tmp"),
+        cwd=NEUTRAL_CWD,
         env=env,
         capture_output=True,
         text=True,
@@ -117,7 +118,7 @@ def test_zero_write_stopped_doctor_and_config_show_conformance(
 
     cfg_proc = subprocess.run(
         [str(tether_bin), "config", "show", "--json"],
-        cwd=Path("/tmp"),
+        cwd=NEUTRAL_CWD,
         env=env,
         capture_output=True,
         text=True,
@@ -158,14 +159,16 @@ def test_system_tide_cli_conformance(tether_bin: Path, tmp_path: Path) -> None:
     dir_target = tmp_path / "tide-dir"
     dir_target.mkdir()
 
-    for bad_env in (
+    bad_envs: list[dict[str, str]] = [
         {"TETHER_TIDE_BIN": ""},
         {"TETHER_TIDE_BIN": "   "},
         {"TETHER_TIDE_BIN": str(tmp_path / "missing-tide-bin")},
-        {"TETHER_TIDE_BIN": str(non_exec)},
         {"TETHER_TIDE_BIN": str(dir_target)},
         {"TETHER_TIDE_BIN": "definitely-missing-tide-cmd", "PATH": str(tmp_path)},
-    ):
+    ]
+    if sys.platform != "win32":
+        bad_envs.append({"TETHER_TIDE_BIN": str(non_exec)})
+    for bad_env in bad_envs:
         with pytest.raises(AssertionError, match="TETHER_TIDE_BIN"):
             _resolve_tide_validator_bin(bad_env)
 
@@ -177,8 +180,14 @@ def test_system_tide_cli_conformance(tether_bin: Path, tmp_path: Path) -> None:
     ) == str(override_bin.resolve())
 
     env = os.environ.copy()
+    if (
+        sys.platform == "win32"
+        and "TETHER_TIDE_BIN" not in env
+        and shutil.which("tide", path=env.get("PATH")) is None
+    ):
+        pytest.skip("system tide validator binary is not installed on Windows")
     tide_bin = _resolve_tide_validator_bin(env)
-    env["TMPDIR"] = "/tmp"
+    env["TMPDIR"] = str(NEUTRAL_CWD)
     proc = subprocess.run(
         [
             tide_bin,
@@ -223,7 +232,7 @@ def test_sealed_binary_webcrypto_oauth_challenge_and_aquarium_bridge(
 
     init_cfg = subprocess.run(
         [str(tether_bin), "config", "init", "--json"],
-        cwd=Path("/tmp"),
+        cwd=NEUTRAL_CWD,
         env=env,
         capture_output=True,
         text=True,
@@ -233,16 +242,19 @@ def test_sealed_binary_webcrypto_oauth_challenge_and_aquarium_bridge(
 
     cfg_path = short_tether_home / "config.yaml"
     cfg_text = cfg_path.read_text(encoding="utf-8")
-    cfg_text = cfg_text.replace('workspace_roots: ""', f'workspace_roots: "{ws_root}"')
     cfg_text = cfg_text.replace(
-        'aquarium_plugin_root: ""', f'aquarium_plugin_root: "{aq_plugin}"'
+        'workspace_roots: ""', f"workspace_roots: {json.dumps(str(ws_root))}"
+    )
+    cfg_text = cfg_text.replace(
+        'aquarium_plugin_root: ""',
+        f"aquarium_plugin_root: {json.dumps(str(aq_plugin))}",
     )
     cfg_path.write_text(cfg_text, encoding="utf-8")
 
     password = "Deploy#2026!Password"
     set_pw = subprocess.run(
         [str(tether_bin), "oauth", "set-password", "--password-stdin", "--json"],
-        cwd=Path("/tmp"),
+        cwd=NEUTRAL_CWD,
         env=env,
         input=password + "\n",
         capture_output=True,
@@ -253,7 +265,7 @@ def test_sealed_binary_webcrypto_oauth_challenge_and_aquarium_bridge(
 
     start = subprocess.run(
         [str(tether_bin), "daemon", "start", "--listen-addr", "127.0.0.1:0", "--json"],
-        cwd=Path("/tmp"),
+        cwd=NEUTRAL_CWD,
         env=env,
         capture_output=True,
         text=True,
@@ -274,7 +286,7 @@ def test_sealed_binary_webcrypto_oauth_challenge_and_aquarium_bridge(
                 cb_uri,
                 "--json",
             ],
-            cwd=Path("/tmp"),
+            cwd=NEUTRAL_CWD,
             env=env,
             capture_output=True,
             text=True,
@@ -285,7 +297,7 @@ def test_sealed_binary_webcrypto_oauth_challenge_and_aquarium_bridge(
 
         pair = subprocess.run(
             [str(tether_bin), "oauth", "pair", "--json"],
-            cwd=Path("/tmp"),
+            cwd=NEUTRAL_CWD,
             env=env,
             capture_output=True,
             text=True,
@@ -404,7 +416,7 @@ def test_sealed_binary_webcrypto_oauth_challenge_and_aquarium_bridge(
     finally:
         subprocess.run(
             [str(tether_bin), "daemon", "stop", "--json"],
-            cwd=Path("/tmp"),
+            cwd=NEUTRAL_CWD,
             env=env,
             capture_output=True,
             text=True,

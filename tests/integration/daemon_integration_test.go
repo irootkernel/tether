@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -66,12 +67,16 @@ var _ = Describe("Daemon UDS/loopback listeners, flock exclusivity, and subproce
 		}
 		Expect(st.ServiceState).To(Equal("running"))
 
-		runInfo, err := os.Lstat(config.RunDir(home))
-		Expect(err).NotTo(HaveOccurred())
-		Expect(runInfo.Mode().Perm()).To(Equal(os.FileMode(0o700)))
-		sockInfo, err := os.Lstat(config.SocketPath(home))
-		Expect(err).NotTo(HaveOccurred())
-		Expect(sockInfo.Mode().Perm()).To(Equal(os.FileMode(0o600)))
+		if runtime.GOOS != "windows" {
+			runInfo, err := os.Lstat(config.RunDir(home))
+			Expect(err).NotTo(HaveOccurred())
+			Expect(runInfo.Mode().Perm()).To(Equal(os.FileMode(0o700)))
+			sockInfo, err := os.Lstat(config.SocketPath(home))
+			Expect(err).NotTo(HaveOccurred())
+			Expect(sockInfo.Mode().Perm()).To(Equal(os.FileMode(0o600)))
+		} else {
+			Expect(config.VerifyHomeReadOnly(home)).To(Succeed())
+		}
 
 		secondErr := daemon.Run(context.Background(), home, cli.Version, "127.0.0.1:0", daemon.Hooks{})
 		Expect(errors.Is(secondErr, daemon.ErrAlreadyRunning)).To(BeTrue())
@@ -122,19 +127,35 @@ var _ = Describe("Daemon UDS/loopback listeners, flock exclusivity, and subproce
 		Expect(os.MkdirAll(filepath.Join(ws, "repo", ".git"), 0o755)).To(Succeed())
 		realWS, _ := filepath.EvalSymlinks(ws)
 
-		fakeTS := filepath.Join(sandbox, "fake-ts.sh")
+		var fakeTS string
 		httpPrefix := "http" + "://"
-		script := "#!/bin/sh\n" +
-			"if [ \"$1\" = \"status\" ]; then\n" +
-			"  echo '{\"Self\":{\"DNSName\":\"demo.example.\"}}'\n" +
-			"  exit 0\n" +
-			"fi\n" +
-			"if [ \"$1\" = \"funnel\" ] && [ \"$2\" = \"status\" ]; then\n" +
-			"  echo '{\"Web\":{\"demo.example:443\":{\"Handlers\":{\"/\":{\"Proxy\":\"" + httpPrefix + "127.0.0.1:7676\"}}},\"demo.example:8443\":{\"Handlers\":{\"/\":{\"Proxy\":\"" + httpPrefix + "127.0.0.1:8766\"}}}},\"AllowFunnel\":{\"demo.example:443\":true}}'\n" +
-			"  exit 0\n" +
-			"fi\n" +
-			"exit 0\n"
-		Expect(os.WriteFile(fakeTS, []byte(script), 0o755)).To(Succeed())
+		if runtime.GOOS == "windows" {
+			fakeTS = filepath.Join(sandbox, "fake-ts.cmd")
+			script := "@echo off\r\n" +
+				"if \"%1\"==\"status\" (\r\n" +
+				"  echo {\"Self\":{\"DNSName\":\"demo.example.\"}}\r\n" +
+				"  exit /b 0\r\n" +
+				")\r\n" +
+				"if \"%1\"==\"funnel\" if \"%2\"==\"status\" (\r\n" +
+				"  echo {\"Web\":{\"demo.example:443\":{\"Handlers\":{\"/\":{\"Proxy\":\"" + httpPrefix + "127.0.0.1:7676\"}}},\"demo.example:8443\":{\"Handlers\":{\"/\":{\"Proxy\":\"" + httpPrefix + "127.0.0.1:8766\"}}}},\"AllowFunnel\":{\"demo.example:443\":true}}\r\n" +
+				"  exit /b 0\r\n" +
+				")\r\n" +
+				"exit /b 0\r\n"
+			Expect(os.WriteFile(fakeTS, []byte(script), 0o755)).To(Succeed())
+		} else {
+			fakeTS = filepath.Join(sandbox, "fake-ts.sh")
+			script := "#!/bin/sh\n" +
+				"if [ \"$1\" = \"status\" ]; then\n" +
+				"  echo '{\"Self\":{\"DNSName\":\"demo.example.\"}}'\n" +
+				"  exit 0\n" +
+				"fi\n" +
+				"if [ \"$1\" = \"funnel\" ] && [ \"$2\" = \"status\" ]; then\n" +
+				"  echo '{\"Web\":{\"demo.example:443\":{\"Handlers\":{\"/\":{\"Proxy\":\"" + httpPrefix + "127.0.0.1:7676\"}}},\"demo.example:8443\":{\"Handlers\":{\"/\":{\"Proxy\":\"" + httpPrefix + "127.0.0.1:8766\"}}}},\"AllowFunnel\":{\"demo.example:443\":true}}'\n" +
+				"  exit 0\n" +
+				"fi\n" +
+				"exit 0\n"
+			Expect(os.WriteFile(fakeTS, []byte(script), 0o755)).To(Succeed())
+		}
 
 		inputs := strings.Join([]string{
 			realWS,

@@ -8,13 +8,14 @@ import json
 import os
 import stat
 import subprocess
+import sys
 import threading
 import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from _support import REPO_ROOT
+from _support import NEUTRAL_CWD, REPO_ROOT
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -29,7 +30,7 @@ def _run_cli(
     env["TETHER_HOME"] = str(home)
     return subprocess.run(
         [str(binary), *args],
-        cwd=Path("/tmp"),
+        cwd=NEUTRAL_CWD,
         env=env,
         capture_output=True,
         text=True,
@@ -130,7 +131,7 @@ def test_multi_room_concurrent_mcp_uds_and_oauth_refresh_soak(
     cfg_path = short_tether_home / "config.yaml"
     cfg_path.write_text(
         cfg_path.read_text(encoding="utf-8").replace(
-            'workspace_roots: ""', f'workspace_roots: "{ws_root}"'
+            'workspace_roots: ""', f"workspace_roots: {json.dumps(str(ws_root))}"
         ),
         encoding="utf-8",
     )
@@ -310,7 +311,8 @@ def test_multi_room_concurrent_mcp_uds_and_oauth_refresh_soak(
         for idx in range(num_rooms):
             log_file = rooms_dir / f"soak-room-{idx:02d}.jsonl"
             assert log_file.is_file()
-            assert stat.S_IMODE(log_file.lstat().st_mode) == 0o600
+            if sys.platform != "win32":
+                assert stat.S_IMODE(log_file.lstat().st_mode) == 0o600
             lines = [
                 json.loads(ln)
                 for ln in log_file.read_text(encoding="utf-8").splitlines()
