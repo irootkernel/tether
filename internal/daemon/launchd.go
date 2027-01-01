@@ -1,3 +1,5 @@
+//go:build darwin
+
 package daemon
 
 import (
@@ -321,4 +323,77 @@ func RestartManaged(ctx context.Context, home, version, exePath, listenOverride 
 	}
 	st, _, err := StartBackground(home, version, exePath, listenOverride)
 	return st, err
+}
+
+// AutoStartInstallErrorCode returns the canonical error code for auto-start installation failures on darwin.
+func AutoStartInstallErrorCode() string {
+	return "LAUNCHD_INSTALL_FAILED"
+}
+
+// AutoStartUninstallErrorCode returns the canonical error code for auto-start uninstallation failures on darwin.
+func AutoStartUninstallErrorCode() string {
+	return "LAUNCHD_UNINSTALL_FAILED"
+}
+
+// AutoStartPromptText returns the interactive setup prompt for darwin launchd installation.
+func AutoStartPromptText() string {
+	return "Install macOS launchd auto-start LaunchAgent (xyz.rootkernel.tether)? [Y/n]: "
+}
+
+// AutoStartInstallFields returns platform-specific JSON fields for `tether daemon install --json`.
+func AutoStartInstallFields(res AutoStartResult) map[string]any {
+	return map[string]any{
+		"label":      res.Label,
+		"plist_path": res.Path,
+	}
+}
+
+// AutoStartUninstallFields returns platform-specific JSON fields for `tether daemon uninstall --json`.
+func AutoStartUninstallFields(res AutoStartResult) map[string]any {
+	return map[string]any{
+		"plist_removed": res.Removed,
+		"plist_path":    res.Path,
+	}
+}
+
+// AutoStartInstalledMessage formats the human-readable output after installing auto-start on darwin.
+func AutoStartInstalledMessage(res AutoStartResult) string {
+	return fmt.Sprintf("installed LaunchAgent %s (pid=%d, listen=%s)\n", res.Path, res.Status.PID, res.Status.ListenAddr)
+}
+
+// AutoStartUninstalledMessage formats the human-readable output after uninstalling auto-start on darwin.
+func AutoStartUninstalledMessage(res AutoStartResult) string {
+	return fmt.Sprintf("uninstalled LaunchAgent %s\n", res.Path)
+}
+
+// AutoStartInstallWarning formats a non-fatal warning when interactive auto-start setup fails on darwin.
+func AutoStartInstallWarning(err error) string {
+	return fmt.Sprintf("tether: warning: launchd install failed (%v)\n", err)
+}
+
+// IsAutoStartInstalledForHome reports whether the darwin LaunchAgent is installed for home.
+func IsAutoStartInstalledForHome(home string, getenv func(string) string, userHomeDir func() (string, error)) (string, bool) {
+	return IsLaunchAgentInstalledForHome(home, getenv, userHomeDir)
+}
+
+// InstallAutoStart installs and starts the darwin LaunchAgent for home.
+func InstallAutoStart(ctx context.Context, home, version, exePath string, getenv func(string) string, userHomeDir func() (string, error), runner CommandRunner) (AutoStartResult, error) {
+	plistPath, st, err := InstallLaunchAgent(ctx, home, version, exePath, getenv, userHomeDir, runner)
+	return AutoStartResult{
+		Label:     LaunchAgentLabel,
+		Path:      plistPath,
+		ErrorCode: AutoStartInstallErrorCode(),
+		Status:    st,
+	}, err
+}
+
+// UninstallAutoStart stops and removes the darwin LaunchAgent for home.
+func UninstallAutoStart(ctx context.Context, home, version string, getenv func(string) string, userHomeDir func() (string, error), runner CommandRunner) (AutoStartResult, error) {
+	plistPath, removed, err := UninstallLaunchAgent(ctx, home, version, getenv, userHomeDir, runner)
+	return AutoStartResult{
+		Label:     LaunchAgentLabel,
+		Path:      plistPath,
+		ErrorCode: AutoStartUninstallErrorCode(),
+		Removed:   removed,
+	}, err
 }

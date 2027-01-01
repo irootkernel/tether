@@ -53,6 +53,17 @@ func (s *ClientStore) LoadReadOnly() (ClientRecord, bool, error) {
 	defer s.mu.Unlock()
 
 	p := config.OAuthClientPath(s.home)
+	if err := config.VerifySecretFileReadOnly(p); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			s.cached = ClientRecord{}
+			s.exists = false
+			s.modTime = time.Time{}
+			s.size = 0
+			s.loaded = true
+			return ClientRecord{}, false, nil
+		}
+		return ClientRecord{}, false, err
+	}
 	fi, err := os.Lstat(p)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -64,12 +75,6 @@ func (s *ClientStore) LoadReadOnly() (ClientRecord, bool, error) {
 			return ClientRecord{}, false, nil
 		}
 		return ClientRecord{}, false, err
-	}
-	if fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
-		return ClientRecord{}, false, fmt.Errorf("oauth client file %s must be a non-symlink regular file", p)
-	}
-	if fi.Mode().Perm()&0o077 != 0 {
-		return ClientRecord{}, false, fmt.Errorf("oauth client file %s has insecure permissions %04o (expected 0600)", p, fi.Mode().Perm())
 	}
 
 	if s.loaded && s.exists && fi.ModTime().Equal(s.modTime) && fi.Size() == s.size {

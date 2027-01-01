@@ -264,28 +264,10 @@ func canonicalOrCleanPath(p string) string {
 	if trimmed == "" {
 		return ""
 	}
-	if real, err := filepath.EvalSymlinks(trimmed); err == nil {
-		return filepath.Clean(real)
+	if real, err := config.ResolveRealPath(trimmed); err == nil {
+		return real
 	}
 	return filepath.Clean(trimmed)
-}
-
-func isWithinRoots(realTarget string, canonicalRoots []string) bool {
-	realTarget = filepath.Clean(realTarget)
-	for _, root := range canonicalRoots {
-		root = filepath.Clean(root)
-		if realTarget == root {
-			return true
-		}
-		prefix := root + string(filepath.Separator)
-		if root == string(filepath.Separator) {
-			prefix = string(filepath.Separator)
-		}
-		if strings.HasPrefix(realTarget, prefix) {
-			return true
-		}
-	}
-	return false
 }
 
 func pathWithinRoots(p string, roots []string) bool {
@@ -293,7 +275,7 @@ func pathWithinRoots(p string, roots []string) bool {
 	if trimmed == "" || !filepath.IsAbs(trimmed) {
 		return false
 	}
-	return isWithinRoots(canonicalOrCleanPath(trimmed), roots)
+	return config.IsWithinRoots(canonicalOrCleanPath(trimmed), roots)
 }
 
 func isBlockedOSCStatus(osc string) bool {

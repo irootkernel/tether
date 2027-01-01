@@ -12,12 +12,13 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
+	"tether/internal/config"
 	"tether/internal/herdr"
 )
 
 func shortTempDir(prefix string) string {
 	GinkgoHelper()
-	dir, err := os.MkdirTemp("/tmp", prefix)
+	dir, err := os.MkdirTemp(config.ShortTempDir(), prefix)
 	Expect(err).NotTo(HaveOccurred())
 	DeferCleanup(func() { _ = os.RemoveAll(dir) })
 	return dir

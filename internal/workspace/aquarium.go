@@ -11,6 +11,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"tether/internal/config"
 	"tether/internal/domain"
 )
 
@@ -124,8 +125,12 @@ func (m *Manager) AquariumLoad(_ context.Context, in AquariumLoadInput) (Aquariu
 
 func listMarkdownRefsNoSymlinks(baseDir, realPluginRoot string) []string {
 	refsRoot := filepath.Join(baseDir, "references")
+	isLink, err := config.IsReparseOrSymlink(refsRoot)
+	if err != nil || isLink {
+		return nil
+	}
 	fi, err := os.Lstat(refsRoot)
-	if err != nil || fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
+	if err != nil || !fi.IsDir() {
 		return nil
 	}
 
@@ -142,8 +147,12 @@ func listMarkdownRefsNoSymlinks(baseDir, realPluginRoot string) []string {
 				continue
 			}
 			full := filepath.Join(curDir, name)
+			eLink, lerr := config.IsReparseOrSymlink(full)
+			if lerr != nil || eLink {
+				continue
+			}
 			efi, lerr := os.Lstat(full)
-			if lerr != nil || efi.Mode()&os.ModeSymlink != 0 {
+			if lerr != nil {
 				continue
 			}
 			relSlash := relPrefix + "/" + name
@@ -187,17 +196,17 @@ func (m *Manager) resolveAquariumPluginRoot() (string, error) {
 		candidate = filepath.Join(home, ".gemini", "config", "plugins", "aquarium")
 	}
 
-	fi, err := os.Lstat(candidate)
+	isLink, err := config.IsReparseOrSymlink(candidate)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return "", domain.NewError("AQUARIUM_NOT_FOUND", fmt.Sprintf("Aquarium plugin root %q does not exist", candidate))
 		}
 		return "", err
 	}
-	if fi.Mode()&os.ModeSymlink != 0 {
+	if isLink {
 		return "", domain.NewError("AQUARIUM_UNSAFE_PATH", fmt.Sprintf("Aquarium plugin root %q must not be a symlink", candidate))
 	}
-	realRoot, err := filepath.EvalSymlinks(candidate)
+	realRoot, err := config.ResolveRealPath(candidate)
 	if err != nil {
 		return "", domain.NewError("AQUARIUM_NOT_FOUND", err.Error())
 	}
@@ -205,23 +214,22 @@ func (m *Manager) resolveAquariumPluginRoot() (string, error) {
 	if err != nil || !rfi.IsDir() {
 		return "", domain.NewError("AQUARIUM_NOT_FOUND", fmt.Sprintf("Aquarium plugin root %q is not a directory", candidate))
 	}
-	return filepath.Clean(realRoot), nil
+	return realRoot, nil
 }
 
 func locateSkillDirNoSymlink(realPluginRoot, skill string) (string, error) {
 	skillsSub := filepath.Join(realPluginRoot, "skills")
-	if fi, err := os.Lstat(skillsSub); err == nil {
-		if fi.Mode()&os.ModeSymlink != 0 {
+	if isLink, err := config.IsReparseOrSymlink(skillsSub); err == nil {
+		if isLink {
 			return "", domain.NewError("AQUARIUM_UNSAFE_PATH", "skills directory must not be a symlink")
 		}
-		if fi.IsDir() {
+		if fi, statErr := os.Lstat(skillsSub); statErr == nil && fi.IsDir() {
 			cand := filepath.Join(skillsSub, skill)
-			cfi, cerr := os.Lstat(cand)
-			if cerr == nil {
-				if cfi.Mode()&os.ModeSymlink != 0 {
+			if cLink, cerr := config.IsReparseOrSymlink(cand); cerr == nil {
+				if cLink {
 					return "", domain.NewError("AQUARIUM_UNSAFE_PATH", fmt.Sprintf("skill directory %q must not be a symlink", skill))
 				}
-				if cfi.IsDir() {
+				if cfi, cStatErr := os.Lstat(cand); cStatErr == nil && cfi.IsDir() {
 					return cand, nil
 				}
 			}
@@ -229,12 +237,11 @@ func locateSkillDirNoSymlink(realPluginRoot, skill string) (string, error) {
 	}
 
 	direct := filepath.Join(realPluginRoot, skill)
-	dfi, derr := os.Lstat(direct)
-	if derr == nil {
-		if dfi.Mode()&os.ModeSymlink != 0 {
+	if dLink, derr := config.IsReparseOrSymlink(direct); derr == nil {
+		if dLink {
 			return "", domain.NewError("AQUARIUM_UNSAFE_PATH", fmt.Sprintf("skill directory %q must not be a symlink", skill))
 		}
-		if dfi.IsDir() {
+		if dfi, dStatErr := os.Lstat(direct); dStatErr == nil && dfi.IsDir() {
 			return direct, nil
 		}
 	}
@@ -250,12 +257,16 @@ func verifyRelativeNoSymlinks(baseDir, relSlash, realPluginRoot string) (string,
 			return "", domain.NewError("AQUARIUM_UNSAFE_PATH", "invalid path segment")
 		}
 		cur = filepath.Join(cur, seg)
-		fi, err := os.Lstat(cur)
+		isLink, err := config.IsReparseOrSymlink(cur)
 		if err != nil {
 			return "", err
 		}
-		if fi.Mode()&os.ModeSymlink != 0 {
+		if isLink {
 			return "", domain.NewError("AQUARIUM_UNSAFE_PATH", fmt.Sprintf("symlink %q is prohibited inside Aquarium skill tree", relSlash))
+		}
+		fi, err := os.Lstat(cur)
+		if err != nil {
+			return "", err
 		}
 		if idx < len(parts)-1 && !fi.IsDir() {
 			return "", os.ErrNotExist
@@ -265,7 +276,7 @@ func verifyRelativeNoSymlinks(baseDir, relSlash, realPluginRoot string) (string,
 		}
 	}
 
-	realTarget, err := filepath.EvalSymlinks(cur)
+	realTarget, err := config.ResolveRealPath(cur)
 	if err != nil || !IsWithinRoots(realTarget, []string{realPluginRoot}) {
 		return "", domain.NewError("AQUARIUM_UNSAFE_PATH", fmt.Sprintf("target %q escapes Aquarium plugin root", relSlash))
 	}

@@ -1,9 +1,6 @@
 package oauth
 
 import (
-	"errors"
-	"fmt"
-	"os"
 	"sync"
 	"time"
 
@@ -49,20 +46,11 @@ func (a *AuditLogger) Log(category, event, outcome string, details map[string]an
 		return err
 	}
 	auditPath := config.AuditLogPath(a.home)
-	if fi, err := os.Lstat(auditPath); err == nil {
-		if fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
-			return fmt.Errorf("refusing non-regular audit log path %s", auditPath)
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-
-	f, err := os.OpenFile(auditPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	f, err := config.OpenFileAppend0600(auditPath)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = f.Close() }()
-	_ = f.Chmod(0o600)
 
 	safe := sanitizeAuditDetails(details)
 	return tide.WriteJSON(f, auditEntry{

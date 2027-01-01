@@ -126,7 +126,7 @@ func runOAuth(args []string, jsonMode bool, stdin io.Reader, stdout, stderr io.W
 		return runtimeError(stdout, stderr, jsonMode, "HOME_RESOLUTION_FAILED", err.Error())
 	}
 
-	daemonUp := probeDaemonRunningReadOnly(home)
+	daemonUp := daemon.ProbeControlPlaneRunningReadOnly(home)
 	sockPath := config.SocketPath(home)
 
 	switch action {
@@ -316,7 +316,7 @@ func callUDSJSONWithTimeout(sockPath, method, path string, reqPayload any, outDa
 		req.Header.Set("Content-Type", "application/json")
 	}
 
-	client := daemon.NewUDSHTTPClient(sockPath, timeout)
+	client := daemon.NewControlPlaneHTTPClient(sockPath, timeout)
 	resp, err := client.Do(req)
 	if err != nil {
 		return err

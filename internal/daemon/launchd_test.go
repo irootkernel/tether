@@ -1,3 +1,5 @@
+//go:build darwin
+
 package daemon_test
 
 import (

@@ -162,7 +162,7 @@ func (m *Manager) CanonicalRoots() ([]string, config.Config, error) {
 	seen := make(map[string]struct{}, len(rawRoots))
 	roots := make([]string, 0, len(rawRoots))
 	for _, r := range rawRoots {
-		real, evalErr := filepath.EvalSymlinks(r)
+		real, evalErr := config.ResolveRealPath(r)
 		if evalErr != nil {
 			return nil, cfg, domain.NewError("WORKSPACE_ROOT_INVALID", fmt.Sprintf("cannot resolve workspace_root %q: %v", r, evalErr))
 		}
@@ -170,7 +170,6 @@ func (m *Manager) CanonicalRoots() ([]string, config.Config, error) {
 		if statErr != nil || !fi.IsDir() {
 			return nil, cfg, domain.NewError("WORKSPACE_ROOT_INVALID", fmt.Sprintf("workspace_root %q is not an accessible directory", r))
 		}
-		real = filepath.Clean(real)
 		if _, dup := seen[real]; !dup {
 			seen[real] = struct{}{}
 			roots = append(roots, real)
@@ -181,21 +180,7 @@ func (m *Manager) CanonicalRoots() ([]string, config.Config, error) {
 
 // IsWithinRoots reports whether realTarget lies at or strictly beneath any canonical root.
 func IsWithinRoots(realTarget string, canonicalRoots []string) bool {
-	realTarget = filepath.Clean(realTarget)
-	for _, root := range canonicalRoots {
-		root = filepath.Clean(root)
-		if realTarget == root {
-			return true
-		}
-		prefix := root + string(filepath.Separator)
-		if root == string(filepath.Separator) {
-			prefix = string(filepath.Separator)
-		}
-		if strings.HasPrefix(realTarget, prefix) {
-			return true
-		}
-	}
-	return false
+	return config.IsWithinRoots(realTarget, canonicalRoots)
 }
 
 // DiscoverProjectPaths scans canonicalRoots up to depth 3 without spawning git subprocesses, deduplicating identical canonical repository paths across nested/overlapping roots and serving from TTL cache when warm.
@@ -248,8 +233,12 @@ func (m *Manager) DiscoverProjectPaths(canonicalRoots []string) ([]ProjectLocati
 					continue
 				}
 				child := filepath.Join(cleanDir, name)
+				isLink, lerr := config.IsReparseOrSymlink(child)
+				if lerr != nil || isLink {
+					continue
+				}
 				fi, lerr := os.Lstat(child)
-				if lerr != nil || fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
+				if lerr != nil || !fi.IsDir() {
 					continue
 				}
 				if err := walk(child, depth+1); err != nil {
@@ -377,7 +366,7 @@ func (m *Manager) ResolveWorkspace(_ context.Context, selector string) (string, 
 
 	// Tier 1: Direct absolute path check.
 	if filepath.IsAbs(sel) {
-		real, evalErr := filepath.EvalSymlinks(sel)
+		real, evalErr := config.ResolveRealPath(sel)
 		if evalErr != nil {
 			if errors.Is(evalErr, os.ErrNotExist) {
 				return "", roots, cfg, domain.NewError("WORKSPACE_NOT_FOUND", fmt.Sprintf("workspace path %q does not exist", sel))
@@ -436,11 +425,10 @@ func (m *Manager) ResolveWorkspace(_ context.Context, selector string) (string, 
 	seenRealDirs := make(map[string]struct{})
 	for _, root := range roots {
 		cand := filepath.Join(root, cleanedRel)
-		real, evalErr := filepath.EvalSymlinks(cand)
+		real, evalErr := config.ResolveRealPath(cand)
 		if evalErr != nil {
 			continue
 		}
-		real = filepath.Clean(real)
 		if !IsWithinRoots(real, roots) {
 			return "", roots, cfg, domain.NewError("WORKSPACE_OUTSIDE_ROOTS", fmt.Sprintf("workspace %q escapes configured workspace_roots via symlink", sel))
 		}
@@ -478,7 +466,7 @@ func (m *Manager) ResolveExistingTarget(ctx context.Context, workspaceSel, relPa
 	if !IsWithinRoots(joined, roots) {
 		return "", "", domain.NewError("WORKSPACE_OUTSIDE_ROOTS", fmt.Sprintf("rel_path %q escapes configured workspace_roots", relPath))
 	}
-	real, evalErr := filepath.EvalSymlinks(joined)
+	real, evalErr := config.ResolveRealPath(joined)
 	if evalErr != nil {
 		if errors.Is(evalErr, os.ErrNotExist) {
 			return "", "", domain.NewError("FS_NOT_FOUND", fmt.Sprintf("path %q does not exist in workspace", relPath))
@@ -514,14 +502,14 @@ func (m *Manager) ResolveEditTarget(ctx context.Context, workspaceSel, relPath s
 	cur := wsDir
 	for _, seg := range strings.Split(cleanRel, string(filepath.Separator)) {
 		cur = filepath.Join(cur, seg)
-		fi, lerr := os.Lstat(cur)
+		isLink, lerr := config.IsReparseOrSymlink(cur)
 		if lerr != nil {
 			if errors.Is(lerr, os.ErrNotExist) {
 				break
 			}
 			return "", "", lerr
 		}
-		if fi.Mode()&os.ModeSymlink != 0 {
+		if isLink {
 			return "", "", domain.NewError("WORKSPACE_OUTSIDE_ROOTS", fmt.Sprintf("refusing symlinked path segment %q in fs_edit", relPath))
 		}
 	}
@@ -537,7 +525,7 @@ func (m *Manager) ResolveEditTarget(ctx context.Context, workspaceSel, relPath s
 		}
 		ancestor = parent
 	}
-	realAnc, evalErr := filepath.EvalSymlinks(ancestor)
+	realAnc, evalErr := config.ResolveRealPath(ancestor)
 	if evalErr != nil || !IsWithinRoots(realAnc, roots) {
 		return "", "", domain.NewError("WORKSPACE_OUTSIDE_ROOTS", fmt.Sprintf("ancestor of %q resolves outside workspace_roots", relPath))
 	}

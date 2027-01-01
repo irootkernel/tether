@@ -33,7 +33,7 @@ func validateSafeWorkspaceRoot(rawDir, tetherHome, userHome string) (string, err
 	if !filepath.IsAbs(expanded) {
 		return "", fmt.Errorf("workspace root %q must be an absolute path (or start with ~/)", rawDir)
 	}
-	real, err := filepath.EvalSymlinks(expanded)
+	real, err := config.ResolveRealPath(expanded)
 	if err != nil {
 		return "", fmt.Errorf("directory %q does not exist or cannot be resolved: %w", expanded, err)
 	}
@@ -42,24 +42,24 @@ func validateSafeWorkspaceRoot(rawDir, tetherHome, userHome string) (string, err
 		return "", fmt.Errorf("%q is not an accessible directory", real)
 	}
 	cleanReal := filepath.Clean(real)
-	if cleanReal == string(filepath.Separator) {
+	if config.IsFilesystemRoot(cleanReal) {
 		return "", errors.New("refusing filesystem root \"/\" as workspace_roots")
 	}
 	if userHome != "" {
 		realUserHome := cleanRealPath(userHome)
-		if cleanReal == realUserHome {
+		if config.SamePath(cleanReal, realUserHome) {
 			return "", fmt.Errorf("refusing home root %q directly (would expose ~/.ssh and credentials); choose a project subfolder such as %s", cleanReal, filepath.Join(realUserHome, "Projects"))
 		}
-		for _, secretRel := range []string{".ssh", ".gnupg", ".aws", ".root-kernel"} {
+		for _, secretRel := range config.SensitiveHomeSubdirs() {
 			secretDir := filepath.Join(realUserHome, secretRel)
-			if cleanReal == secretDir || strings.HasPrefix(cleanReal, secretDir+string(filepath.Separator)) {
+			if config.IsWithinRoots(cleanReal, []string{secretDir}) {
 				return "", fmt.Errorf("refusing sensitive credential directory %q inside workspace_roots", cleanReal)
 			}
 		}
 	}
 	if tetherHome != "" {
 		realTH := cleanRealPath(tetherHome)
-		if cleanReal == realTH || strings.HasPrefix(cleanReal, realTH+string(filepath.Separator)) {
+		if config.IsWithinRoots(cleanReal, []string{realTH}) {
 			return "", fmt.Errorf("refusing TETHER_HOME %q inside workspace_roots", cleanReal)
 		}
 	}
@@ -67,8 +67,8 @@ func validateSafeWorkspaceRoot(rawDir, tetherHome, userHome string) (string, err
 }
 
 func cleanRealPath(p string) string {
-	if real, err := filepath.EvalSymlinks(p); err == nil {
-		return filepath.Clean(real)
+	if real, err := config.ResolveRealPath(p); err == nil {
+		return real
 	}
 	return filepath.Clean(p)
 }
@@ -92,7 +92,7 @@ func suggestWorkspaceRoot(userHome, tetherHome string) string {
 		return ""
 	}
 	cur := cleanRealPath(cwd)
-	for cur != string(filepath.Separator) && cur != "." {
+	for !config.IsFilesystemRoot(cur) && cur != "." {
 		if _, statErr := os.Lstat(filepath.Join(cur, ".git")); statErr == nil {
 			parent := filepath.Dir(cur)
 			if safe, vErr := validateSafeWorkspaceRoot(parent, tetherHome, userHome); vErr == nil {
@@ -529,17 +529,17 @@ func runInit(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv fu
 	}
 
 	curStatus, _ := daemon.ProbeStatus(home, Version)
-	_, launchdInstalled := daemon.IsLaunchAgentInstalledForHome(home, getenv, userHomeDir)
+	_, launchdInstalled := daemon.IsAutoStartInstalledForHome(home, getenv, userHomeDir)
 
 	daemonStartedOrRestarted := false
 	if !noLaunchd && !launchdInstalled {
-		ans, rErr := ed.ReadLine("Install macOS launchd auto-start LaunchAgent (xyz.rootkernel.tether)? [Y/n]: ", false)
+		ans, rErr := ed.ReadLine(daemon.AutoStartPromptText(), false)
 		if rErr == nil && parseYesNo(ans, true) {
-			plistPath, st, instErr := daemon.InstallLaunchAgent(ctx, home, Version, "", getenv, userHomeDir, nil)
+			res, instErr := daemon.InstallAutoStart(ctx, home, Version, "", getenv, userHomeDir, nil)
 			if instErr != nil {
-				_, _ = fmt.Fprintf(stderr, "tether: warning: launchd install failed (%v)\n", instErr)
+				_, _ = io.WriteString(stderr, daemon.AutoStartInstallWarning(instErr))
 			} else {
-				_, _ = fmt.Fprintf(stdout, "installed LaunchAgent %s (pid=%d, listen=%s)\n", plistPath, st.PID, st.ListenAddr)
+				_, _ = io.WriteString(stdout, daemon.AutoStartInstalledMessage(res))
 				daemonStartedOrRestarted = true
 			}
 		}

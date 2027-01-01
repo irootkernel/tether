@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"tether/internal/config"
+	"tether/internal/daemon"
 	"tether/internal/room"
 	"tether/internal/tide"
 )
@@ -181,7 +182,7 @@ func runRoom(args []string, jsonMode bool, stdout, stderr io.Writer, getenv func
 	if err != nil {
 		return runtimeError(stdout, stderr, jsonMode, "HOME_RESOLUTION_FAILED", err.Error())
 	}
-	if !probeDaemonRunningReadOnly(home) {
+	if !daemon.ProbeControlPlaneRunningReadOnly(home) {
 		return runtimeError(stdout, stderr, jsonMode, "DAEMON_NOT_RUNNING", "tether daemon is stopped; start it with `tether daemon start` before using `tether room`")
 	}
 	sockPath := config.SocketPath(home)

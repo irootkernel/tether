@@ -19,7 +19,7 @@ func TestConfig(t *testing.T) {
 }
 
 func shortTempHome() string {
-	dir, err := os.MkdirTemp("/tmp", "tt-cfg-*")
+	dir, err := os.MkdirTemp(config.ShortTempDir(), "tt-cfg-*")
 	Expect(err).NotTo(HaveOccurred())
 	DeferCleanup(func() { _ = os.RemoveAll(dir) })
 	return filepath.Join(dir, "home")

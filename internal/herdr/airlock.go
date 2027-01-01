@@ -9,8 +9,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
-	"strings"
 	"time"
 
 	"tether/internal/domain"
@@ -38,19 +36,6 @@ type airlockPaneStatusEnvelope struct {
 // Absence, errors, non-200 responses, and timeouts must return nil ("Absence Never Blocks").
 type AirlockChecker func(ctx context.Context, session, targetAddr string, getenv func(string) string) error
 
-func resolveAirlockSocket(getenv func(string) string) string {
-	if ah := strings.TrimSpace(getenv("AIRLOCK_HOME")); ah != "" {
-		return filepath.Join(ah, "run", "airlock.sock")
-	}
-	if rkh := strings.TrimSpace(getenv("ROOT_KERNEL_HOME")); rkh != "" {
-		return filepath.Join(rkh, "airlock", "run", "airlock.sock")
-	}
-	if home := strings.TrimSpace(getenv("HOME")); home != "" {
-		return filepath.Join(home, ".root-kernel", "airlock", "run", "airlock.sock")
-	}
-	return ""
-}
-
 // CheckAirlockTakeoverLock queries GET /api/v1/panes/core:<session>:<addr> on airlock.sock.
 // It returns TAKEOVER_LOCKED only on HTTP 200 with a valid airlock.envelope/v1 response
 // where ok == true and data.pane.takeover.locked == true.
@@ -63,14 +48,7 @@ func CheckAirlockTakeoverLock(ctx context.Context, session, targetAddr string, g
 	}
 
 	sockPath := resolveAirlockSocket(getenv)
-	if sockPath == "" {
-		return nil
-	}
-	fi, err := os.Lstat(sockPath)
-	if err != nil {
-		return nil
-	}
-	if fi.Mode()&os.ModeSymlink != 0 || fi.Mode()&os.ModeSocket == 0 {
+	if !isUsableAirlockEndpoint(sockPath) {
 		return nil
 	}
 
@@ -83,8 +61,7 @@ func CheckAirlockTakeoverLock(ctx context.Context, session, targetAddr string, g
 
 	transport := &http.Transport{
 		DialContext: func(dialCtx context.Context, _, _ string) (net.Conn, error) {
-			var d net.Dialer
-			return d.DialContext(dialCtx, "unix", sockPath)
+			return dialAirlockIPC(dialCtx, sockPath)
 		},
 		DisableKeepAlives: true,
 	}

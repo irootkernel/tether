@@ -13,6 +13,8 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+
+	"tether/internal/config"
 )
 
 func TestIntegration(t *testing.T) {
@@ -28,7 +30,7 @@ var (
 
 var _ = BeforeSuite(func() {
 	var err error
-	suiteBinDir, err = os.MkdirTemp("/tmp", "tt-intbin-*")
+	suiteBinDir, err = os.MkdirTemp(config.ShortTempDir(), "tt-intbin-*")
 	Expect(err).NotTo(HaveOccurred())
 
 	fakeHCBin = filepath.Join(suiteBinDir, "fake-hc")
@@ -66,7 +68,7 @@ func makeWritableRecursive(root string) {
 
 func newShortHome() string {
 	GinkgoHelper()
-	base, err := os.MkdirTemp("/tmp", "tt-i-*")
+	base, err := os.MkdirTemp(config.ShortTempDir(), "tt-i-*")
 	Expect(err).NotTo(HaveOccurred())
 	DeferCleanup(func() {
 		if CurrentSpecReport().Failed() {

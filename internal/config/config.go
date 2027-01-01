@@ -269,18 +269,11 @@ func Show(home string) (Config, bool, error) {
 		return Config{}, false, err
 	}
 	cfgPath := ConfigPath(home)
-	fi, err := os.Lstat(cfgPath)
-	if err != nil {
+	if err := VerifySecretFileReadOnly(cfgPath); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return Default(), false, nil
 		}
 		return Config{}, false, err
-	}
-	if fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
-		return Config{}, false, fmt.Errorf("config file %s must be a non-symlink regular file", cfgPath)
-	}
-	if fi.Mode().Perm()&0o077 != 0 {
-		return Config{}, false, fmt.Errorf("config file %s has insecure permissions %04o (expected 0600)", cfgPath, fi.Mode().Perm())
 	}
 	data, err := os.ReadFile(cfgPath)
 	if err != nil {
@@ -306,24 +299,10 @@ func Init(home string) (Config, error) {
 	}
 
 	cfg := Default()
-	f, err := os.OpenFile(cfgPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
+	if err := CreateFileExclusive0600(cfgPath, []byte(cfg.FormatFlatYAML())); err != nil {
 		if errors.Is(err, os.ErrExist) {
 			return Config{}, ErrConfigAlreadyExists
 		}
-		return Config{}, err
-	}
-	content := []byte(cfg.FormatFlatYAML())
-	if _, err := f.Write(content); err != nil {
-		_ = f.Close()
-		_ = os.Remove(cfgPath)
-		return Config{}, err
-	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		return Config{}, err
-	}
-	if err := f.Close(); err != nil {
 		return Config{}, err
 	}
 	return cfg, nil

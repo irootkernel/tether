@@ -38,15 +38,19 @@ func (s *FileTranscriptStore) Append(roomSlug string, entry TurnEntry) error {
 		return err
 	}
 	logPath := filepath.Join(config.RoomsLogDir(s.home), roomSlug+".jsonl")
-	if fi, err := os.Lstat(logPath); err == nil && (fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular()) {
-		return nil
+	if isLink, err := config.IsReparseOrSymlink(logPath); err == nil {
+		if isLink {
+			return nil
+		}
+		if fi, statErr := os.Lstat(logPath); statErr == nil && !fi.Mode().IsRegular() {
+			return nil
+		}
 	}
-	f, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	f, err := config.OpenFileAppend0600(logPath)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = f.Close() }()
-	_ = f.Chmod(0o600)
 
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)

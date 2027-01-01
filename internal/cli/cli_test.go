@@ -23,7 +23,7 @@ func TestCLI(t *testing.T) {
 }
 
 func tempHome() string {
-	base, err := os.MkdirTemp("/tmp", "tt-cli-*")
+	base, err := os.MkdirTemp(config.ShortTempDir(), "tt-cli-*")
 	Expect(err).NotTo(HaveOccurred())
 	DeferCleanup(func() { _ = os.RemoveAll(base) })
 	return filepath.Join(base, "th")

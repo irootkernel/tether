@@ -202,7 +202,7 @@ func findEnclosingGitRoot(dir string, roots []string) string {
 		return ""
 	}
 	for {
-		if len(roots) > 0 && !isWithinRoots(cur, roots) {
+		if len(roots) > 0 && !config.IsWithinRoots(cur, roots) {
 			return ""
 		}
 		if _, err := os.Lstat(filepath.Join(cur, ".git")); err == nil {
@@ -245,11 +245,11 @@ func (r *CoreRuntime) resolveSpaceAndTab(ctx context.Context, session, appBin, w
 		if spDir == "" {
 			continue
 		}
-		if spDir == targetDir {
+		if config.SamePath(spDir, targetDir) {
 			spaceID = id
 			break
 		}
-		if repoRoot != "" && spDir == repoRoot && repoMatchID == "" {
+		if repoRoot != "" && config.SamePath(spDir, repoRoot) && repoMatchID == "" {
 			repoMatchID = id
 		}
 	}
@@ -511,7 +511,7 @@ func (r *CoreRuntime) Open(ctx context.Context, req OpenRequest, roots []string,
 		argv = append(argv, "--name", coreSlug)
 	}
 	if cmdText := strings.TrimSpace(req.Command); cmdText != "" {
-		argv = append(argv, "--", "/bin/zsh", "-lc", cmdText)
+		argv = append(append(argv, "--"), buildCoreShellArgv(cmdText)...)
 	}
 
 	stdout, err := r.execHC(ctx, req.Session, argv...)

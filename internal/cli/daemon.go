@@ -352,10 +352,15 @@ func runDaemon(args []string, jsonMode bool, stdout, stderr io.Writer, getenv fu
 		if cfgErr != nil {
 			return runtimeError(stdout, stderr, jsonMode, "CONFIG_INVALID", cfgErr.Error())
 		}
-		plistPath, st, err := daemon.InstallLaunchAgent(ctx, home, Version, "", getenv, userHomeDir, nil)
+		res, err := daemon.InstallAutoStart(ctx, home, Version, "", getenv, userHomeDir, nil)
 		if err != nil {
-			return runtimeError(stdout, stderr, jsonMode, "LAUNCHD_INSTALL_FAILED", err.Error())
+			errCode := res.ErrorCode
+			if errCode == "" {
+				errCode = daemon.AutoStartInstallErrorCode()
+			}
+			return runtimeError(stdout, stderr, jsonMode, errCode, err.Error())
 		}
+		st := res.Status
 		funnelRep, fErr := maybeSyncFunnelForDaemon(ctx, cfg, st.ListenAddr, funnelPortOverride, noFunnel, getenv)
 		if fErr != nil {
 			code := "FUNNEL_SYNC_FAILED"
@@ -367,12 +372,13 @@ func runDaemon(args []string, jsonMode bool, stdout, stderr io.Writer, getenv fu
 		if jsonMode {
 			payload := map[string]any{
 				"installed":     true,
-				"label":         daemon.LaunchAgentLabel,
-				"plist_path":    plistPath,
 				"service_state": st.ServiceState,
 				"pid":           st.PID,
 				"socket_path":   st.SocketPath,
 				"listen_addr":   st.ListenAddr,
+			}
+			for k, v := range daemon.AutoStartInstallFields(res) {
+				payload[k] = v
 			}
 			if funnelRep != nil {
 				payload["funnel"] = funnelRep
@@ -380,14 +386,18 @@ func runDaemon(args []string, jsonMode bool, stdout, stderr io.Writer, getenv fu
 			_ = tide.WriteEnvelopeOK(stdout, payload)
 			return 0
 		}
-		_, _ = fmt.Fprintf(stdout, "installed LaunchAgent %s (pid=%d, listen=%s)\n", plistPath, st.PID, st.ListenAddr)
+		_, _ = io.WriteString(stdout, daemon.AutoStartInstalledMessage(res))
 		return 0
 
 	case "uninstall":
 		cfg, _, _ := config.Show(home)
-		plistPath, removed, err := daemon.UninstallLaunchAgent(ctx, home, Version, getenv, userHomeDir, nil)
+		res, err := daemon.UninstallAutoStart(ctx, home, Version, getenv, userHomeDir, nil)
 		if err != nil {
-			return runtimeError(stdout, stderr, jsonMode, "LAUNCHD_UNINSTALL_FAILED", err.Error())
+			errCode := res.ErrorCode
+			if errCode == "" {
+				errCode = daemon.AutoStartUninstallErrorCode()
+			}
+			return runtimeError(stdout, stderr, jsonMode, errCode, err.Error())
 		}
 		funnelDisabled := false
 		if funnelOff {
@@ -400,16 +410,18 @@ func runDaemon(args []string, jsonMode bool, stdout, stderr io.Writer, getenv fu
 			}
 		}
 		if jsonMode {
-			_ = tide.WriteEnvelopeOK(stdout, map[string]any{
+			payload := map[string]any{
 				"uninstalled":     true,
-				"plist_removed":   removed,
-				"plist_path":      plistPath,
 				"service_state":   "stopped",
 				"funnel_disabled": funnelDisabled,
-			})
+			}
+			for k, v := range daemon.AutoStartUninstallFields(res) {
+				payload[k] = v
+			}
+			_ = tide.WriteEnvelopeOK(stdout, payload)
 			return 0
 		}
-		_, _ = fmt.Fprintf(stdout, "uninstalled LaunchAgent %s\n", plistPath)
+		_, _ = io.WriteString(stdout, daemon.AutoStartUninstalledMessage(res))
 		return 0
 
 	default:

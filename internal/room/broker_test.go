@@ -245,7 +245,7 @@ var _ = Describe("Rendezvous room broker state machine and persistence", func() 
 	It("evicts concluded rooms FIFO while preserving live rooms and 0600 JSONL logs", func() {
 		ctx := context.Background()
 
-		base, err := os.MkdirTemp("/tmp", "tt-rm-*")
+		base, err := os.MkdirTemp(config.ShortTempDir(), "tt-rm-*")
 		Expect(err).NotTo(HaveOccurred())
 		DeferCleanup(func() { _ = os.RemoveAll(base) })
 		home := filepath.Join(base, "th")

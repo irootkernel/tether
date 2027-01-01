@@ -15,6 +15,7 @@ import (
 
 	"tether/internal/app"
 	"tether/internal/cli"
+	"tether/internal/config"
 	"tether/internal/room"
 )
 
@@ -24,7 +25,7 @@ func TestApp(t *testing.T) {
 }
 
 func shortAppHome() string {
-	base, err := os.MkdirTemp("/tmp", "tt-ap-*")
+	base, err := os.MkdirTemp(config.ShortTempDir(), "tt-ap-*")
 	Expect(err).NotTo(HaveOccurred())
 	DeferCleanup(func() { _ = os.RemoveAll(base) })
 	return filepath.Join(base, "th")

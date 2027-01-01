@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"syscall"
 	"testing"
 	"time"
 
@@ -24,7 +23,7 @@ func TestDaemon(t *testing.T) {
 }
 
 func tempDaemonHome() string {
-	base, err := os.MkdirTemp("/tmp", "tt-dm-*")
+	base, err := os.MkdirTemp(config.ShortTempDir(), "tt-dm-*")
 	Expect(err).NotTo(HaveOccurred())
 	DeferCleanup(func() { _ = os.RemoveAll(base) })
 	return filepath.Join(base, "th")
@@ -159,7 +158,7 @@ var _ = Describe("Daemon environment hygiene, muxes, and clean retention", func(
 		lockFile, err := os.OpenFile(config.LockPath(home), os.O_CREATE|os.O_RDWR, 0o600)
 		Expect(err).NotTo(HaveOccurred())
 		DeferCleanup(func() { _ = lockFile.Close() })
-		Expect(syscall.Flock(int(lockFile.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)).To(Succeed())
+		Expect(daemon.AcquireLock(lockFile)).To(Succeed())
 
 		lockedRep, err := daemon.Clean(home, daemon.CleanOptions{All: true, Now: now})
 		Expect(err).NotTo(HaveOccurred())
@@ -169,7 +168,7 @@ var _ = Describe("Daemon environment hygiene, muxes, and clean retention", func(
 		_, err = os.Lstat(recentAudit)
 		Expect(err).NotTo(HaveOccurred())
 
-		_ = syscall.Flock(int(lockFile.Fd()), syscall.LOCK_UN)
+		_ = daemon.ReleaseLock(lockFile)
 		allRep, err := daemon.Clean(home, daemon.CleanOptions{All: true, Now: now})
 		Expect(err).NotTo(HaveOccurred())
 		Expect(allRep.DaemonRunning).To(BeFalse())

@@ -13,7 +13,6 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 
 	"tether/internal/config"
@@ -34,6 +33,15 @@ type StatusInfo struct {
 	SocketPath   string `json:"socket_path"`
 	ListenAddr   string `json:"listen_addr"`
 	StartedAt    string `json:"started_at,omitempty"`
+}
+
+// AutoStartResult holds platform-neutral auto-start installation and removal metadata.
+type AutoStartResult struct {
+	Label     string
+	Path      string
+	ErrorCode string
+	Removed   bool
+	Status    StatusInfo
 }
 
 // Hooks allows higher-level subsystems (OAuth, MCP, Room) to mount routes on the UDS and loopback HTTP muxes.
@@ -115,51 +123,22 @@ func Run(ctx context.Context, home, version, listenOverride string, hooks Hooks)
 	}
 
 	lockPath := config.LockPath(home)
-	if fi, err := os.Lstat(lockPath); err == nil && fi.Mode()&os.ModeSymlink != 0 {
-		return fmt.Errorf("refusing symlinked lock file %s", lockPath)
-	}
-	lockFile, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
+	lockFile, err := config.OpenLockFile0600(lockPath)
 	if err != nil {
-		return fmt.Errorf("open lock file %s: %w", lockPath, err)
-	}
-	defer func() { _ = lockFile.Close() }()
-	if err := lockFile.Chmod(0o600); err != nil {
-		return fmt.Errorf("chmod lock file: %w", err)
-	}
-	if err := syscall.Flock(int(lockFile.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
-			return ErrAlreadyRunning
-		}
-		return fmt.Errorf("flock %s: %w", lockPath, err)
-	}
-	defer func() { _ = syscall.Flock(int(lockFile.Fd()), syscall.LOCK_UN) }()
-
-	sockPath := config.SocketPath(home)
-	if fi, err := os.Lstat(sockPath); err == nil {
-		if fi.Mode()&os.ModeSymlink != 0 || fi.IsDir() {
-			return fmt.Errorf("refusing non-socket path at %s", sockPath)
-		}
-		if err := os.Remove(sockPath); err != nil {
-			return fmt.Errorf("unlink stale socket %s: %w", sockPath, err)
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
+	defer func() { _ = lockFile.Close() }()
+	if err := AcquireLock(lockFile); err != nil {
+		return err
+	}
+	defer func() { _ = ReleaseLock(lockFile) }()
 
-	udsRawLn, err := net.Listen("unix", sockPath)
+	sockPath := config.SocketPath(home)
+	udsLn, cleanupControlPlane, err := listenControlPlane(home)
 	if err != nil {
-		return fmt.Errorf("listen unix %s: %w", sockPath, err)
+		return err
 	}
-	if err := os.Chmod(sockPath, 0o600); err != nil {
-		_ = udsRawLn.Close()
-		_ = os.Remove(sockPath)
-		return fmt.Errorf("chmod 0600 %s: %w", sockPath, err)
-	}
-	udsLn := wrapPeerCredListener(udsRawLn)
-	defer func() {
-		_ = udsLn.Close()
-		_ = os.Remove(sockPath)
-	}()
+	defer cleanupControlPlane()
 
 	if err := config.ValidateLoopbackAddr(cfg.ListenAddr); err != nil {
 		return err
@@ -192,7 +171,7 @@ func Run(ctx context.Context, home, version, listenOverride string, hooks Hooks)
 	}
 	defer func() { _ = os.Remove(pidPath) }()
 
-	runCtx, stopSignals := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
+	runCtx, stopSignals := signal.NotifyContext(ctx, shutdownSignals()...)
 	defer stopSignals()
 
 	shutdownCtx, requestShutdown := context.WithCancel(runCtx)
@@ -239,20 +218,7 @@ func Run(ctx context.Context, home, version, listenOverride string, hooks Hooks)
 
 // NewUDSHTTPClient builds an HTTP client bound strictly to <TETHER_HOME>/run/tether.sock.
 func NewUDSHTTPClient(sockPath string, timeout time.Duration) *http.Client {
-	if timeout <= 0 {
-		timeout = 2 * time.Second
-	}
-	transport := &http.Transport{
-		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			var d net.Dialer
-			return d.DialContext(ctx, "unix", sockPath)
-		},
-		DisableKeepAlives: true,
-	}
-	return &http.Client{
-		Transport: transport,
-		Timeout:   timeout,
-	}
+	return NewControlPlaneHTTPClient(sockPath, timeout)
 }
 
 // ProbeStatus queries daemon state read-only without creating directories or mutating files.
@@ -274,18 +240,11 @@ func ProbeStatus(home, version string) (StatusInfo, error) {
 		ListenAddr:   cfg.ListenAddr,
 	}
 
-	fi, err := os.Lstat(sockPath)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return stopped, nil
-		}
-		return StatusInfo{}, err
-	}
-	if fi.Mode()&os.ModeSymlink != 0 || fi.Mode()&os.ModeSocket == 0 || fi.Mode().Perm()&0o077 != 0 {
+	if !controlPlaneExistsReadOnly(home) {
 		return stopped, nil
 	}
 
-	client := NewUDSHTTPClient(sockPath, 500*time.Millisecond)
+	client := NewControlPlaneHTTPClient(sockPath, 500*time.Millisecond)
 	resp, err := client.Get("http://unix/v1/status")
 	if err != nil {
 		return stopped, nil
@@ -334,14 +293,10 @@ func StartBackground(home, version, exePath, listenOverride string) (StatusInfo,
 	}
 
 	logPath := filepath.Join(config.LogsDir(home), "daemon.log")
-	if fi, err := os.Lstat(logPath); err == nil && fi.Mode()&os.ModeSymlink != 0 {
-		return StatusInfo{}, false, fmt.Errorf("refusing symlinked daemon log %s", logPath)
-	}
-	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	logFile, err := config.OpenFileAppend0600(logPath)
 	if err != nil {
 		return StatusInfo{}, false, fmt.Errorf("open daemon log %s: %w", logPath, err)
 	}
-	_ = logFile.Chmod(0o600)
 
 	argv := []string{"daemon", "run"}
 	if listenOverride != "" {
@@ -351,7 +306,7 @@ func StartBackground(home, version, exePath, listenOverride string) (StatusInfo,
 	cmd.Env = append(ScrubEnv(os.Environ()), "TETHER_HOME="+home)
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	configureDetachedCmd(cmd)
 
 	if err := cmd.Start(); err != nil {
 		_ = logFile.Close()
@@ -397,15 +352,12 @@ func StopBackground(home, version string) (StatusInfo, bool, error) {
 	}
 
 	if st.ServiceState == "stopped" && !lockHeld {
-		if _, statErr := os.Lstat(config.RunDir(home)); statErr == nil {
-			_ = os.Remove(config.SocketPath(home))
-			_ = os.Remove(config.PIDPath(home))
-		}
+		cleanupDeadControlPlaneRemnants(home)
 		return st, true, nil
 	}
 
 	sockPath := config.SocketPath(home)
-	client := NewUDSHTTPClient(sockPath, 1*time.Second)
+	client := NewControlPlaneHTTPClient(sockPath, 1*time.Second)
 	req, _ := http.NewRequest(http.MethodPost, "http://unix/v1/shutdown", nil)
 	resp, postErr := client.Do(req)
 	if resp != nil {
@@ -414,7 +366,7 @@ func StopBackground(home, version string) (StatusInfo, bool, error) {
 
 	if postErr != nil || (resp != nil && resp.StatusCode != http.StatusOK) {
 		if pid := readRecordedPID(home); pid > 1 {
-			_ = syscall.Kill(pid, syscall.SIGTERM)
+			terminateDaemonPIDFallback(pid)
 		}
 	}
 
@@ -423,10 +375,7 @@ func StopBackground(home, version string) (StatusInfo, bool, error) {
 		held, _ := IsLockHeldReadOnly(home)
 		cur, probeErr := ProbeStatus(home, version)
 		if !held && probeErr == nil && cur.ServiceState == "stopped" {
-			if _, statErr := os.Lstat(config.RunDir(home)); statErr == nil {
-				_ = os.Remove(config.SocketPath(home))
-				_ = os.Remove(config.PIDPath(home))
-			}
+			cleanupDeadControlPlaneRemnants(home)
 			return cur, false, nil
 		}
 		time.Sleep(25 * time.Millisecond)

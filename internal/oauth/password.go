@@ -151,18 +151,11 @@ func SavePairingPassword(home, password string, now time.Time) (PasswordRecord, 
 // LoadPairingPasswordReadOnly loads <TETHER_HOME>/oauth/password.json without mutating disk.
 func LoadPairingPasswordReadOnly(home string) (PasswordRecord, bool, error) {
 	p := config.OAuthPasswordPath(home)
-	fi, err := os.Lstat(p)
-	if err != nil {
+	if err := config.VerifySecretFileReadOnly(p); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return PasswordRecord{}, false, nil
 		}
 		return PasswordRecord{}, false, err
-	}
-	if fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
-		return PasswordRecord{}, false, fmt.Errorf("oauth password file %s must be a non-symlink regular file", p)
-	}
-	if fi.Mode().Perm()&0o077 != 0 {
-		return PasswordRecord{}, false, fmt.Errorf("oauth password file %s has insecure permissions %04o (expected 0600)", p, fi.Mode().Perm())
 	}
 	raw, err := os.ReadFile(p)
 	if err != nil {

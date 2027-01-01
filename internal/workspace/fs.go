@@ -11,6 +11,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"tether/internal/config"
 	"tether/internal/domain"
 )
 
@@ -255,6 +256,13 @@ func (m *Manager) FSEdit(ctx context.Context, in FSEditInput) (FSEditResult, err
 		return FSEditResult{}, domain.NewError("FS_INVALID_TARGET", "target must be non-empty when create is false")
 	}
 
+	isLink, err := config.IsReparseOrSymlink(targetPath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return FSEditResult{}, domain.NewError("FS_NOT_FOUND", fmt.Sprintf("file %q does not exist", in.RelPath))
+		}
+		return FSEditResult{}, err
+	}
 	fi, err := os.Lstat(targetPath)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -262,7 +270,7 @@ func (m *Manager) FSEdit(ctx context.Context, in FSEditInput) (FSEditResult, err
 		}
 		return FSEditResult{}, err
 	}
-	if fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
+	if isLink || !fi.Mode().IsRegular() {
 		return FSEditResult{}, domain.NewError("WORKSPACE_OUTSIDE_ROOTS", fmt.Sprintf("refusing to edit non-regular or symlinked file %q", in.RelPath))
 	}
 
@@ -284,7 +292,7 @@ func (m *Manager) FSEdit(ctx context.Context, in FSEditInput) (FSEditResult, err
 	}
 
 	updated := strings.Replace(origText, in.Target, in.Replacement, 1)
-	if err := writeFileAtomicPerm(targetPath, []byte(updated), fi.Mode().Perm()); err != nil {
+	if err := config.WriteFileAtomicPerm(targetPath, []byte(updated), fi.Mode().Perm()); err != nil {
 		return FSEditResult{}, err
 	}
 
@@ -297,41 +305,6 @@ func (m *Manager) FSEdit(ctx context.Context, in FSEditInput) (FSEditResult, err
 	}, nil
 }
 
-func writeFileAtomicPerm(targetPath string, content []byte, perm os.FileMode) error {
-	dir := filepath.Dir(targetPath)
-	tmp, err := os.CreateTemp(dir, ".tether-edit-*")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	cleanup := true
-	defer func() {
-		if cleanup {
-			_ = os.Remove(tmpName)
-		}
-	}()
-	if err := tmp.Chmod(perm); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if _, err := tmp.Write(content); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmpName, targetPath); err != nil {
-		return err
-	}
-	cleanup = false
-	return nil
-}
-
 func listDirectoryEntries(dir string) ([]DirEntryInfo, error) {
 	raw, err := os.ReadDir(dir)
 	if err != nil {
@@ -339,14 +312,19 @@ func listDirectoryEntries(dir string) ([]DirEntryInfo, error) {
 	}
 	entries := make([]DirEntryInfo, 0, len(raw))
 	for _, de := range raw {
-		fi, lerr := os.Lstat(filepath.Join(dir, de.Name()))
+		entryPath := filepath.Join(dir, de.Name())
+		isLink, lerr := config.IsReparseOrSymlink(entryPath)
+		if lerr != nil {
+			continue
+		}
+		fi, lerr := os.Lstat(entryPath)
 		if lerr != nil {
 			continue
 		}
 		kind := "file"
 		var size int64
 		switch {
-		case fi.Mode()&os.ModeSymlink != 0:
+		case isLink:
 			kind = "symlink"
 		case fi.IsDir():
 			kind = "directory"

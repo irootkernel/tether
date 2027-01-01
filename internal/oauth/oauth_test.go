@@ -26,7 +26,7 @@ func TestOAuth(t *testing.T) {
 }
 
 func shortOAuthHome() string {
-	base, err := os.MkdirTemp("/tmp", "tt-oa-*")
+	base, err := os.MkdirTemp(config.ShortTempDir(), "tt-oa-*")
 	Expect(err).NotTo(HaveOccurred())
 	DeferCleanup(func() { _ = os.RemoveAll(base) })
 	return filepath.Join(base, "th")

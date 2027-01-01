@@ -8,7 +8,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"tether/internal/config"
@@ -52,38 +51,6 @@ func ParseOlderThan(raw string) (time.Duration, error) {
 		return 0, fmt.Errorf("invalid --older-than duration %q (expected positive <Nd>, e.g. 14d)", raw)
 	}
 	return dur, nil
-}
-
-// IsLockHeldReadOnly checks whether <TETHER_HOME>/run/tether.lock is held by an active daemon without creating or mutating files.
-func IsLockHeldReadOnly(home string) (bool, error) {
-	lockPath := config.LockPath(home)
-	fi, err := os.Lstat(lockPath)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return false, nil
-		}
-		return false, err
-	}
-	if fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
-		return false, fmt.Errorf("lock path %s must be a non-symlink regular file", lockPath)
-	}
-	f, err := os.Open(lockPath)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return false, nil
-		}
-		return false, err
-	}
-	defer func() { _ = f.Close() }()
-
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
-			return true, nil
-		}
-		return false, err
-	}
-	_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
-	return false, nil
 }
 
 // Clean prunes stale logs and unheld dead UDS/PID remnants under <TETHER_HOME> while preserving config.yaml and oauth/.
@@ -137,7 +104,7 @@ func Clean(home string, opts CleanOptions) (CleanReport, error) {
 
 	// 1. Dead runtime remnants in <TETHER_HOME>/run when daemon lock is NOT held.
 	if !lockHeld {
-		for _, deadPath := range []string{config.SocketPath(home), config.PIDPath(home)} {
+		for _, deadPath := range deadControlPlanePaths(home) {
 			fi, err := os.Lstat(deadPath)
 			if err != nil {
 				continue
