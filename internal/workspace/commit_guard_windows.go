@@ -4,7 +4,16 @@ package workspace
 
 import (
 	"strings"
+	"unicode/utf8"
 )
+
+func isPowerShellSingleQuote(r rune) bool {
+	return r == '\'' || r == '\u2018' || r == '\u2019' || r == '\u201a' || r == '\u201b'
+}
+
+func isPowerShellDoubleQuote(r rune) bool {
+	return r == '"' || r == '\u201c' || r == '\u201d' || r == '\u201e'
+}
 
 func normalizePowerShellNewlines(s string) string {
 	s = strings.ReplaceAll(s, "\r\n", "\n")
@@ -61,50 +70,71 @@ func splitPowerShellSegments(src string) [][]string {
 	n := len(src)
 	for i := 0; i < n; i++ {
 		ch := src[i]
+		r, rSize := utf8.DecodeRuneInString(src[i:])
 
 		if inSing {
-			if ch == '\'' {
-				if i+1 < n && src[i+1] == '\'' {
-					curTok.WriteByte('\'')
-					i++
-				} else {
-					inSing = false
+			if isPowerShellSingleQuote(r) {
+				if i+rSize < n {
+					nr, nrSize := utf8.DecodeRuneInString(src[i+rSize:])
+					if isPowerShellSingleQuote(nr) {
+						curTok.WriteRune(nr)
+						i += rSize + nrSize - 1
+						inTok = true
+						continue
+					}
 				}
+				inSing = false
+				i += rSize - 1
 			} else {
-				curTok.WriteByte(ch)
+				curTok.WriteString(src[i : i+rSize])
+				i += rSize - 1
 			}
 			inTok = true
 			continue
 		}
 
 		if inDoub {
-			switch ch {
-			case '`':
+			if ch == '`' {
 				if i+1 < n {
 					i++
-					curTok.WriteByte(decodePowerShellBacktick(src[i]))
+					if src[i] < utf8.RuneSelf {
+						curTok.WriteByte(decodePowerShellBacktick(src[i]))
+					} else {
+						_, nrSize := utf8.DecodeRuneInString(src[i:])
+						curTok.WriteString(src[i : i+nrSize])
+						i += nrSize - 1
+					}
 				}
-			case '"':
-				if i+1 < n && src[i+1] == '"' {
-					curTok.WriteByte('"')
-					i++
-				} else {
-					inDoub = false
+			} else if isPowerShellDoubleQuote(r) {
+				if i+rSize < n {
+					nr, nrSize := utf8.DecodeRuneInString(src[i+rSize:])
+					if isPowerShellDoubleQuote(nr) {
+						curTok.WriteRune(nr)
+						i += rSize + nrSize - 1
+						inTok = true
+						continue
+					}
 				}
-			default:
-				curTok.WriteByte(ch)
+				inDoub = false
+				i += rSize - 1
+			} else {
+				curTok.WriteString(src[i : i+rSize])
+				i += rSize - 1
 			}
 			inTok = true
 			continue
 		}
 
-		// PowerShell here-strings: @"...\n"@ or @'...\n'@ with closing delimiter at column 0.
-		if ch == '@' && i+1 < n && (src[i+1] == '"' || src[i+1] == '\'') {
-			if body, nextIdx, ok := consumePowerShellHereString(src, i); ok {
-				curTok.WriteString(body)
-				inTok = true
-				i = nextIdx - 1
-				continue
+		// PowerShell here-strings: @"...\n"@ or @'...\n'@ (including Unicode quote variants) with closing delimiter at column 0.
+		if ch == '@' && i+1 < n {
+			nr, _ := utf8.DecodeRuneInString(src[i+1:])
+			if isPowerShellDoubleQuote(nr) || isPowerShellSingleQuote(nr) {
+				if body, nextIdx, ok := consumePowerShellHereString(src, i); ok {
+					curTok.WriteString(body)
+					inTok = true
+					i = nextIdx - 1
+					continue
+				}
 			}
 		}
 
@@ -130,6 +160,19 @@ func splitPowerShellSegments(src string) [][]string {
 			continue
 		}
 
+		if isPowerShellSingleQuote(r) {
+			inSing = true
+			inTok = true
+			i += rSize - 1
+			continue
+		}
+		if isPowerShellDoubleQuote(r) {
+			inDoub = true
+			inTok = true
+			i += rSize - 1
+			continue
+		}
+
 		switch ch {
 		case '`':
 			if i+1 < n {
@@ -141,12 +184,6 @@ func splitPowerShellSegments(src string) [][]string {
 				curTok.WriteByte(decodePowerShellBacktick(src[i]))
 				inTok = true
 			}
-		case '\'':
-			inSing = true
-			inTok = true
-		case '"':
-			inDoub = true
-			inTok = true
 		case ' ', '\t', '\r':
 			flushTok()
 		case '\n', ';', '(', ')', '{', '}':
@@ -192,8 +229,9 @@ func splitPowerShellSegments(src string) [][]string {
 				flushSeg()
 			}
 		default:
-			curTok.WriteByte(ch)
+			curTok.WriteString(src[i : i+rSize])
 			inTok = true
+			i += rSize - 1
 		}
 	}
 
@@ -215,8 +253,13 @@ func decodePowerShellBacktick(c byte) byte {
 }
 
 func consumePowerShellHereString(src string, start int) (body string, nextIdx int, ok bool) {
-	quote := src[start+1]
-	j := start + 2
+	quote, qSize := utf8.DecodeRuneInString(src[start+1:])
+	isSingle := isPowerShellSingleQuote(quote)
+	isDouble := isPowerShellDoubleQuote(quote)
+	if !isSingle && !isDouble {
+		return "", start, false
+	}
+	j := start + 1 + qSize
 	for j < len(src) && (src[j] == ' ' || src[j] == '\t') {
 		j++
 	}
@@ -224,7 +267,6 @@ func consumePowerShellHereString(src string, start int) (body string, nextIdx in
 		return "", start, false
 	}
 	bodyStart := j + 1
-	closeMarker := string([]byte{quote, '@'})
 
 	pos := bodyStart
 	for pos <= len(src) {
@@ -239,12 +281,15 @@ func consumePowerShellHereString(src string, start int) (body string, nextIdx in
 			afterLine = pos + lineEnd + 1
 		}
 
-		// PowerShell requires the closing "@ or '@ delimiter to begin at column 0;
+		// PowerShell requires the closing "@ or '@ delimiter (including Unicode quote variants) to begin at column 0;
 		// it always closes the here-string regardless of trailing characters (e.g. "@.Trim()).
-		if strings.HasPrefix(line, closeMarker) {
-			rawBody := src[bodyStart:pos]
-			rawBody = strings.TrimSuffix(rawBody, "\n")
-			return rawBody, pos + 2, true
+		if len(line) > 0 {
+			lr, lrSize := utf8.DecodeRuneInString(line)
+			if ((isSingle && isPowerShellSingleQuote(lr)) || (isDouble && isPowerShellDoubleQuote(lr))) && strings.HasPrefix(line[lrSize:], "@") {
+				rawBody := src[bodyStart:pos]
+				rawBody = strings.TrimSuffix(rawBody, "\n")
+				return rawBody, pos + lrSize + 1, true
+			}
 		}
 
 		if lineEnd < 0 {
@@ -558,28 +603,38 @@ func extractFirstPowerShellHereString(fullCommand string) (string, bool) {
 
 	for i := 0; i < len(src); i++ {
 		ch := src[i]
+		r, rSize := utf8.DecodeRuneInString(src[i:])
 		if inSing {
-			if ch == '\'' {
-				if i+1 < len(src) && src[i+1] == '\'' {
-					i++
-				} else {
-					inSing = false
+			if isPowerShellSingleQuote(r) {
+				if i+rSize < len(src) {
+					nr, nrSize := utf8.DecodeRuneInString(src[i+rSize:])
+					if isPowerShellSingleQuote(nr) {
+						i += rSize + nrSize - 1
+						continue
+					}
 				}
+				inSing = false
 			}
+			i += rSize - 1
 			continue
 		}
 		if inDoub {
 			if ch == '`' && i+1 < len(src) {
-				i++
+				_, nrSize := utf8.DecodeRuneInString(src[i+1:])
+				i += nrSize
 				continue
 			}
-			if ch == '"' {
-				if i+1 < len(src) && src[i+1] == '"' {
-					i++
-				} else {
-					inDoub = false
+			if isPowerShellDoubleQuote(r) {
+				if i+rSize < len(src) {
+					nr, nrSize := utf8.DecodeRuneInString(src[i+rSize:])
+					if isPowerShellDoubleQuote(nr) {
+						i += rSize + nrSize - 1
+						continue
+					}
 				}
+				inDoub = false
 			}
+			i += rSize - 1
 			continue
 		}
 		// PowerShell block comment <# ... #> outside quotes (multiline-safe, ignores quotes inside).
@@ -598,15 +653,22 @@ func extractFirstPowerShellHereString(fullCommand string) (string, bool) {
 			}
 			continue
 		}
-		if ch == '@' && i+1 < len(src) && (src[i+1] == '"' || src[i+1] == '\'') {
-			if body, _, ok := consumePowerShellHereString(src, i); ok {
-				return body, true
+		if ch == '@' && i+1 < len(src) {
+			nr, _ := utf8.DecodeRuneInString(src[i+1:])
+			if isPowerShellDoubleQuote(nr) || isPowerShellSingleQuote(nr) {
+				if body, _, ok := consumePowerShellHereString(src, i); ok {
+					return body, true
+				}
 			}
 		}
-		if ch == '\'' {
+		if isPowerShellSingleQuote(r) {
 			inSing = true
-		} else if ch == '"' {
+			i += rSize - 1
+		} else if isPowerShellDoubleQuote(r) {
 			inDoub = true
+			i += rSize - 1
+		} else {
+			i += rSize - 1
 		}
 	}
 	return "", false

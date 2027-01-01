@@ -345,6 +345,7 @@ var _ = Describe("Two-track HostProfile resolution and 4-profile MCP metadata", 
 			title := initResp.Result.ServerInfo.Title
 			instr := initResp.Result.Instructions
 			Expect(title).To(Equal(mcp.ServerTitleForProfile(prof)))
+			Expect(title).To(Equal("Tether"))
 			Expect(instr).To(Equal(mcp.ServerInstructionsForProfile(prof)))
 			Expect(utf8.RuneCountInString(instr)).To(BeNumerically(">", 0))
 			Expect(utf8.RuneCountInString(instr)).To(BeNumerically("<=", mcp.MaxServerInstructionsChars))
@@ -384,7 +385,6 @@ var _ = Describe("Two-track HostProfile resolution and 4-profile MCP metadata", 
 			}
 
 			if prof.GOOS == "windows" {
-				Expect(title).To(ContainSubstring("Windows"))
 				Expect(instr).To(ContainSubstring("Windows"))
 				Expect(instr).To(ContainSubstring("PowerShell (pwsh)"))
 				Expect(byName["workspace_list"].Description).To(ContainSubstring("Windows"))
@@ -398,7 +398,6 @@ var _ = Describe("Two-track HostProfile resolution and 4-profile MCP metadata", 
 				Expect(byName["room_turn"].Description).To(ContainSubstring("Windows"))
 				Expect(byName["room_wait"].Description).To(ContainSubstring("Windows"))
 			} else {
-				Expect(title).To(ContainSubstring("Mac"))
 				Expect(instr).To(ContainSubstring("macOS"))
 			}
 

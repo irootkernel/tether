@@ -108,19 +108,8 @@ func ResolveHostProfile(goos, aquariumPluginRoot string, getenv func(string) str
 	}
 }
 
-// ServerTitleForProfile returns the MCP serverInfo.title tailored to the resolved HostProfile.
-func ServerTitleForProfile(p HostProfile) string {
-	norm := normalizeHostProfile(p)
-	isWindows := norm.GOOS == "windows"
-	if norm.Mode == ProfileStandalone {
-		if isWindows {
-			return "Tether Windows Host, Herdr, and Room Bridge"
-		}
-		return "Tether Mac Host, Herdr, and Room Bridge"
-	}
-	if isWindows {
-		return "Tether Windows Host, Herdr, Aquarium, Sorage, and Room Bridge"
-	}
+// ServerTitleForProfile returns the uniform short MCP serverInfo.title ("Tether") across all HostProfiles.
+func ServerTitleForProfile(_ HostProfile) string {
 	return ServerTitle
 }
 

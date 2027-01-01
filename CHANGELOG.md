@@ -15,6 +15,7 @@ All notable release changes to **Tether** (`tether` CLI/Remote MCP host bridge d
 ### Changed
 
 - **`TIDE v0.1.1` (`ADR-0006`) contract alignment**: Add closed 4-field `surfaces.cli` (`read_only_commands: ["daemon status", "oauth status", "room open", "room turn", "room wait", "room read", "room list", "room close"]`, `write_commands: ["init", "daemon run", "daemon start", "daemon stop", "daemon restart", "daemon install", "daemon uninstall", "oauth init-client", "oauth set-password", "oauth pair", "oauth revoke", "clean"]`, `state_scopes: ["tool_home", "uds_daemon"]`, `worktree_runtime_dirs: []`) to `tether version --contract --json`, advance `cli.Version` to `0.1.1`, support fail-closed `TETHER_TIDE_BIN` validator selection in `make test-deploy`, and refresh the embedded `skills/use-tether` `tide-tree-sha256/v1` digest.
+- **Short MCP `serverInfo.title` & validation fixes**: Unify `serverInfo.title` to `"Tether"` across all 4 `(GOOS × Mode)` profiles for clean Gemini Custom Connected App labeling (keeping `ServerInstructions` and `darwin` `Aquarium` `tools/list` unchanged), recognize PowerShell Unicode smart single/double quotes (`U+2018`–`U+201B`, `U+201C`–`U+201E`) identically to ASCII quotes in `commit_guard_windows.go`, and document Windows PowerShell `Get-Content -LiteralPath` quoting alongside macOS `/bin/cat` in Mode 4 handoff guidance.
 
 ## v0.1.0 - 2026-12-28
 

@@ -223,6 +223,46 @@ var _ = Describe("Windows PowerShell commit guard and login environment", func()
 				command:       `git.exe commit -m "chore: regular repo"`,
 				isRoadmapRepo: false,
 			},
+			{
+				name:          "blocks git commit after ASCII single quote closed by Unicode U+2019",
+				command:       "Set-Content a.md 'text\u2019; git commit -m \u2018msg\u2019",
+				isRoadmapRepo: true,
+				wantErrCode:   "COMMIT_GATE_DENIED",
+			},
+			{
+				name:          "blocks git commit after mixed Unicode single quotes U+2018 U+201A U+201B",
+				command:       "Write-Output \u2018a'; Write-Output \u201ab\u201b; git.exe commit -m \u2018wip\u2019",
+				isRoadmapRepo: true,
+				wantErrCode:   "COMMIT_GATE_DENIED",
+			},
+			{
+				name:          "blocks git commit after mixed ASCII and Unicode double quotes U+201C U+201D U+201E",
+				command:       "Write-Output \"a\u201d; Write-Output \u201eb\u201c; git commit -m \u201cwip\u201d",
+				isRoadmapRepo: true,
+				wantErrCode:   "COMMIT_GATE_DENIED",
+			},
+			{
+				name:          "allows gated commit with doubled mixed Unicode single and double quote escapes",
+				command:       "$env:AQUARIUM_COMMIT_GATE = \u201ctask-commit-v1\u201d; git commit -m \u2018[FIX] Handle '\u2019quoted\u201b\u201a text\n\nAquarium-Workflow: aquarium:task-handler\nAquarium-Epic: EPIC-010\nAquarium-Task: TASK-042\u2019",
+				isRoadmapRepo: true,
+			},
+			{
+				name:            "allows commit with Unicode single-quoted here-string piped to -F -",
+				command:         "@\u2018\n" + validTrailerMsg + "\n\u2019@ | git.exe commit -F -",
+				isRoadmapRepo:   true,
+				allowTaskCommit: true,
+			},
+			{
+				name:            "allows commit with Unicode double-quoted here-string piped to -F -",
+				command:         "@\u201c\n" + validTrailerMsg + "\n\u201d@ | git.exe commit -F -",
+				isRoadmapRepo:   true,
+				allowTaskCommit: true,
+			},
+			{
+				name:          "ignores git commit text inside Unicode here-string",
+				command:       "Write-Output @\u2018\ngit commit -m \u2018not a command\u2019\n\u2019@",
+				isRoadmapRepo: true,
+			},
 		}
 
 		for _, tc := range cases {

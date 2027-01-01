@@ -205,11 +205,7 @@ def test_epic002_oauth_pkce_stable_refresh_and_mcp_11_tool_standalone(
             ).decode("utf-8")
         )
         init_result = init_payload["result"]
-        want_standalone_title = (
-            "Tether Windows Host, Herdr, and Room Bridge"
-            if sys.platform == "win32"
-            else "Tether Mac Host, Herdr, and Room Bridge"
-        )
+        want_standalone_title = "Tether"
         want_os_kw = "Windows" if sys.platform == "win32" else "macOS"
         want_shell_kw = (
             "PowerShell (pwsh)" if sys.platform == "win32" else "/bin/zsh -lc"
@@ -360,11 +356,7 @@ def test_epic002_oauth_pkce_and_mcp_12_tool_aquarium_profile(
             ).decode("utf-8")
         )
         init_result = init_payload["result"]
-        want_aq_title = (
-            "Tether Windows Host, Herdr, Aquarium, Sorage, and Room Bridge"
-            if sys.platform == "win32"
-            else "Tether Mac Host, Herdr, Aquarium, Sorage, and Room Bridge"
-        )
+        want_aq_title = "Tether"
         want_os_kw = "Windows" if sys.platform == "win32" else "macOS"
         assert init_result["serverInfo"]["title"] == want_aq_title
         assert 0 < len(init_result["instructions"]) <= 400
