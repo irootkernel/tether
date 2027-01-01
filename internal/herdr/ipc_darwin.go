@@ -7,9 +7,12 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 )
+
+func configureHiddenCmd(_ *exec.Cmd) {}
 
 // coreSocketCandidates resolves the 5-level herdr-core socket precedence.
 // When HC_SOCKET is explicitly set, only that single candidate is returned.

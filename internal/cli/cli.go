@@ -385,10 +385,10 @@ func runHelpTopic(topics []string, stdout, stderr io.Writer, jsonMode bool) int 
 }
 
 func printRootHelp(stdout io.Writer) {
-	_, _ = fmt.Fprintf(stdout, `tether v%s — Mac-local Remote MCP, Herdr, Aquarium, and Room host bridge
+	_, _ = fmt.Fprintf(stdout, `tether v%s — Local Remote MCP, Herdr, Aquarium, and Room host bridge
 
 Usage:
-  tether init [--restart] [--no-launchd] [--no-funnel]
+  tether init [--restart] [--no-autostart] [--no-funnel]
   tether version [--json | --contract --json]
   tether doctor [--json | --contract --json]
   tether config <show | init | reset [--dry-run | --yes]> [--json]
@@ -402,7 +402,7 @@ Usage:
 func printSubcommandHelp(topic string, stdout, stderr io.Writer, jsonMode bool) int {
 	switch topic {
 	case "init":
-		_, _ = io.WriteString(stdout, "Usage: tether init [--restart] [--no-launchd] [--no-funnel]\n")
+		_, _ = io.WriteString(stdout, "Usage: tether init [--restart] [--no-autostart] [--no-funnel]\n")
 	case "version":
 		_, _ = io.WriteString(stdout, "Usage: tether version [--json | --contract --json]\n")
 	case "doctor":

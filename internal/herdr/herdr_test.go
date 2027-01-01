@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -252,7 +253,11 @@ var _ = Describe("Unified herdr-core (hc 0.1.20+) adapter", func() {
 		Expect(opened.Session).To(Equal("desktop-alt"))
 		Expect(opened.OwnedByTether).To(BeTrue())
 		openCall := calls[len(calls)-1]
-		Expect(openCall.args).To(ContainElements("--label", "subagent_pane=1", "--label", "owner=tether", "--name", "c-tether-core-job", "--", "/bin/zsh"))
+		if runtime.GOOS == "windows" {
+			Expect(openCall.args).To(ContainElements("--label", "subagent_pane=1", "--label", "owner=tether", "--name", "c-tether-core-job", "--", "-NoLogo", "-NoProfile", "-Command"))
+		} else {
+			Expect(openCall.args).To(ContainElements("--label", "subagent_pane=1", "--label", "owner=tether", "--name", "c-tether-core-job", "--", "/bin/zsh"))
+		}
 		Expect(openCall.env).To(ContainElement("HC_SESSION=desktop-alt"))
 		for _, kv := range openCall.env {
 			Expect(strings.HasPrefix(kv, "HERDR_PANE_ID=")).To(BeFalse())

@@ -7,14 +7,16 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
+	"unicode"
 )
 
 // ErrInitAborted indicates the operator cancelled `tether init` via Ctrl+C or EOF.
 var ErrInitAborted = errors.New("init cancelled by operator")
 
-// ExpandTildeDir expands a leading `~` or `~/` against userHome.
+// ExpandTildeDir expands a leading `~`, `~/`, or `~\` against userHome.
 func ExpandTildeDir(raw, userHome string) string {
 	trimmed := strings.TrimSpace(raw)
 	if userHome == "" {
@@ -23,37 +25,125 @@ func ExpandTildeDir(raw, userHome string) string {
 	if trimmed == "~" {
 		return filepath.Clean(userHome)
 	}
-	if strings.HasPrefix(trimmed, "~/") {
+	if strings.HasPrefix(trimmed, "~/") || strings.HasPrefix(trimmed, `~\`) {
 		return filepath.Join(filepath.Clean(userHome), trimmed[2:])
 	}
 	return trimmed
 }
 
-func longestCommonPrefix(items []string) string {
+func isWindowsDrivePrefix(s string) bool {
+	return len(s) >= 2 && ((s[0] >= 'A' && s[0] <= 'Z') || (s[0] >= 'a' && s[0] <= 'z')) && s[1] == ':'
+}
+
+func hasPathPrefix(name, prefix string, caseInsensitive bool) bool {
+	if !caseInsensitive {
+		return strings.HasPrefix(name, prefix)
+	}
+	if len(name) < len(prefix) {
+		return false
+	}
+	return strings.EqualFold(name[:len(prefix)], prefix)
+}
+
+func longestCommonPrefix(items []string, caseInsensitive bool) string {
 	if len(items) == 0 {
 		return ""
 	}
-	prefix := items[0]
+	if !caseInsensitive {
+		prefix := items[0]
+		for _, s := range items[1:] {
+			maxLen := len(prefix)
+			if len(s) < maxLen {
+				maxLen = len(s)
+			}
+			i := 0
+			for i < maxLen && prefix[i] == s[i] {
+				i++
+			}
+			prefix = prefix[:i]
+			if prefix == "" {
+				break
+			}
+		}
+		return prefix
+	}
+	prefix := []rune(items[0])
 	for _, s := range items[1:] {
+		sr := []rune(s)
 		maxLen := len(prefix)
-		if len(s) < maxLen {
-			maxLen = len(s)
+		if len(sr) < maxLen {
+			maxLen = len(sr)
 		}
 		i := 0
-		for i < maxLen && prefix[i] == s[i] {
+		for i < maxLen && unicode.ToLower(prefix[i]) == unicode.ToLower(sr[i]) {
 			i++
 		}
 		prefix = prefix[:i]
-		if prefix == "" {
+		if len(prefix) == 0 {
 			break
 		}
 	}
-	return prefix
+	return string(prefix)
 }
 
-// CompleteDirectoryInput computes Tab directory completion for single or comma-separated path input.
-// It returns the updated full input line and any ambiguous directory candidate basenames (each ending with "/").
-func CompleteDirectoryInput(input, userHome string) (string, []string) {
+func cleanWindowsPath(p string) string {
+	norm := strings.ReplaceAll(p, "/", `\`)
+	if isWindowsDrivePrefix(norm) {
+		vol := norm[:2]
+		rest := strings.TrimPrefix(norm[2:], `\`)
+		if rest == "" {
+			return vol + `\`
+		}
+		parts := strings.Split(rest, `\`)
+		var stack []string
+		for _, seg := range parts {
+			switch seg {
+			case "", ".":
+				continue
+			case "..":
+				if len(stack) > 0 {
+					stack = stack[:len(stack)-1]
+				}
+			default:
+				stack = append(stack, seg)
+			}
+		}
+		if len(stack) == 0 {
+			return vol + `\`
+		}
+		return vol + `\` + strings.Join(stack, `\`)
+	}
+	return filepath.Clean(norm)
+}
+
+func splitWindowsCompletionTarget(expanded string) (parentDir, basePrefix string) {
+	norm := strings.ReplaceAll(expanded, "/", `\`)
+	if strings.HasSuffix(norm, `\`) {
+		return cleanWindowsPath(norm), ""
+	}
+	idx := strings.LastIndexByte(norm, '\\')
+	if idx < 0 {
+		if isWindowsDrivePrefix(norm) {
+			return norm[:2] + `\`, norm[2:]
+		}
+		return ".", norm
+	}
+	rawParent := norm[:idx]
+	if isWindowsDrivePrefix(rawParent) && len(rawParent) == 2 {
+		return rawParent + `\`, norm[idx+1:]
+	}
+	if rawParent == "" {
+		return `\`, norm[idx+1:]
+	}
+	return cleanWindowsPath(rawParent), norm[idx+1:]
+}
+
+func completeDirectoryInputWithOS(input, userHome string, isWindows bool, readDir func(string) ([]os.DirEntry, error), isDir func(string) bool) (string, []string) {
+	sep := "/"
+	if isWindows {
+		sep = `\`
+	}
+
 	prefixBeforeComma := ""
 	active := input
 	if commaIdx := strings.LastIndexByte(input, ','); commaIdx >= 0 {
@@ -69,29 +159,62 @@ func CompleteDirectoryInput(input, userHome string) (string, []string) {
 	}
 
 	if active == "" {
-		active = "/"
+		if isWindows {
+			if isWindowsDrivePrefix(userHome) {
+				active = userHome[:2] + `\`
+			} else {
+				active = `C:\`
+			}
+		} else {
+			active = "/"
+		}
 	}
-	expanded := ExpandTildeDir(active, userHome)
+
+	if isWindows && isWindowsDrivePrefix(active) && len(active) == 2 {
+		return prefixBeforeComma + active + `\`, nil
+	}
+
+	cleanHome := filepath.Clean(userHome)
+	if isWindows && userHome != "" {
+		cleanHome = cleanWindowsPath(userHome)
+	}
 	if active == "~" && userHome != "" {
-		return prefixBeforeComma + filepath.Clean(userHome) + string(filepath.Separator), nil
+		if strings.HasSuffix(cleanHome, sep) {
+			return prefixBeforeComma + cleanHome, nil
+		}
+		return prefixBeforeComma + cleanHome + sep, nil
 	}
-	if strings.HasPrefix(active, "~/") && userHome != "" {
-		expanded = filepath.Clean(userHome) + active[1:]
+
+	expanded := ExpandTildeDir(active, userHome)
+	if (strings.HasPrefix(active, "~/") || strings.HasPrefix(active, `~\`)) && userHome != "" {
+		rest := active[2:]
+		if isWindows {
+			rest = strings.ReplaceAll(rest, "/", `\`)
+		}
+		if strings.HasSuffix(cleanHome, sep) {
+			expanded = cleanHome + rest
+		} else {
+			expanded = cleanHome + sep + rest
+		}
 	}
 
 	var parentDir, basePrefix string
-	if strings.HasSuffix(expanded, string(filepath.Separator)) {
-		parentDir = filepath.Clean(expanded)
-		if expanded == string(filepath.Separator) {
-			parentDir = string(filepath.Separator)
-		}
-		basePrefix = ""
+	if isWindows {
+		parentDir, basePrefix = splitWindowsCompletionTarget(expanded)
 	} else {
-		parentDir = filepath.Dir(expanded)
-		basePrefix = filepath.Base(expanded)
+		if strings.HasSuffix(expanded, "/") {
+			parentDir = filepath.Clean(expanded)
+			if expanded == "/" {
+				parentDir = "/"
+			}
+			basePrefix = ""
+		} else {
+			parentDir = filepath.Dir(expanded)
+			basePrefix = filepath.Base(expanded)
+		}
 	}
 
-	entries, err := os.ReadDir(parentDir)
+	entries, err := readDir(parentDir)
 	if err != nil {
 		return input, nil
 	}
@@ -103,12 +226,14 @@ func CompleteDirectoryInput(input, userHome string) (string, []string) {
 		if !showHidden && strings.HasPrefix(name, ".") {
 			continue
 		}
-		if !strings.HasPrefix(name, basePrefix) {
+		if !hasPathPrefix(name, basePrefix, isWindows) {
 			continue
 		}
-		full := filepath.Join(parentDir, name)
-		fi, statErr := os.Stat(full)
-		if statErr != nil || !fi.IsDir() {
+		full := parentDir + sep + name
+		if strings.HasSuffix(parentDir, sep) {
+			full = parentDir + name
+		}
+		if !isDir(full) {
 			continue
 		}
 		matches = append(matches, name)
@@ -119,24 +244,39 @@ func CompleteDirectoryInput(input, userHome string) (string, []string) {
 		return input, nil
 	}
 	joinWithParent := func(child string) string {
-		if parentDir == string(filepath.Separator) {
-			return string(filepath.Separator) + child
+		if strings.HasSuffix(parentDir, sep) {
+			return parentDir + child
 		}
-		return parentDir + string(filepath.Separator) + child
+		return parentDir + sep + child
 	}
 
 	if len(matches) == 1 {
-		completedPath := joinWithParent(matches[0]) + string(filepath.Separator)
+		completedPath := joinWithParent(matches[0]) + sep
 		return prefixBeforeComma + completedPath, nil
 	}
 
-	lcp := longestCommonPrefix(matches)
+	lcp := longestCommonPrefix(matches, isWindows)
 	cands := make([]string, 0, len(matches))
 	for _, m := range matches {
 		cands = append(cands, m+"/")
 	}
 	completedPath := joinWithParent(lcp)
 	return prefixBeforeComma + completedPath, cands
+}
+
+// CompleteDirectoryInput computes Tab directory completion for single or comma-separated path input.
+// It returns the updated full input line and any ambiguous directory candidate basenames (each ending with "/").
+func CompleteDirectoryInput(input, userHome string) (string, []string) {
+	return completeDirectoryInputWithOS(
+		input,
+		userHome,
+		runtime.GOOS == "windows",
+		os.ReadDir,
+		func(full string) bool {
+			fi, err := os.Stat(full)
+			return err == nil && fi.IsDir()
+		},
+	)
 }
 
 // InteractiveEditor reads interactive prompt answers with optional raw-TTY Tab directory completion.
@@ -256,10 +396,10 @@ func (e *InteractiveEditor) ReadLine(prompt string, tabCompleteDirs bool) (strin
 		case '\x17': // Ctrl+W (delete previous path component or word)
 			if cursor > 0 {
 				i := cursor
-				for i > 0 && (runes[i-1] == ' ' || runes[i-1] == '/') {
+				for i > 0 && (runes[i-1] == ' ' || runes[i-1] == '/' || runes[i-1] == '\\') {
 					i--
 				}
-				for i > 0 && runes[i-1] != ' ' && runes[i-1] != '/' && runes[i-1] != ',' {
+				for i > 0 && runes[i-1] != ' ' && runes[i-1] != '/' && runes[i-1] != '\\' && runes[i-1] != ',' {
 					i--
 				}
 				runes = append(runes[:i], runes[cursor:]...)

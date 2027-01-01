@@ -27,10 +27,14 @@ func DefaultCommandRunner(ctx context.Context, bin string, args []string, env []
 
 	cmd := exec.CommandContext(runCtx, bin, args...)
 	cmd.Env = env
+	configureHiddenCmd(cmd)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	err := cmd.Run()
+	if err != nil && runCtx.Err() != nil {
+		err = fmt.Errorf("%w (%v)", runCtx.Err(), err)
+	}
 	return stdout.Bytes(), stderr.Bytes(), err
 }
 

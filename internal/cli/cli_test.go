@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -14,6 +15,7 @@ import (
 
 	"tether/internal/cli"
 	"tether/internal/config"
+	"tether/internal/daemon"
 	"tether/internal/tide"
 )
 
@@ -370,5 +372,100 @@ var _ = Describe("TIDE-CLI version, doctor, config, clean, daemon, OAuth, and ro
 			_, statErr := os.Lstat(home)
 			Expect(errors.Is(statErr, os.ErrNotExist)).To(BeTrue())
 		}
+	})
+
+	It("prints OS-neutral help text with --no-autostart and OS-aware doctor home remediation", func() {
+		var out, errBuf bytes.Buffer
+		Expect(cli.RunWithEnv([]string{"--help"}, &out, &errBuf, nil, nil)).To(Equal(0))
+		Expect(out.String()).To(ContainSubstring("tether v0.1.1 — Local Remote MCP, Herdr, Aquarium, and Room host bridge"))
+		Expect(out.String()).To(ContainSubstring("tether init [--restart] [--no-autostart] [--no-funnel]"))
+		Expect(out.String()).NotTo(ContainSubstring("Mac-local"))
+
+		out.Reset()
+		errBuf.Reset()
+		Expect(cli.RunWithEnv([]string{"help", "init"}, &out, &errBuf, nil, nil)).To(Equal(0))
+		Expect(out.String()).To(Equal("Usage: tether init [--restart] [--no-autostart] [--no-funnel]\n"))
+
+		out.Reset()
+		errBuf.Reset()
+		code := cli.RunWithEnv([]string{"doctor", "--json"}, &out, &errBuf, func(string) string { return "" }, func() (string, error) {
+			return "", errors.New("home unavailable")
+		})
+		Expect(code).To(Equal(1))
+		var rep tide.DoctorReport
+		Expect(json.Unmarshal(out.Bytes(), &rep)).To(Succeed())
+		Expect(rep.Status).To(Equal("blocked"))
+		Expect(rep.Remediation).NotTo(BeEmpty())
+		if runtime.GOOS == "windows" {
+			Expect(rep.Remediation[0]).To(Equal("Configure an absolute TETHER_HOME directory path."))
+		} else {
+			Expect(rep.Remediation[0]).To(ContainSubstring("<= 103-byte"))
+		}
+	})
+
+	It("validates daemon run --home and --daemon-log flags and routes startup errors to daemon.log", func() {
+		home := tempHome()
+		overrideHome := tempHome()
+		getenv := func(k string) string {
+			if k == "TETHER_HOME" {
+				return home
+			}
+			return ""
+		}
+
+		var out, errBuf bytes.Buffer
+		for _, bad := range [][]string{
+			{"daemon", "status", "--home", overrideHome, "--json"},
+			{"daemon", "start", "--home=" + overrideHome, "--json"},
+			{"daemon", "stop", "--daemon-log", "--json"},
+			{"daemon", "run", "--home", "--json"},
+			{"daemon", "run", "--home", "relative/tether-home", "--json"},
+			{"daemon", "run", "--home=relative/tether-home", "--json"},
+		} {
+			out.Reset()
+			errBuf.Reset()
+			Expect(cli.RunWithEnv(bad, &out, &errBuf, getenv, nil)).To(Equal(2), "args=%v", bad)
+			var errRep tide.ErrorReport
+			Expect(json.Unmarshal(out.Bytes(), &errRep)).To(Succeed())
+			Expect(errRep.Error.Code).To(Equal("INVALID_USAGE"))
+		}
+
+		// daemon run --home <abs-dir> --daemon-log overrides TETHER_HOME and routes startup errors to logs/daemon.log.
+		prevTetherHome, hadTetherHome := os.LookupEnv("TETHER_HOME")
+		DeferCleanup(func() {
+			if hadTetherHome {
+				_ = os.Setenv("TETHER_HOME", prevTetherHome)
+			} else {
+				_ = os.Unsetenv("TETHER_HOME")
+			}
+		})
+
+		out.Reset()
+		errBuf.Reset()
+		var gotHookHome string
+		var gotEnvHome string
+		code := cli.RunWithHooks(
+			[]string{"daemon", "run", "--home", overrideHome + string(filepath.Separator) + ".", "--daemon-log"},
+			&out,
+			&errBuf,
+			getenv,
+			nil,
+			func(h string) (daemon.Hooks, error) {
+				gotHookHome = h
+				gotEnvHome = os.Getenv("TETHER_HOME")
+				return daemon.Hooks{}, errors.New("boom hook init failure")
+			},
+		)
+		Expect(code).To(Equal(1))
+		Expect(gotHookHome).To(Equal(filepath.Clean(overrideHome)))
+		Expect(gotEnvHome).To(Equal(filepath.Clean(overrideHome)))
+		Expect(out.Len()).To(Equal(0))
+		Expect(errBuf.Len()).To(Equal(0))
+
+		logBytes, err := os.ReadFile(config.DaemonLogPath(overrideHome))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(string(logBytes)).To(ContainSubstring("boom hook init failure"))
+		_, statErr := os.Lstat(home)
+		Expect(errors.Is(statErr, os.ErrNotExist)).To(BeTrue())
 	})
 })

@@ -227,6 +227,7 @@ func defaultCLIRunner(ctx context.Context, bin string, args []string, env []stri
 
 	cmd := exec.CommandContext(runCtx, bin, args...)
 	cmd.Env = env
+	configureHiddenCmd(cmd)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

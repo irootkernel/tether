@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -70,6 +72,9 @@ func runDaemon(args []string, jsonMode bool, stdout, stderr io.Writer, getenv fu
 	var (
 		action             string
 		listenOverride     string
+		homeOverride       string
+		homeSet            bool
+		daemonLog          bool
 		funnelPortOverride int
 		noFunnel           bool
 		funnelOff          bool
@@ -84,6 +89,18 @@ func runDaemon(args []string, jsonMode bool, stdout, stderr io.Writer, getenv fu
 			noFunnel = true
 		case tok == "--funnel-off":
 			funnelOff = true
+		case tok == "--daemon-log":
+			daemonLog = true
+		case tok == "--home":
+			if i+1 >= len(args) {
+				return usageError(stdout, stderr, jsonMode, "--home requires an absolute directory path")
+			}
+			i++
+			homeOverride = args[i]
+			homeSet = true
+		case strings.HasPrefix(tok, "--home="):
+			homeOverride = strings.TrimPrefix(tok, "--home=")
+			homeSet = true
 		case tok == "--listen-addr":
 			if i+1 >= len(args) {
 				return usageError(stdout, stderr, jsonMode, "--listen-addr requires a loopback host:port value")
@@ -122,6 +139,18 @@ func runDaemon(args []string, jsonMode bool, stdout, stderr io.Writer, getenv fu
 	if action == "" {
 		return usageError(stdout, stderr, jsonMode, "expected daemon action: run, start, stop, restart, status, install, or uninstall")
 	}
+	if homeSet && action != "run" {
+		return usageError(stdout, stderr, jsonMode, fmt.Sprintf("--home is only supported with `daemon run` (got %q)", action))
+	}
+	if daemonLog && action != "run" {
+		return usageError(stdout, stderr, jsonMode, fmt.Sprintf("--daemon-log is only supported with `daemon run` (got %q)", action))
+	}
+	if homeSet {
+		if !filepath.IsAbs(homeOverride) {
+			return usageError(stdout, stderr, jsonMode, fmt.Sprintf("--home must be an absolute directory path (got %q)", homeOverride))
+		}
+		homeOverride = filepath.Clean(homeOverride)
+	}
 	if listenOverride != "" && action != "run" && action != "start" && action != "restart" {
 		return usageError(stdout, stderr, jsonMode, fmt.Sprintf("--listen-addr is not supported with `daemon %s`", action))
 	}
@@ -141,9 +170,17 @@ func runDaemon(args []string, jsonMode bool, stdout, stderr io.Writer, getenv fu
 		return usageError(stdout, stderr, jsonMode, fmt.Sprintf("unknown daemon action %q (expected run, start, stop, restart, status, install, or uninstall)", action))
 	}
 
-	home, err := config.ResolveHome(getenv, userHomeDir)
-	if err != nil {
-		return runtimeError(stdout, stderr, jsonMode, "HOME_RESOLUTION_FAILED", err.Error())
+	var (
+		home string
+		err  error
+	)
+	if homeSet {
+		home = homeOverride
+	} else {
+		home, err = config.ResolveHome(getenv, userHomeDir)
+		if err != nil {
+			return runtimeError(stdout, stderr, jsonMode, "HOME_RESOLUTION_FAILED", err.Error())
+		}
 	}
 	ctx := context.Background()
 
@@ -165,8 +202,26 @@ func runDaemon(args []string, jsonMode bool, stdout, stderr io.Writer, getenv fu
 		return 0
 
 	case "run":
+		if daemonLog {
+			if err := config.EnsureHomeDirs(home, "logs"); err != nil {
+				return runtimeError(stdout, stderr, jsonMode, "DAEMON_LOG_FAILED", err.Error())
+			}
+			logFile, err := config.OpenFileAppend0600(config.DaemonLogPath(home))
+			if err != nil {
+				return runtimeError(stdout, stderr, jsonMode, "DAEMON_LOG_FAILED", err.Error())
+			}
+			defer func() { _ = logFile.Close() }()
+			stdout = logFile
+			stderr = logFile
+		}
+		if _, _, err := config.ValidateSocketBudget(home); err != nil {
+			return runtimeError(stdout, stderr, jsonMode, "HOME_RESOLUTION_FAILED", err.Error())
+		}
 		if buildHooks == nil {
 			return runtimeError(stdout, stderr, jsonMode, "DAEMON_INIT_FAILED", "daemon hooks builder is not configured")
+		}
+		if homeOverride != "" {
+			_ = os.Setenv("TETHER_HOME", home)
 		}
 		hooks, err := buildHooks(home)
 		if err != nil {

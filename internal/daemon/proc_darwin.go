@@ -12,6 +12,12 @@ func configureDetachedCmd(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 }
 
+func configureHiddenCmd(_ *exec.Cmd) {}
+
+func acquireSleepPrevention() func() {
+	return func() {}
+}
+
 func terminateDaemonPIDFallback(pid int) {
 	_ = syscall.Kill(pid, syscall.SIGTERM)
 }

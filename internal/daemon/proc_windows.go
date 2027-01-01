@@ -5,15 +5,42 @@ package daemon
 import (
 	"os"
 	"os/exec"
+	"runtime"
+	"sync"
 	"syscall"
 
 	"golang.org/x/sys/windows"
 )
 
+const (
+	esContinuous     uintptr = 0x80000000
+	esSystemRequired uintptr = 0x00000001
+)
+
+var procSetThreadExecutionState = kernel32DLL.NewProc("SetThreadExecutionState")
+
 func configureDetachedCmd(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		CreationFlags: windows.CREATE_NEW_PROCESS_GROUP | windows.DETACHED_PROCESS,
 		HideWindow:    true,
+	}
+}
+
+func configureHiddenCmd(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		HideWindow: true,
+	}
+}
+
+func acquireSleepPrevention() func() {
+	runtime.LockOSThread()
+	_, _, _ = procSetThreadExecutionState.Call(esContinuous | esSystemRequired)
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			_, _, _ = procSetThreadExecutionState.Call(esContinuous)
+			runtime.UnlockOSThread()
+		})
 	}
 }
 

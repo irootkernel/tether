@@ -171,6 +171,10 @@ func Run(ctx context.Context, home, version, listenOverride string, hooks Hooks)
 	}
 	defer func() { _ = os.Remove(pidPath) }()
 
+	if os.Getenv("TETHER_PREVENT_SLEEP") == "1" {
+		defer acquireSleepPrevention()()
+	}
+
 	runCtx, stopSignals := signal.NotifyContext(ctx, shutdownSignals()...)
 	defer stopSignals()
 

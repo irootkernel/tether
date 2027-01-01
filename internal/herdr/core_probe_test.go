@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -170,6 +171,9 @@ var _ = Describe("Non-starting AF_UNIX herdr-core readiness probe", func() {
 	})
 
 	It("enforces 5-level socket precedence and never falls through explicit HC_SOCKET", func() {
+		if runtime.GOOS != "darwin" {
+			Skip("darwin-specific 5-level AF_UNIX precedence is verified on macOS")
+		}
 		dir := shortTempDir("th-c5-")
 		xdgStateSock := filepath.Join(dir, "xdg", "herdr-core", "default", "default.sock")
 		localStateSock := filepath.Join(dir, "home", ".local", "state", "herdr-core", "default", "default.sock")
@@ -258,6 +262,10 @@ var _ = Describe("Non-starting AF_UNIX herdr-core readiness probe", func() {
 		assertHerdrErr(err, "HERDR_CORE_UNAVAILABLE")
 
 		Expect(hcCalled).To(BeFalse())
-		Expect(strings.HasPrefix(missingSock, "/tmp/")).To(BeTrue())
+		if runtime.GOOS == "darwin" {
+			Expect(strings.HasPrefix(missingSock, "/tmp/")).To(BeTrue())
+		} else {
+			Expect(filepath.IsAbs(missingSock)).To(BeTrue())
+		}
 	})
 })

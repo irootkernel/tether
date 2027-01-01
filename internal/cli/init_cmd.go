@@ -212,7 +212,7 @@ func promptMultiWorkspaceRoots(ed *InteractiveEditor, out io.Writer, existingRoo
 func runInit(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(string) string, userHomeDir func() (string, error)) int {
 	var (
 		autoRestart bool
-		noLaunchd   bool
+		noAutoStart bool
 		noFunnel    bool
 		jsonMode    bool
 	)
@@ -220,8 +220,8 @@ func runInit(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv fu
 		switch tok {
 		case "--restart":
 			autoRestart = true
-		case "--no-launchd":
-			noLaunchd = true
+		case "--no-autostart", "--no-launchd":
+			noAutoStart = true
 		case "--no-funnel":
 			noFunnel = true
 		case "--json":
@@ -529,18 +529,20 @@ func runInit(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv fu
 	}
 
 	curStatus, _ := daemon.ProbeStatus(home, Version)
-	_, launchdInstalled := daemon.IsAutoStartInstalledForHome(home, getenv, userHomeDir)
 
 	daemonStartedOrRestarted := false
-	if !noLaunchd && !launchdInstalled {
-		ans, rErr := ed.ReadLine(daemon.AutoStartPromptText(), false)
-		if rErr == nil && parseYesNo(ans, true) {
-			res, instErr := daemon.InstallAutoStart(ctx, home, Version, "", getenv, userHomeDir, nil)
-			if instErr != nil {
-				_, _ = io.WriteString(stderr, daemon.AutoStartInstallWarning(instErr))
-			} else {
-				_, _ = io.WriteString(stdout, daemon.AutoStartInstalledMessage(res))
-				daemonStartedOrRestarted = true
+	if !noAutoStart {
+		_, autoStartInstalled := daemon.IsAutoStartInstalledForHome(home, getenv, userHomeDir)
+		if !autoStartInstalled {
+			ans, rErr := ed.ReadLine(daemon.AutoStartPromptText(), false)
+			if rErr == nil && parseYesNo(ans, true) {
+				res, instErr := daemon.InstallAutoStart(ctx, home, Version, "", getenv, userHomeDir, nil)
+				if instErr != nil {
+					_, _ = io.WriteString(stderr, daemon.AutoStartInstallWarning(instErr))
+				} else {
+					_, _ = io.WriteString(stdout, daemon.AutoStartInstalledMessage(res))
+					daemonStartedOrRestarted = curStatus.ServiceState != "running" || res.Status.PID != curStatus.PID
+				}
 			}
 		}
 	}

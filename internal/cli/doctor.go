@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 
 	"tether/internal/config"
@@ -24,7 +25,11 @@ func evaluateDoctor(home string, homeErr error, getenv func(string) string) tide
 			Status:  "fail",
 			Summary: homeErr.Error(),
 		})
-		remediation = append(remediation, "Configure an absolute TETHER_HOME path with <= 103-byte run/tether.sock length.")
+		if runtime.GOOS == "windows" {
+			remediation = append(remediation, "Configure an absolute TETHER_HOME directory path.")
+		} else {
+			remediation = append(remediation, "Configure an absolute TETHER_HOME path with <= 103-byte run/tether.sock length.")
+		}
 		return tide.NewDoctorReport(Version, "blocked", "stopped", checks, remediation)
 	}
 

@@ -56,6 +56,7 @@ func OAuthDir(home string) string          { return filepath.Join(home, "oauth")
 func OAuthClientPath(home string) string   { return filepath.Join(home, "oauth", "client.json") }
 func OAuthPasswordPath(home string) string { return filepath.Join(home, "oauth", "password.json") }
 func LogsDir(home string) string           { return filepath.Join(home, "logs") }
+func DaemonLogPath(home string) string     { return filepath.Join(home, "logs", "daemon.log") }
 func AuditLogPath(home string) string      { return filepath.Join(home, "logs", "audit.jsonl") }
 func RoomsLogDir(home string) string       { return filepath.Join(home, "logs", "rooms") }
 func StateDir(home string) string          { return filepath.Join(home, "state") }
