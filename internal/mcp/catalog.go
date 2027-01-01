@@ -43,8 +43,18 @@ func objSchema(props map[string]any, required []string) map[string]any {
 	return s
 }
 
-// Catalog returns the exact 12-tool Tether Remote MCP schema catalog in canonical order.
+// Catalog returns the exact 12-tool Tether Remote MCP schema catalog in canonical order (darwin Aquarium default).
 func Catalog() []ToolDefinition {
+	return CatalogForProfile(defaultHostProfile())
+}
+
+// CatalogForProfile returns Tether's Remote MCP schema catalog tailored to the resolved HostProfile
+// (12 tools for ProfileAquarium, 11 tools omitting aquarium_load for ProfileStandalone).
+func CatalogForProfile(p HostProfile) []ToolDefinition {
+	norm := normalizeHostProfile(p)
+	isWindows := norm.GOOS == "windows"
+	isStandalone := norm.Mode == ProfileStandalone
+
 	runtimeProp := map[string]any{
 		"type":        "string",
 		"enum":        []string{"core"},
@@ -55,11 +65,54 @@ func Catalog() []ToolDefinition {
 		"description": "Optional herdr-core session selector matching ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ (defaults to HC_SESSION or \"default\").",
 	}
 
-	return []ToolDefinition{
+	wsListDesc := "Tether: discover and sync local macOS/Mac Git repositories, workspace_roots project aliases (including architect for Sorage), branch/dirty status, and directory entries."
+	fsReadDesc := "Tether: read local Mac/macOS workspace UTF-8 file lines (code, docs, roadmap, dossier, specs, configs) or list directory entries inside realpath-verified workspace_roots (no separate fs_list)."
+	fsEditDesc := "Tether: edit or update local Mac/macOS workspace files (code, docs, roadmap, dossier, specs, configs) to create a regular non-symlink file or atomically replace an exact target block inside workspace_roots."
+	termExecDesc := "Tether: run Mac/macOS shell commands (/bin/zsh -lc) for git status/diff/stage/commit/push, make, build/test/sync, Sorage handoff/channel/exchange (sorage), gaori, mulgae, tide, seachart, sanho, podway, airlock, dolgorae, haepari, haeryong, gul, and task-commit guard."
+	termCmdDesc := "Shell command executed via /bin/zsh -lc."
+	allowCommitDesc := "Explicitly authorize compliant [HEADER] + Aquarium-* trailer git commits."
+	herdrOpenDesc := "Tether: open a Herdr background reviewer/worker terminal (herdr-core/hc, Herdr Desktop) for agy, claude, codex, or zcode with --label owner=tether."
+	herdrReadDesc := "Tether: read Herdr (herdr-core/hc, Herdr Desktop) terminal output and review scrollback lines from an existing workspace-scoped or tether-owned terminal without opening a new one."
+	herdrSendDesc := "Tether: send prompts, review/re-review instructions, or commands to a Herdr (herdr-core/hc, Herdr Desktop) coding-agent terminal (agy, claude, codex, zcode) without stealing focus."
+	roomTurnDesc := "Tether: post a turn in a live Rendezvous multi-agent debate room (Gemini and Mac coding sessions), holding up to 25s for the peer reply (after_seq)."
+	roomWaitDesc := "Tether: wait up to 25s for a live Rendezvous debate reply (Mac coding sessions) after peer_thinking, or read transcript immediately when wait_sec is 0."
+
+	if isWindows {
+		termCmdDesc = "Shell command executed via PowerShell (pwsh.exe or powershell.exe)."
+		roomTurnDesc = "Tether: post a turn in a live Rendezvous multi-agent debate room (Gemini and Windows coding sessions), holding up to 25s for the peer reply (after_seq)."
+		roomWaitDesc = "Tether: wait up to 25s for a live Rendezvous debate reply (Windows coding sessions) after peer_thinking, or read transcript immediately when wait_sec is 0."
+	}
+
+	fsEditCreateDesc := "When true, create a new regular file instead of replacing a block."
+	if isStandalone {
+		fsEditCreateDesc = "When true, create a new file instead of replacing a block."
+		allowCommitDesc = "Explicitly authorize gated repository git commits when commit guard enforcement is active."
+		herdrOpenDesc = "Tether: open a Herdr background reviewer/worker terminal (herdr-core/hc, Herdr Desktop) such as [C] co-<id> for agy, claude, codex, or zcode with --label owner=tether."
+		herdrReadDesc = "Tether: read Herdr (herdr-core/hc, Herdr Desktop) terminal output, OSC 7501 status, and review scrollback lines from an existing workspace-scoped or tether-owned terminal without opening a new one."
+		herdrSendDesc = "Tether: send prompts, review/re-review instructions, or commands (with optional wait=true) to a Herdr (herdr-core/hc, Herdr Desktop) coding-agent terminal (agy, claude, codex, zcode) without stealing focus."
+		if isWindows {
+			wsListDesc = "Tether: discover and sync local Windows Git repositories, workspace_roots project aliases, branch/dirty status, and directory entries."
+			fsReadDesc = "Tether: read local Windows workspace UTF-8 file lines (code, docs, specs, configs) or list directory entries inside realpath-verified workspace_roots (no separate fs_list)."
+			fsEditDesc = "Tether: edit or update local Windows workspace files (code, docs, specs, configs) to create a new non-symlink file or atomically replace an exact target block inside workspace_roots."
+			termExecDesc = "Tether: run Windows shell commands (PowerShell (pwsh)) for git status/diff/stage/commit/push, build, test, lint, and local CLI workflows inside workspace_roots."
+		} else {
+			wsListDesc = "Tether: discover and sync local macOS/Mac Git repositories, workspace_roots project aliases, branch/dirty status, and directory entries."
+			fsReadDesc = "Tether: read local Mac/macOS workspace UTF-8 file lines (code, docs, specs, configs) or list directory entries inside realpath-verified workspace_roots (no separate fs_list)."
+			fsEditDesc = "Tether: edit or update local Mac/macOS workspace files (code, docs, specs, configs) to create a new non-symlink file or atomically replace an exact target block inside workspace_roots."
+			termExecDesc = "Tether: run Mac/macOS shell commands (/bin/zsh -lc) for git status/diff/stage/commit/push, build, test, lint, and local CLI workflows inside workspace_roots."
+		}
+	} else if isWindows {
+		wsListDesc = "Tether: discover and sync local Windows Git repositories, workspace_roots project aliases (including architect for Sorage), branch/dirty status, and directory entries."
+		fsReadDesc = "Tether: read local Windows workspace UTF-8 file lines (code, docs, roadmap, dossier, specs, configs) or list directory entries inside realpath-verified workspace_roots (no separate fs_list)."
+		fsEditDesc = "Tether: edit or update local Windows workspace files (code, docs, roadmap, dossier, specs, configs) to create a regular non-symlink file or atomically replace an exact target block inside workspace_roots."
+		termExecDesc = "Tether: run Windows shell commands (PowerShell (pwsh)) for git status/diff/stage/commit/push, make, build/test/sync, Sorage handoff/channel/exchange (sorage), gaori, mulgae, tide, seachart, sanho, podway, airlock, dolgorae, haepari, haeryong, gul, and task-commit guard."
+	}
+
+	tools := []ToolDefinition{
 		{
 			Name:        "workspace_list",
 			Title:       "List Workspaces",
-			Description: "Tether: discover and sync local macOS/Mac Git repositories, workspace_roots project aliases (including architect for Sorage), branch/dirty status, and directory entries.",
+			Description: wsListDesc,
 			InputSchema: objSchema(map[string]any{
 				"workspace": map[string]any{"type": "string", "description": "Optional project alias or path to inspect directory entries."},
 				"rel_path":  map[string]any{"type": "string", "description": "Optional relative directory path under workspace."},
@@ -69,7 +122,7 @@ func Catalog() []ToolDefinition {
 		{
 			Name:        "fs_read",
 			Title:       "Read Workspace File or Directory",
-			Description: "Tether: read local Mac/macOS workspace UTF-8 file lines (code, docs, roadmap, dossier, specs, configs) or list directory entries inside realpath-verified workspace_roots (no separate fs_list).",
+			Description: fsReadDesc,
 			InputSchema: objSchema(map[string]any{
 				"workspace":  map[string]any{"type": "string", "description": "Workspace alias, root-relative path, or canonical path."},
 				"rel_path":   map[string]any{"type": "string", "description": "Relative file or directory path inside workspace."},
@@ -81,25 +134,25 @@ func Catalog() []ToolDefinition {
 		{
 			Name:        "fs_edit",
 			Title:       "Edit Workspace File",
-			Description: "Tether: edit or update local Mac/macOS workspace files (code, docs, roadmap, dossier, specs, configs) to create a regular non-symlink file or atomically replace an exact target block inside workspace_roots.",
+			Description: fsEditDesc,
 			InputSchema: objSchema(map[string]any{
 				"workspace":   map[string]any{"type": "string", "description": "Workspace alias, root-relative path, or canonical path."},
 				"rel_path":    map[string]any{"type": "string", "description": "Relative file path inside workspace."},
 				"target":      map[string]any{"type": "string", "description": "Exact existing text block to replace (when create is false)."},
 				"replacement": map[string]any{"type": "string", "description": "Replacement content (or full file content when create is true)."},
-				"create":      map[string]any{"type": "boolean", "description": "When true, create a new regular file instead of replacing a block."},
+				"create":      map[string]any{"type": "boolean", "description": fsEditCreateDesc},
 			}, []string{"workspace", "rel_path"}),
 			Annotations: boolAnn("Edit Workspace File", false, false, false),
 		},
 		{
 			Name:        "term_exec",
 			Title:       "Execute Host Terminal Command",
-			Description: "Tether: run Mac/macOS shell commands (/bin/zsh -lc) for git status/diff/stage/commit/push, make, build/test/sync, Sorage handoff/channel/exchange (sorage), gaori, mulgae, tide, seachart, sanho, podway, airlock, dolgorae, haepari, haeryong, gul, and task-commit guard.",
+			Description: termExecDesc,
 			InputSchema: objSchema(map[string]any{
 				"workspace":         map[string]any{"type": "string", "description": "Workspace alias, root-relative path, or canonical path."},
-				"command":           map[string]any{"type": "string", "description": "Shell command executed via /bin/zsh -lc."},
+				"command":           map[string]any{"type": "string", "description": termCmdDesc},
 				"timeout_sec":       map[string]any{"type": "integer", "minimum": 1, "maximum": 300, "description": "Execution timeout in seconds (default 60, max 300)."},
-				"allow_task_commit": map[string]any{"type": "boolean", "description": "Explicitly authorize compliant [HEADER] + Aquarium-* trailer git commits."},
+				"allow_task_commit": map[string]any{"type": "boolean", "description": allowCommitDesc},
 			}, []string{"workspace", "command"}),
 			Annotations: boolAnn("Execute Host Terminal Command", false, true, false),
 		},
@@ -116,7 +169,7 @@ func Catalog() []ToolDefinition {
 		{
 			Name:        "herdr_open",
 			Title:       "Open Herdr Pane",
-			Description: "Tether: open a Herdr background reviewer/worker terminal (herdr-core/hc, Herdr Desktop) for agy, claude, codex, or zcode with --label owner=tether.",
+			Description: herdrOpenDesc,
 			InputSchema: objSchema(map[string]any{
 				"runtime":   runtimeProp,
 				"session":   sessionProp,
@@ -129,7 +182,7 @@ func Catalog() []ToolDefinition {
 		{
 			Name:        "herdr_read",
 			Title:       "Read Herdr Scrollback",
-			Description: "Tether: read Herdr (herdr-core/hc, Herdr Desktop) terminal output and review scrollback lines from an existing workspace-scoped or tether-owned terminal without opening a new one.",
+			Description: herdrReadDesc,
 			InputSchema: objSchema(map[string]any{
 				"runtime": runtimeProp,
 				"session": sessionProp,
@@ -141,7 +194,7 @@ func Catalog() []ToolDefinition {
 		{
 			Name:        "herdr_send",
 			Title:       "Send Input to Herdr Pane",
-			Description: "Tether: send prompts, review/re-review instructions, or commands to a Herdr (herdr-core/hc, Herdr Desktop) coding-agent terminal (agy, claude, codex, zcode) without stealing focus.",
+			Description: herdrSendDesc,
 			InputSchema: objSchema(map[string]any{
 				"runtime":        runtimeProp,
 				"session":        sessionProp,
@@ -164,7 +217,10 @@ func Catalog() []ToolDefinition {
 			}, []string{"target"}),
 			Annotations: boolAnn("Close Herdr Pane", false, true, false),
 		},
-		{
+	}
+
+	if !isStandalone {
+		tools = append(tools, ToolDefinition{
 			Name:        "aquarium_load",
 			Title:       "Load Live Aquarium Skill",
 			Description: "Tether: load live host Aquarium SKILL markdown or reference guides (new-feature, herdr-review, herdr-review-repeat, task-commit, epic-handler, release-handler, tool-adoption, docs-setup, test-setup, war-room) from aquarium_plugin_root.",
@@ -173,11 +229,14 @@ func Catalog() []ToolDefinition {
 				"ref_path": map[string]any{"type": "string", "description": "Optional relative reference Markdown path (e.g. references/guide.md, or SKILL.md for root skill)."},
 			}, []string{"skill"}),
 			Annotations: boolAnn("Load Live Aquarium Skill", true, false, true),
-		},
-		{
+		})
+	}
+
+	tools = append(tools,
+		ToolDefinition{
 			Name:        "room_turn",
 			Title:       "Post Rendezvous Room Turn",
-			Description: "Tether: post a turn in a live Rendezvous multi-agent debate room (Gemini and Mac coding sessions), holding up to 25s for the peer reply (after_seq).",
+			Description: roomTurnDesc,
 			InputSchema: objSchema(map[string]any{
 				"room":                map[string]any{"type": "string", "description": "Room slug matching ^[a-z0-9][a-z0-9._-]{0,63}$."},
 				"handle":              map[string]any{"type": "string", "description": "Participant handle matching ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,31}$."},
@@ -191,10 +250,10 @@ func Catalog() []ToolDefinition {
 			}, []string{"room", "handle", "body", "after_seq"}),
 			Annotations: boolAnn("Post Rendezvous Room Turn", true, false, false),
 		},
-		{
+		ToolDefinition{
 			Name:        "room_wait",
 			Title:       "Wait for Rendezvous Room Reply",
-			Description: "Tether: wait up to 25s for a live Rendezvous debate reply (Mac coding sessions) after peer_thinking, or read transcript immediately when wait_sec is 0.",
+			Description: roomWaitDesc,
 			InputSchema: objSchema(map[string]any{
 				"room":      map[string]any{"type": "string", "description": "Room slug matching ^[a-z0-9][a-z0-9._-]{0,63}$."},
 				"after_seq": map[string]any{"type": "integer", "minimum": 0, "description": "Last observed sequence number."},
@@ -202,5 +261,7 @@ func Catalog() []ToolDefinition {
 			}, []string{"room", "after_seq"}),
 			Annotations: boolAnn("Wait for Rendezvous Room Reply", true, false, true),
 		},
-	}
+	)
+
+	return tools
 }

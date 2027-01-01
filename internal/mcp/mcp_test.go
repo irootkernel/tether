@@ -6,6 +6,9 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -215,5 +218,231 @@ var _ = Describe("Streamable HTTP MCP server, bearer auth, and 12-tool catalog",
 			Expect(rec.Body.String()).To(ContainSubstring(`"UNSUPPORTED_RUNTIME"`))
 		}
 		Expect(hcCalls).To(Equal(0))
+	})
+})
+
+var _ = Describe("Two-track HostProfile resolution and 4-profile MCP metadata", func() {
+	bannedStandaloneTokens := []string{
+		"aquarium",
+		"sorage",
+		"gaori",
+		"mulgae",
+		"tide",
+		"seachart",
+		"sanho",
+		"podway",
+		"airlock",
+		"dolgorae",
+		"haepari",
+		"haeryong",
+		"gul",
+		"architect",
+		"task-commit",
+		"aquarium_load",
+	}
+
+	It("enforces Safeguard 1 (unmounted volume protection) and deterministic TETHER_IGNORE_LOCAL_CONFIG resolution", func() {
+		// Safeguard 1: explicit aquarium_plugin_root unconditionally selects Aquarium without stat or home lookup.
+		unmountedPath := "/Vol" + "umes/Unmounted/aquarium"
+		homeCalls := 0
+		pUnmounted := mcp.ResolveHostProfile("darwin", unmountedPath, func(k string) string {
+			if k == "TETHER_IGNORE_LOCAL_CONFIG" {
+				return "1"
+			}
+			return ""
+		}, func() (string, error) {
+			homeCalls++
+			return "", errors.New("userHomeDir must not be called when aquarium_plugin_root is set")
+		})
+		Expect(pUnmounted).To(Equal(mcp.HostProfile{
+			GOOS:       "darwin",
+			ShellLabel: "/bin/zsh -lc",
+			Mode:       mcp.ProfileAquarium,
+		}))
+		Expect(homeCalls).To(Equal(0))
+
+		// Default empty goos resolves to runtime.GOOS.
+		pDefaultOS := mcp.ResolveHostProfile("", unmountedPath, nil, nil)
+		Expect(pDefaultOS.GOOS).To(Equal(runtime.GOOS))
+		Expect(pDefaultOS.Mode).To(Equal(mcp.ProfileAquarium))
+
+		// Create a real temp home with .gemini/config/plugins/aquarium directory.
+		fakeHome := GinkgoT().TempDir()
+		aqDir := filepath.Join(fakeHome, ".gemini", "config", "plugins", "aquarium")
+		Expect(os.MkdirAll(aqDir, 0o700)).To(Succeed())
+
+		// TETHER_IGNORE_LOCAL_CONFIG=1 forces Standalone even when default plugin dir exists.
+		pIgnored := mcp.ResolveHostProfile("windows", "", func(k string) string {
+			if k == "TETHER_IGNORE_LOCAL_CONFIG" {
+				return "1"
+			}
+			return ""
+		}, func() (string, error) {
+			return fakeHome, nil
+		})
+		Expect(pIgnored).To(Equal(mcp.HostProfile{
+			GOOS:       "windows",
+			ShellLabel: "PowerShell (pwsh)",
+			Mode:       mcp.ProfileStandalone,
+		}))
+
+		// When TETHER_IGNORE_LOCAL_CONFIG is unset/empty, default plugin dir selects Aquarium.
+		pDetected := mcp.ResolveHostProfile("darwin", "", func(string) string { return "" }, func() (string, error) {
+			return fakeHome, nil
+		})
+		Expect(pDetected).To(Equal(mcp.HostProfile{
+			GOOS:       "darwin",
+			ShellLabel: "/bin/zsh -lc",
+			Mode:       mcp.ProfileAquarium,
+		}))
+
+		// When default plugin dir is absent, resolves to Standalone.
+		emptyHome := GinkgoT().TempDir()
+		pAbsent := mcp.ResolveHostProfile("windows", "", func(string) string { return "" }, func() (string, error) {
+			return emptyHome, nil
+		})
+		Expect(pAbsent).To(Equal(mcp.HostProfile{
+			GOOS:       "windows",
+			ShellLabel: "PowerShell (pwsh)",
+			Mode:       mcp.ProfileStandalone,
+		}))
+	})
+
+	It("publishes valid ASCII, period-free, <= 400-rune, <= 16 KiB catalogs across all 4 HostProfile combinations", func() {
+		profiles := []mcp.HostProfile{
+			{GOOS: "darwin", ShellLabel: "/bin/zsh -lc", Mode: mcp.ProfileAquarium},
+			{GOOS: "windows", ShellLabel: "PowerShell (pwsh)", Mode: mcp.ProfileAquarium},
+			{GOOS: "darwin", ShellLabel: "/bin/zsh -lc", Mode: mcp.ProfileStandalone},
+			{GOOS: "windows", ShellLabel: "PowerShell (pwsh)", Mode: mcp.ProfileStandalone},
+		}
+
+		for _, prof := range profiles {
+			srv := mcp.NewServerWithProfile("0.1.1", prof, func(h string) bool { return h == "Bearer ok" }, nil)
+			Expect(srv.Profile()).To(Equal(prof))
+
+			ws := workspace.NewManager(func() (config.Config, error) { return config.Default(), nil }, nil, nil)
+			mcp.RegisterDomainTools(srv, ws, nil, nil)
+
+			// Verify initialize payload.
+			initReq := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1.0"}}}`))
+			initReq.Header.Set("Authorization", "Bearer ok")
+			initRec := httptest.NewRecorder()
+			srv.ServeHTTP(initRec, initReq)
+			Expect(initRec.Code).To(Equal(http.StatusOK))
+
+			var initResp struct {
+				Result struct {
+					ServerInfo struct {
+						Title string `json:"title"`
+					} `json:"serverInfo"`
+					Instructions string `json:"instructions"`
+				} `json:"result"`
+			}
+			Expect(json.Unmarshal(initRec.Body.Bytes(), &initResp)).To(Succeed())
+
+			title := initResp.Result.ServerInfo.Title
+			instr := initResp.Result.Instructions
+			Expect(title).To(Equal(mcp.ServerTitleForProfile(prof)))
+			Expect(instr).To(Equal(mcp.ServerInstructionsForProfile(prof)))
+			Expect(utf8.RuneCountInString(instr)).To(BeNumerically(">", 0))
+			Expect(utf8.RuneCountInString(instr)).To(BeNumerically("<=", mcp.MaxServerInstructionsChars))
+			Expect(strings.TrimSuffix(instr, ".")).NotTo(ContainSubstring("."))
+			for _, r := range title + instr {
+				Expect(r).To(BeNumerically("<=", 127), "profile %+v metadata must be ASCII-only", prof)
+			}
+
+			// Verify tools/list payload.
+			listReq := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`))
+			listReq.Header.Set("Authorization", "Bearer ok")
+			listRec := httptest.NewRecorder()
+			srv.ServeHTTP(listRec, listReq)
+			Expect(listRec.Code).To(Equal(http.StatusOK))
+			Expect(listRec.Body.Len()).To(BeNumerically("<=", mcp.MaxToolsListBytes))
+
+			var listResp struct {
+				Result struct {
+					Tools []mcp.ToolDefinition `json:"tools"`
+				} `json:"result"`
+			}
+			Expect(json.Unmarshal(listRec.Body.Bytes(), &listResp)).To(Succeed())
+			tools := listResp.Result.Tools
+
+			for _, tool := range tools {
+				Expect(tool.Title).NotTo(BeEmpty())
+				Expect(tool.Title).To(Equal(tool.Annotations.Title))
+				Expect(strings.TrimSuffix(tool.Description, ".")).NotTo(ContainSubstring("."), "profile %+v tool %s has mid-sentence period", prof, tool.Name)
+				for _, r := range tool.Description {
+					Expect(r).To(BeNumerically("<=", 127))
+				}
+			}
+
+			byName := make(map[string]mcp.ToolDefinition, len(tools))
+			for _, t := range tools {
+				byName[t.Name] = t
+			}
+
+			if prof.GOOS == "windows" {
+				Expect(title).To(ContainSubstring("Windows"))
+				Expect(instr).To(ContainSubstring("Windows"))
+				Expect(instr).To(ContainSubstring("PowerShell (pwsh)"))
+				Expect(byName["workspace_list"].Description).To(ContainSubstring("Windows"))
+				Expect(byName["fs_read"].Description).To(ContainSubstring("Windows"))
+				Expect(byName["fs_edit"].Description).To(ContainSubstring("Windows"))
+				Expect(byName["term_exec"].Description).To(ContainSubstring("PowerShell (pwsh)"))
+				props, _ := byName["term_exec"].InputSchema["properties"].(map[string]any)
+				cmdProp, _ := props["command"].(map[string]any)
+				Expect(cmdProp["description"]).To(ContainSubstring("pwsh.exe"))
+				Expect(cmdProp["description"]).To(ContainSubstring("powershell.exe"))
+				Expect(byName["room_turn"].Description).To(ContainSubstring("Windows"))
+				Expect(byName["room_wait"].Description).To(ContainSubstring("Windows"))
+			} else {
+				Expect(title).To(ContainSubstring("Mac"))
+				Expect(instr).To(ContainSubstring("macOS"))
+			}
+
+			if prof.Mode == mcp.ProfileAquarium {
+				Expect(tools).To(HaveLen(12))
+				Expect(srv.HasTool("aquarium_load")).To(BeTrue())
+				if prof.GOOS == "darwin" {
+					Expect(title).To(Equal(mcp.ServerTitle))
+					Expect(instr).To(Equal(mcp.ServerInstructions))
+					Expect(mcp.CatalogForProfile(prof)).To(Equal(mcp.Catalog()))
+					gotJSON, err := json.Marshal(tools)
+					Expect(err).NotTo(HaveOccurred())
+					wantJSON, err := json.Marshal(mcp.Catalog())
+					Expect(err).NotTo(HaveOccurred())
+					Expect(gotJSON).To(Equal(wantJSON))
+				}
+			} else {
+				Expect(tools).To(HaveLen(11))
+				Expect(srv.HasTool("aquarium_load")).To(BeFalse())
+				Expect(byName).NotTo(HaveKey("aquarium_load"))
+
+				// Verify zero banned tokens anywhere in title, instructions, or serialized tools/list JSON.
+				combinedLower := strings.ToLower(title + "\n" + instr + "\n" + listRec.Body.String())
+				for _, tok := range bannedStandaloneTokens {
+					Expect(combinedLower).NotTo(ContainSubstring(tok), "Standalone profile %+v leaked banned token %q", prof, tok)
+				}
+
+				// Verify Pure Herdr delegation tokens appear in Standalone instructions.
+				Expect(instr).To(ContainSubstring("Pure Herdr"))
+				Expect(instr).To(ContainSubstring("herdr_open"))
+				Expect(instr).To(ContainSubstring("herdr_send"))
+				Expect(instr).To(ContainSubstring("herdr_read"))
+				Expect(instr).To(ContainSubstring("OSC 7501"))
+				Expect(instr).To(ContainSubstring("herdr_close"))
+				Expect(instr).To(ContainSubstring("room_turn"))
+				Expect(instr).To(ContainSubstring("room_wait"))
+
+				// Verify tools/call aquarium_load is rejected with JSON-RPC -32602.
+				aqReq := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"aquarium_load","arguments":{"skill":"task-commit"}}}`))
+				aqReq.Header.Set("Authorization", "Bearer ok")
+				aqRec := httptest.NewRecorder()
+				srv.ServeHTTP(aqRec, aqReq)
+				Expect(aqRec.Code).To(Equal(http.StatusOK))
+				Expect(aqRec.Body.String()).To(ContainSubstring("-32602"))
+				Expect(aqRec.Body.String()).To(ContainSubstring("unknown tool"))
+			}
+		}
 	})
 })

@@ -119,6 +119,45 @@ description: 한국어 로컬 Mac/macOS Git 저장소/레포, 터미널/셸, 커
 - 이 스킬에 5-Mode 실행 절차를 중복 기술하지 않고 항상 `tether-aquarium`을 단일 정본(SSOT)으로 유지한다.
 ```
 
+### 6. 선택 사항 — Standalone 사용자용 한국어 호출 보조 스킬 (`tether-host-ko`)
+
+Aquarium 없이 **Standalone(11-도구)** 프로파일로 Tether를 사용하는 경우 Gemini User Skill을 하나도 설치하지 않아도 기본 `ServerInstructions`만으로 바로 동작합니다. 한국어 프롬프트에서 `"Tether: "` 선두 호출과 Turn-1 일괄 언락을 보조하고 싶다면 영문 정본 [`tether-host`](README.md#5-optional--standalone-gemini-user-skill-template-tether-host)와 아래 **`tether-host-ko`** 컴패니언 스킬을 함께 등록하세요.
+
+> **`tether-aquarium` / `tether-aquarium-ko`와 상호 배타적:** 같은 Gemini 계정에서 `tether-host` / `tether-host-ko`와 `tether-aquarium` / `tether-aquarium-ko`를 절대 동시에 활성화하지 마세요. Standalone(11-도구) 환경에서는 `tether-host`(+ 선택 `tether-host-ko`)만, Aquarium(12-도구) 환경에서는 `tether-aquarium`(+ 선택 `tether-aquarium-ko`)만 활성화합니다.
+
+```markdown
+---
+name: tether-host-ko
+description: Standalone 환경에서 한국어 로컬 Git 저장소/레포, 터미널/셸, 커밋/푸시/빌드/테스트, 허더(Herdr) 워커/리뷰어 터미널, 실시간 토론방 요청 및 "Tether:", "Tether로", "Tether가", "Tether를", "Tether에서", "테더", "테더로" 표현 시 사용하는 Tether 한국어 호출 보조 스킬. 트리거 시 Turn 1의 단일 lookup_skills 호출에서 영문 정본 tether-host 스킬(및 라우팅된 경우 Tether 커넥터 스킬)과 함께 동시 로드하며, Tether 미라우팅 시 연결된 로컬 폴더(Connected Folder) 권한만으로 가능한 단순 파일/문서 읽기·수정은 바로 수행하고 CLI·Git·셸·허더·토론방 등 외부 도구 작업만 "Tether: " 재요청을 안내함.
+---
+# tether-host-ko
+
+영문 정본 `tether-host` 스킬의 실행 규칙을 복제하지 않고 참조하면서, Standalone 환경 한국어 프롬프트의 트리거 매칭, 연결된 로컬 폴더(Connected Folder) 단순 수정 허용 경계, 조사 분리 호출 규칙만 담당하는 경량 컴패니언 스킬이다.
+
+## When to Use
+
+- 사용자가 `"Tether:"`, `"Tether로"`, `"Tether가"`, `"Tether를"`, `"Tether에서"`, `"테더"`, `"테더로"` 또는 한국어로 로컬 저장소 작업, 터미널/PowerShell/zsh 명령, Git 커밋/푸시, 빌드/테스트 실행을 요청할 때
+- 허더(Herdr) 워커/리뷰어 터미널(`[C] co-<id>`) 제어나 실시간 토론방(Rendezvous room) 진행을 한국어로 요청할 때
+
+## Steps
+
+1. **Turn-1 정본 및 라우팅된 도구 동시 로드:** 이 스킬이 선택되면 Turn 1의 동일한 `lookup_skills` 호출에서 영문 정본 `tether-host` 스킬(및 현재 턴에 Tether가 라우팅된 경우 Tether 커넥터 스킬 또는 `expand_tools` 11개 일괄 확장)을 한 번에 동시 로드한다.
+
+2. **실행 및 보안 규칙의 정본 위임:** `term_exec`(`<= 25s`), Pure Herdr 위임(`herdr_open` -> `herdr_send(wait=true)` -> `herdr_read` `OSC 7501` -> `herdr_close`), 2단계 승인 출처 표기(`[ORCHESTRATOR: Gemini Architect]` vs `[MASTER APPROVAL RELAY]`), `room_turn`/`room_wait` 등 모든 실행 규칙은 `tether-host` 정본을 따른다.
+
+3. **계층형 로컬 접근 경계 (단순 파일 수정 허용 vs 도구·CLI `"Tether: "` 요청):**
+   - **Tether 라우팅 턴:** 현재 턴에 Tether 원격 MCP 도구가 선언되어 있거나 확장 가능하면 `tether-host` 정본에 따라 Tether 도구를 우선 사용한다.
+   - **Tether 미라우팅 턴 — 단순 로컬 파일/문서 읽기·검색·수정 (Tether 없이 즉시 수행):** 데스크톱 Gemini 앱의 연결된 폴더 파일 도구(`client:connect_folders`, `client:find_folders`, `client:list_dir`, `client:find_by_name`, `client:grep_search`, `client:view_file`, `client:write_to_file`, `client:replace_file_content`, `client:multi_replace_file_content`)를 사용할 수 있고, 요청이 외부 CLI·Git·셸 실행 없이 로컬 파일/문서 조회나 수정만으로 완결된다면 `"Tether: "`를 요구하지 말고 연결된 폴더 파일 도구로 바로 처리한다.
+   - **Tether 미라우팅 턴 — 외부 도구·Git·셸·허더·원격 작업 (`"Tether: "` 1문장 안내):** Git 명령, 빌드·테스트·린트·데몬·SSH 등 호스트 셸 명령, 허더(`hc`) 터미널, 실시간 토론방(`room`), 또는 연결된 폴더 도구가 없는 환경(웹·모바일·외부 원격 접속)일 때만 즉시 멈추고 문장 맨 앞에 `"Tether: "`(콜론 또는 공백 분리, 조사 결합 `"Tether로"` 금지)를 붙여 다시 보내 달라고 한 문장으로 안내한다. 이때 클라우드 VM 샌드박스(`/working_dir`)나 격리된 `client:run_command`로 우회하지 않으며, OAuth·데몬 끊김이나 대화 압축 탓으로 오진하지 않는다.
+
+4. **후속 제안 및 번호 선택지 접두사:** Tether가 필요한 다음 단계 예시나 번호 선택지를 안내할 때는 단일 숫자(`"1"`, `"2"`) 대신 `"Tether: 1"` 또는 `"Tether: <명령>"`처럼 맨 앞에 `"Tether: "`를 붙인 예시를 제시한다.
+
+## Gotchas
+
+- 영문 단어 뒤에 한국어 조사를 공백 없이 붙여 쓰면(`"Tether로 진행해줘"`) 영문 단어 경계 매칭이 누락될 수 있으므로 Tether 호출이 필요한 작업에서는 항상 `"Tether: 진행해줘"` 또는 `"Tether 로 진행해줘"` 형식을 사용한다.
+- 같은 Gemini 계정에서 `tether-host` / `tether-host-ko`를 `tether-aquarium` / `tether-aquarium-ko`와 동시에 활성화하지 않는다.
+```
+
 ## CLI 명령어 (`v0.1.1`)
 
 ```bash

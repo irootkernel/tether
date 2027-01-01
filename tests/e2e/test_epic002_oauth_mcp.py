@@ -1,4 +1,4 @@
-"""Black-box E2E tests for EPIC-002 OAuth 2.1 PKCE S256 pairing, stable refresh tokens, and Streamable HTTP MCP."""
+"""Black-box E2E tests for EPIC-002 OAuth 2.1 PKCE S256 pairing, stable refresh tokens, and two-track Streamable HTTP MCP."""
 
 from __future__ import annotations
 
@@ -12,6 +12,25 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+BANNED_STANDALONE_TOKENS = (
+    "aquarium",
+    "sorage",
+    "gaori",
+    "mulgae",
+    "tide",
+    "seachart",
+    "sanho",
+    "podway",
+    "airlock",
+    "dolgorae",
+    "haepari",
+    "haeryong",
+    "gul",
+    "architect",
+    "task-commit",
+    "aquarium_load",
+)
+
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[override]
@@ -19,10 +38,14 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def _run_cli(
-    binary: Path, args: list[str], home: Path
+    binary: Path, args: list[str], home: Path, *, ignore_local: bool = True
 ) -> subprocess.CompletedProcess[str]:
     env = os.environ.copy()
     env["TETHER_HOME"] = str(home)
+    if ignore_local:
+        env["TETHER_IGNORE_LOCAL_CONFIG"] = "1"
+    else:
+        env.pop("TETHER_IGNORE_LOCAL_CONFIG", None)
     return subprocess.run(
         [str(binary), *args],
         cwd=Path("/tmp"),
@@ -33,13 +56,110 @@ def _run_cli(
     )
 
 
-def test_epic002_oauth_pkce_stable_refresh_and_mcp_12_tools(
+def _pair_and_exchange_tokens(
+    binary: Path, home: Path, base: str, cb_uri: str, verifier: str
+) -> dict:
+    init_res = _run_cli(
+        binary,
+        ["oauth", "init-client", "--redirect-uri", cb_uri, "--json"],
+        home,
+    )
+    assert init_res.returncode == 0, init_res.stderr
+    client_data = json.loads(init_res.stdout)["data"]
+
+    pair_res = _run_cli(binary, ["oauth", "pair", "--json"], home)
+    assert pair_res.returncode == 0, pair_res.stderr
+    pair_code = json.loads(pair_res.stdout)["data"]["pairing_code"]
+
+    challenge = (
+        base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest())
+        .rstrip(b"=")
+        .decode("ascii")
+    )
+
+    opener = urllib.request.build_opener(_NoRedirect)
+    auth_body = urllib.parse.urlencode(
+        {
+            "response_type": "code",
+            "client_id": client_data["client_id"],
+            "redirect_uri": cb_uri,
+            "code_challenge": challenge,
+            "code_challenge_method": "S256",
+            "state": "e2e-st",
+            "pairing_code": pair_code,
+        }
+    ).encode("utf-8")
+    try:
+        opener.open(
+            urllib.request.Request(
+                f"{base}/oauth/authorize", data=auth_body, method="POST"
+            )
+        )
+        raise AssertionError("expected 302 redirect")
+    except urllib.error.HTTPError as exc:
+        assert exc.code == 302
+        location = exc.headers["Location"]
+
+    parsed_loc = urllib.parse.urlparse(location)
+    qs = urllib.parse.parse_qs(parsed_loc.query)
+    assert qs["state"] == ["e2e-st"]
+    auth_code = qs["code"][0]
+
+    tok_body = urllib.parse.urlencode(
+        {
+            "grant_type": "authorization_code",
+            "code": auth_code,
+            "redirect_uri": cb_uri,
+            "client_id": client_data["client_id"],
+            "client_secret": client_data["client_secret"],
+            "code_verifier": verifier,
+        }
+    ).encode("utf-8")
+    with urllib.request.urlopen(
+        urllib.request.Request(f"{base}/oauth/token", data=tok_body, method="POST")
+    ) as resp:
+        tok1 = json.loads(resp.read().decode("utf-8"))
+
+    ref_body = urllib.parse.urlencode(
+        {
+            "grant_type": "refresh_token",
+            "refresh_token": tok1["refresh_token"],
+            "client_id": client_data["client_id"],
+            "client_secret": client_data["client_secret"],
+        }
+    ).encode("utf-8")
+    with urllib.request.urlopen(
+        urllib.request.Request(f"{base}/oauth/token", data=ref_body, method="POST")
+    ) as resp:
+        tok2 = json.loads(resp.read().decode("utf-8"))
+    assert tok2["refresh_token"] == tok1["refresh_token"]
+    return tok2
+
+
+def _mcp_post(base: str, access_token: str, payload: dict) -> bytes:
+    req = urllib.request.Request(
+        f"{base}/mcp",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {access_token}",
+            "Content-Type": "application/json",
+            "Accept": "application/json, text/event-stream",
+            "MCP-Protocol-Version": "2025-11-25",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req) as resp:
+        return resp.read()
+
+
+def test_epic002_oauth_pkce_stable_refresh_and_mcp_11_tool_standalone(
     tether_bin: Path, short_tether_home: Path
 ) -> None:
     start = _run_cli(
         tether_bin,
         ["daemon", "start", "--listen-addr", "127.0.0.1:0", "--json"],
         short_tether_home,
+        ignore_local=True,
     )
     assert start.returncode == 0, start.stderr
     listen_addr = json.loads(start.stdout)["data"]["listen_addr"]
@@ -55,89 +175,20 @@ def test_epic002_oauth_pkce_stable_refresh_and_mcp_12_tools(
             err_payload = json.loads(exc.read().decode("utf-8"))
             assert err_payload["error_code"] == "PAIRING_WINDOW_CLOSED"
 
-        # 2. Register static single-owner client and open 5-minute pairing lease.
-        cb_uri = "http" + "://127.0.0.1:54321/oauth/cb"
-        init_res = _run_cli(
+        # 2. Register client, pair, and verify refresh_token stability.
+        tokens = _pair_and_exchange_tokens(
             tether_bin,
-            ["oauth", "init-client", "--redirect-uri", cb_uri, "--json"],
             short_tether_home,
-        )
-        assert init_res.returncode == 0, init_res.stderr
-        client_data = json.loads(init_res.stdout)["data"]
-
-        pair_res = _run_cli(tether_bin, ["oauth", "pair", "--json"], short_tether_home)
-        assert pair_res.returncode == 0, pair_res.stderr
-        pair_code = json.loads(pair_res.stdout)["data"]["pairing_code"]
-
-        verifier = "e2e_pkce_verifier_string_0123456789_abcdefghijklmnopqrstuvwxyz"
-        challenge = (
-            base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest())
-            .rstrip(b"=")
-            .decode("ascii")
+            base,
+            "http" + "://127.0.0.1:54321/oauth/cb",
+            "e2e_pkce_verifier_standalone_0123456789_abcdefghijklmnop",
         )
 
-        opener = urllib.request.build_opener(_NoRedirect)
-        auth_body = urllib.parse.urlencode(
-            {
-                "response_type": "code",
-                "client_id": client_data["client_id"],
-                "redirect_uri": cb_uri,
-                "code_challenge": challenge,
-                "code_challenge_method": "S256",
-                "state": "e2e-st",
-                "pairing_code": pair_code,
-            }
-        ).encode("utf-8")
-        try:
-            opener.open(
-                urllib.request.Request(
-                    f"{base}/oauth/authorize", data=auth_body, method="POST"
-                )
-            )
-            raise AssertionError("expected 302 redirect")
-        except urllib.error.HTTPError as exc:
-            assert exc.code == 302
-            location = exc.headers["Location"]
-
-        parsed_loc = urllib.parse.urlparse(location)
-        qs = urllib.parse.parse_qs(parsed_loc.query)
-        assert qs["state"] == ["e2e-st"]
-        auth_code = qs["code"][0]
-
-        # 3. Exchange auth code and refresh token (verifying refresh_token stays identical).
-        tok_body = urllib.parse.urlencode(
-            {
-                "grant_type": "authorization_code",
-                "code": auth_code,
-                "redirect_uri": cb_uri,
-                "client_id": client_data["client_id"],
-                "client_secret": client_data["client_secret"],
-                "code_verifier": verifier,
-            }
-        ).encode("utf-8")
-        with urllib.request.urlopen(
-            urllib.request.Request(f"{base}/oauth/token", data=tok_body, method="POST")
-        ) as resp:
-            tok1 = json.loads(resp.read().decode("utf-8"))
-
-        ref_body = urllib.parse.urlencode(
-            {
-                "grant_type": "refresh_token",
-                "refresh_token": tok1["refresh_token"],
-                "client_id": client_data["client_id"],
-                "client_secret": client_data["client_secret"],
-            }
-        ).encode("utf-8")
-        with urllib.request.urlopen(
-            urllib.request.Request(f"{base}/oauth/token", data=ref_body, method="POST")
-        ) as resp:
-            tok2 = json.loads(resp.read().decode("utf-8"))
-        assert tok2["refresh_token"] == tok1["refresh_token"]
-
-        # 4. Streamable HTTP POST /mcp initialize + tools/list publishes discovery metadata and exact 12 tools within 16 KiB.
-        init_req = urllib.request.Request(
-            f"{base}/mcp",
-            data=json.dumps(
+        # 3. Verify 11-tool Standalone profile (TETHER_IGNORE_LOCAL_CONFIG=1 + empty aquarium_plugin_root).
+        init_payload = json.loads(
+            _mcp_post(
+                base,
+                tokens["access_token"],
                 {
                     "jsonrpc": "2.0",
                     "id": 0,
@@ -145,20 +196,159 @@ def test_epic002_oauth_pkce_stable_refresh_and_mcp_12_tools(
                     "params": {
                         "protocolVersion": "2025-11-25",
                         "capabilities": {},
-                        "clientInfo": {"name": "e2e-test", "version": "1.0"},
+                        "clientInfo": {"name": "e2e-standalone", "version": "1.0"},
                     },
-                }
-            ).encode("utf-8"),
-            headers={
-                "Authorization": f"Bearer {tok2['access_token']}",
-                "Content-Type": "application/json",
-                "Accept": "application/json, text/event-stream",
-                "MCP-Protocol-Version": "2025-11-25",
-            },
-            method="POST",
+                },
+            ).decode("utf-8")
         )
-        with urllib.request.urlopen(init_req) as resp:
-            init_payload = json.loads(resp.read().decode("utf-8"))
+        init_result = init_payload["result"]
+        assert (
+            init_result["serverInfo"]["title"]
+            == "Tether Mac Host, Herdr, and Room Bridge"
+        )
+        assert 0 < len(init_result["instructions"]) <= 400
+        assert "." not in init_result["instructions"].rstrip(".")
+        assert init_result["instructions"].isascii()
+        for kw in (
+            "Tether",
+            "macOS",
+            "/bin/zsh -lc",
+            "Pure Herdr",
+            "herdr_open",
+            "herdr_send",
+            "herdr_read",
+            "OSC 7501",
+            "herdr_close",
+            "room_turn",
+            "room_wait",
+        ):
+            assert kw in init_result["instructions"]
+
+        raw_tools_bytes = _mcp_post(
+            base,
+            tokens["access_token"],
+            {"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+        )
+        assert len(raw_tools_bytes) <= 16384
+        tools_text = raw_tools_bytes.decode("utf-8")
+        tools = json.loads(tools_text)["result"]["tools"]
+        for tool in tools:
+            assert tool["description"].isascii()
+            assert tool.get("title")
+            assert tool["title"] == tool["annotations"]["title"]
+            assert "." not in tool["description"].rstrip(".")
+
+        tool_names = [t["name"] for t in tools]
+        assert tool_names == [
+            "workspace_list",
+            "fs_read",
+            "fs_edit",
+            "term_exec",
+            "herdr_list",
+            "herdr_open",
+            "herdr_read",
+            "herdr_send",
+            "herdr_close",
+            "room_turn",
+            "room_wait",
+        ]
+
+        combined_lower = (
+            init_result["serverInfo"]["title"]
+            + "\n"
+            + init_result["instructions"]
+            + "\n"
+            + tools_text
+        ).lower()
+        for banned in BANNED_STANDALONE_TOKENS:
+            assert banned not in combined_lower, (
+                f"Standalone profile leaked banned token {banned!r}"
+            )
+
+        # 4. Calling aquarium_load in Standalone mode fails closed with JSON-RPC -32602.
+        aq_err = json.loads(
+            _mcp_post(
+                base,
+                tokens["access_token"],
+                {
+                    "jsonrpc": "2.0",
+                    "id": 2,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "aquarium_load",
+                        "arguments": {"skill": "task-commit"},
+                    },
+                },
+            ).decode("utf-8")
+        )
+        assert aq_err["error"]["code"] == -32602
+
+        # 5. Revoke invalidates active access and refresh tokens immediately.
+        rev = _run_cli(tether_bin, ["oauth", "revoke", "--json"], short_tether_home)
+        assert rev.returncode == 0
+        try:
+            _mcp_post(
+                base,
+                tokens["access_token"],
+                {"jsonrpc": "2.0", "id": 3, "method": "tools/list"},
+            )
+            raise AssertionError("expected 401 after revoke")
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 401
+    finally:
+        _run_cli(tether_bin, ["daemon", "stop", "--json"], short_tether_home)
+
+
+def test_epic002_oauth_pkce_and_mcp_12_tool_aquarium_profile(
+    tether_bin: Path, short_tether_home: Path, tmp_path: Path
+) -> None:
+    # Configure explicit (even unmounted/nonexistent) aquarium_plugin_root to exercise Safeguard 1 + 12-tool Aquarium profile.
+    init_cfg = _run_cli(tether_bin, ["config", "init", "--json"], short_tether_home)
+    assert init_cfg.returncode == 0, init_cfg.stderr
+    cfg_path = short_tether_home / "config.yaml"
+    unmounted_aq = tmp_path / "unmounted-aquarium-root"
+    cfg_path.write_text(
+        cfg_path.read_text(encoding="utf-8").replace(
+            'aquarium_plugin_root: ""', f'aquarium_plugin_root: "{unmounted_aq}"'
+        ),
+        encoding="utf-8",
+    )
+
+    start = _run_cli(
+        tether_bin,
+        ["daemon", "start", "--listen-addr", "127.0.0.1:0", "--json"],
+        short_tether_home,
+        ignore_local=True,
+    )
+    assert start.returncode == 0, start.stderr
+    listen_addr = json.loads(start.stdout)["data"]["listen_addr"]
+    base = "http" + f"://{listen_addr}"
+
+    try:
+        tokens = _pair_and_exchange_tokens(
+            tether_bin,
+            short_tether_home,
+            base,
+            "http" + "://127.0.0.1:54325/oauth/cb",
+            "e2e_pkce_verifier_aquarium_0123456789_abcdefghijklmnopqr",
+        )
+
+        init_payload = json.loads(
+            _mcp_post(
+                base,
+                tokens["access_token"],
+                {
+                    "jsonrpc": "2.0",
+                    "id": 0,
+                    "method": "initialize",
+                    "params": {
+                        "protocolVersion": "2025-11-25",
+                        "capabilities": {},
+                        "clientInfo": {"name": "e2e-aquarium", "version": "1.0"},
+                    },
+                },
+            ).decode("utf-8")
+        )
         init_result = init_payload["result"]
         assert (
             init_result["serverInfo"]["title"]
@@ -184,24 +374,13 @@ def test_epic002_oauth_pkce_stable_refresh_and_mcp_12_tools(
         ):
             assert kw in init_result["instructions"]
 
-        mcp_req = urllib.request.Request(
-            f"{base}/mcp",
-            data=json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).encode(
-                "utf-8"
-            ),
-            headers={
-                "Authorization": f"Bearer {tok2['access_token']}",
-                "Content-Type": "application/json",
-                "Accept": "application/json, text/event-stream",
-                "MCP-Protocol-Version": "2025-11-25",
-            },
-            method="POST",
+        raw_tools_bytes = _mcp_post(
+            base,
+            tokens["access_token"],
+            {"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
         )
-        with urllib.request.urlopen(mcp_req) as resp:
-            raw_tools_bytes = resp.read()
         assert len(raw_tools_bytes) <= 16384
-        tools_payload = json.loads(raw_tools_bytes.decode("utf-8"))
-        tools = tools_payload["result"]["tools"]
+        tools = json.loads(raw_tools_bytes.decode("utf-8"))["result"]["tools"]
         want_keywords = {
             "workspace_list": (
                 "Tether:",
@@ -246,7 +425,6 @@ def test_epic002_oauth_pkce_stable_refresh_and_mcp_12_tools(
         }
         for tool in tools:
             assert tool["description"].isascii()
-        for tool in tools:
             assert tool.get("title")
             assert tool["title"] == tool["annotations"]["title"]
             assert "." not in tool["description"].rstrip(".")
@@ -267,14 +445,5 @@ def test_epic002_oauth_pkce_stable_refresh_and_mcp_12_tools(
             "room_turn",
             "room_wait",
         ]
-
-        # 5. Revoke invalidates active access and refresh tokens immediately.
-        rev = _run_cli(tether_bin, ["oauth", "revoke", "--json"], short_tether_home)
-        assert rev.returncode == 0
-        try:
-            urllib.request.urlopen(mcp_req)
-            raise AssertionError("expected 401 after revoke")
-        except urllib.error.HTTPError as exc:
-            assert exc.code == 401
     finally:
         _run_cli(tether_bin, ["daemon", "stop", "--json"], short_tether_home)

@@ -1,5 +1,6 @@
 * text=auto eol=lf
 skills/** text eol=lf
+skills/use-tether/** text eol=lf
 *.go text eol=lf
 *.md text eol=lf
 *.yaml text eol=lf

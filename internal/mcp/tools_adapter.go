@@ -72,13 +72,15 @@ func RegisterDomainTools(srv *Server, ws *workspace.Manager, hd *herdr.Manager, 
 			}
 			return ws.TermExec(ctx, in)
 		})
-		srv.RegisterTool("aquarium_load", func(ctx context.Context, args json.RawMessage) (any, error) {
-			in, err := decodeToolArgs[workspace.AquariumLoadInput](args)
-			if err != nil {
-				return nil, err
-			}
-			return ws.AquariumLoad(ctx, in)
-		})
+		if srv.HasTool("aquarium_load") {
+			srv.RegisterTool("aquarium_load", func(ctx context.Context, args json.RawMessage) (any, error) {
+				in, err := decodeToolArgs[workspace.AquariumLoadInput](args)
+				if err != nil {
+					return nil, err
+				}
+				return ws.AquariumLoad(ctx, in)
+			})
+		}
 	}
 
 	if hd != nil {

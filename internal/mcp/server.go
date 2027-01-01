@@ -47,32 +47,55 @@ type BearerVerifier func(authHeader string) bool
 
 // Server implements Streamable HTTP MCP (`POST /mcp`, revisions 2025-06-18 and 2025-11-25) behind OAuth 2.1 Bearer auth.
 type Server struct {
-	version  string
-	verify   BearerVerifier
-	audit    AuditFunc
-	catalog  []ToolDefinition
-	byName   map[string]ToolDefinition
-	handlers map[string]ToolHandler
+	version      string
+	profile      HostProfile
+	serverTitle  string
+	instructions string
+	verify       BearerVerifier
+	audit        AuditFunc
+	catalog      []ToolDefinition
+	byName       map[string]ToolDefinition
+	handlers     map[string]ToolHandler
 }
 
-// NewServer creates a Streamable HTTP MCP server publishing Tether's 12-tool catalog.
+// NewServer creates a Streamable HTTP MCP server publishing Tether's default darwin 12-tool Aquarium catalog.
 func NewServer(version string, verify BearerVerifier, audit AuditFunc) *Server {
-	cat := Catalog()
+	return NewServerWithProfile(version, defaultHostProfile(), verify, audit)
+}
+
+// NewServerWithProfile creates a Streamable HTTP MCP server tailored to the resolved HostProfile (12 tools for Aquarium, 11 tools for Standalone).
+func NewServerWithProfile(version string, profile HostProfile, verify BearerVerifier, audit AuditFunc) *Server {
+	norm := normalizeHostProfile(profile)
+	cat := CatalogForProfile(norm)
 	byName := make(map[string]ToolDefinition, len(cat))
 	for _, t := range cat {
 		byName[t.Name] = t
 	}
 	return &Server{
-		version:  version,
-		verify:   verify,
-		audit:    audit,
-		catalog:  cat,
-		byName:   byName,
-		handlers: make(map[string]ToolHandler, len(cat)),
+		version:      version,
+		profile:      norm,
+		serverTitle:  ServerTitleForProfile(norm),
+		instructions: ServerInstructionsForProfile(norm),
+		verify:       verify,
+		audit:        audit,
+		catalog:      cat,
+		byName:       byName,
+		handlers:     make(map[string]ToolHandler, len(cat)),
 	}
 }
 
-// RegisterTool wires an implementation handler for one of the 12 catalog tools.
+// HasTool reports whether the named tool is part of this server's active catalog.
+func (s *Server) HasTool(name string) bool {
+	_, ok := s.byName[name]
+	return ok
+}
+
+// Profile returns the normalized HostProfile active on this server.
+func (s *Server) Profile() HostProfile {
+	return s.profile
+}
+
+// RegisterTool wires an implementation handler for one of the active catalog tools.
 func (s *Server) RegisterTool(name string, h ToolHandler) {
 	s.handlers[name] = h
 }
@@ -257,10 +280,10 @@ func (s *Server) handleInitialize(w http.ResponseWriter, req rpcRequest) {
 		},
 		"serverInfo": map[string]any{
 			"name":    "tether",
-			"title":   ServerTitle,
+			"title":   s.serverTitle,
 			"version": s.version,
 		},
-		"instructions": ServerInstructions,
+		"instructions": s.instructions,
 	})
 }
 
