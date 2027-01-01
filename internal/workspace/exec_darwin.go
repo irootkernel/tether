@@ -66,6 +66,8 @@ func (m *Manager) BuildLoginEnv(authorizeCommit bool) []string {
 	return filtered
 }
 
+func configureHiddenCmd(_ *exec.Cmd) {}
+
 func defaultHostCommandRunner(ctx context.Context, req ExecRequest) (ExecResult, error) {
 	shell := "/bin/zsh"
 	shellArgs := []string{"-lc", req.Command}

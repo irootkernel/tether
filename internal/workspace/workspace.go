@@ -135,6 +135,7 @@ func defaultGitDirtyProbe(ctx context.Context, repoPath string) bool {
 	probeCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(probeCtx, "git", "-C", repoPath, "status", "--porcelain", "--untracked-files=normal")
+	configureHiddenCmd(cmd)
 	out, err := cmd.Output()
 	if err != nil {
 		return false
