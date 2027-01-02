@@ -1,0 +1,62 @@
+{
+  "schema": "tether.aquarium-skill-sync/v1",
+  "baseline_aquarium_version": "0.1.25",
+  "expected_commit_headers": [
+    "FEAT",
+    "FIX",
+    "DEV",
+    "TEST",
+    "DOC",
+    "CI",
+    "REL",
+    "INT"
+  ],
+  "required_ordered_trailers": [
+    "Aquarium-Workflow:",
+    "Aquarium-Epic:",
+    "Aquarium-Task:"
+  ],
+  "expected_upstream_skills": [
+    "herdr-review",
+    "herdr-review-repeat",
+    "task-commit",
+    "docs-setup",
+    "test-setup",
+    "new-project",
+    "new-feature",
+    "refactor",
+    "war-room",
+    "document-update",
+    "task-handler",
+    "epic-handler",
+    "epic-squad",
+    "epic-validator",
+    "release-handler",
+    "tool-adoption",
+    "initiative-commander"
+  ],
+  "planned_v020_aliases": {
+    "task-commit": ["commit-work"],
+    "docs-setup": ["setup-docs"],
+    "test-setup": ["setup-tests"],
+    "task-handler": ["agent-work"],
+    "release-handler": ["handle-release"],
+    "tool-adoption": ["adopt-tool"],
+    "initiative-commander": ["initiative-tribe"]
+  },
+  "review_disposition_buckets": [
+    "Accept",
+    "Defer",
+    "Reject"
+  ],
+  "managed_gemini_skills": [
+    "tether-herdr-review",
+    "tether-herdr-review-repeat",
+    "tether-review-triage",
+    "tether-task-commit",
+    "tether-host",
+    "tether-host-ko",
+    "tether-aquarium",
+    "tether-aquarium-ko"
+  ]
+}
