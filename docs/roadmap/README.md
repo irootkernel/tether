@@ -225,7 +225,7 @@ Retire legacy `herdr-tui` (`internal/herdr/tui.go`) and stateful ownership-ledge
 
 **Status:** `Completed`
 
-**Target Release:** `v0.2.0`
+**Target Release:** `v0.1.1`
 
 **Depends On:** EPIC-007; EPIC-008; EPIC-009
 
@@ -245,7 +245,7 @@ Deliver compile-time-isolated Windows native (`windows/amd64` and `windows/arm64
 
 **Status:** `Completed`
 
-**Target Release:** `v0.2.0`
+**Target Release:** `v0.1.1`
 
 **Depends On:** EPIC-008; EPIC-009; EPIC-010
 
