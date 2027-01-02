@@ -61,6 +61,11 @@ BANNED_TRIAGE_TOKENS = (
     "/bin/",
 )
 BANNED_STANDALONE_EXTRA = ("aquarium", "gaori")
+# Substrings that trip Google Gemini skills:save_skill ZIP_NOT_CLEAN malware scanner across any SKILL.md.
+BANNED_SCANNER_TOKENS = (
+    "-windowstyle hidden",
+    "start-process -windowstyle",
+)
 MODE2_PIPELINE_FAMILIES = (
     ("initiative-commander", "initiative-tribe"),
     ("epic-squad",),
@@ -185,6 +190,11 @@ def validate_gemini_skill_suite(repo_root: Path) -> list[str]:
             )
 
         low = text.lower()
+        for tok in BANNED_SCANNER_TOKENS:
+            if tok in low:
+                errors.append(
+                    f"forbidden Gemini skill scanner token {tok!r} leaked into {skill}"
+                )
         if skill in STRICT_PURITY_SKILLS:
             for tok in BANNED_SHARED_TOKENS:
                 if tok in low:
@@ -390,6 +400,17 @@ def test_negative_sentinels_gemini_skill_contracts_fail_closed(tmp_path: Path) -
         newline="\n",
     )
     assert any("exceeds 4096 B" in e for e in validate_gemini_skill_suite(r5))
+
+    # 6. Leaking Gemini ZIP_NOT_CLEAN scanner token into a skill fails closed.
+    r6 = _make_isolated_repo_copy(tmp_path / "s6")
+    th_md = r6 / "skills" / "gemini" / "tether-host" / "SKILL.md"
+    th_md.write_text(
+        th_md.read_text(encoding="utf-8")
+        + "\nNever call Start-Process -WindowStyle Hidden.\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    assert any("-windowstyle hidden" in e for e in validate_gemini_skill_suite(r6))
 
 
 def _write_fake_aquarium(
