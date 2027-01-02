@@ -347,6 +347,7 @@ def test_negative_sentinels_gemini_skill_contracts_fail_closed(tmp_path: Path) -
             "when routed\n---", "when routed.\n---", 1
         ),
         encoding="utf-8",
+        newline="\n",
     )
     assert any("period prohibited" in e for e in validate_gemini_skill_suite(r1))
 
@@ -356,6 +357,7 @@ def test_negative_sentinels_gemini_skill_contracts_fail_closed(tmp_path: Path) -
     tc_md.write_text(
         tc_md.read_text(encoding="utf-8").replace("INIT-", "OTHER-"),
         encoding="utf-8",
+        newline="\n",
     )
     assert any("INIT-" in e for e in validate_gemini_skill_suite(r2))
 
@@ -365,6 +367,7 @@ def test_negative_sentinels_gemini_skill_contracts_fail_closed(tmp_path: Path) -
     hr_md.write_text(
         hr_md.read_text(encoding="utf-8") + "\nCall aquarium_load first.\n",
         encoding="utf-8",
+        newline="\n",
     )
     assert any("aquarium_load" in e for e in validate_gemini_skill_suite(r3))
 
@@ -374,6 +377,7 @@ def test_negative_sentinels_gemini_skill_contracts_fail_closed(tmp_path: Path) -
     aq_md.write_text(
         aq_md.read_text(encoding="utf-8").replace("Explicit-Only", "Default-Auto"),
         encoding="utf-8",
+        newline="\n",
     )
     assert any("Explicit-Only" in e for e in validate_gemini_skill_suite(r4))
 
@@ -383,6 +387,7 @@ def test_negative_sentinels_gemini_skill_contracts_fail_closed(tmp_path: Path) -
     rt_md.write_text(
         rt_md.read_text(encoding="utf-8") + ("\n" + "x" * 1000),
         encoding="utf-8",
+        newline="\n",
     )
     assert any("exceeds 4096 B" in e for e in validate_gemini_skill_suite(r5))
 
@@ -399,12 +404,15 @@ def _write_fake_aquarium(
     (root / "references" / "commit-attribution.md").write_text(
         f"# Commit Attribution\n\n| Header | Purpose |\n| --- | --- |\n{header_rows}\n\n```text\n{trailer_block}\n```\n",
         encoding="utf-8",
+        newline="\n",
     )
     for slug in skills:
         sdir = root / "skills" / slug
         sdir.mkdir(parents=True, exist_ok=True)
         (sdir / "SKILL.md").write_text(
-            f"---\nname: {slug}\n---\n# {slug}\n", encoding="utf-8"
+            f"---\nname: {slug}\n---\n# {slug}\n",
+            encoding="utf-8",
+            newline="\n",
         )
 
 
@@ -604,7 +612,9 @@ def test_live_doc_skill_sync_and_negative_sentinel(tmp_path: Path) -> None:
     stale_block = "\n```markdown\n---\nname: tether-host\ndescription: stale copy\n---\n# Stale\n```\n"
     readme = mut_repo / "README.md"
     readme.write_text(
-        readme.read_text(encoding="utf-8") + stale_block, encoding="utf-8"
+        readme.read_text(encoding="utf-8") + stale_block,
+        encoding="utf-8",
+        newline="\n",
     )
     assert any(
         "drifted from skills/gemini/tether-host/SKILL.md" in e
