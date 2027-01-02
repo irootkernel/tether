@@ -39,7 +39,7 @@ Epic status is independent of child task status. Completing every child task doe
 | EPIC-008 | Optimize MCP discovery metadata and Gemini Web/App deferred-tool fast loading | Completed |
 | EPIC-009 | Unify on single herdr-core runtime, [C] non-focus agent panes, and 5-Mode Sorage orchestration | Completed |
 | EPIC-010 | Deliver Windows native host support and two-track Standalone vs Aquarium MCP profiles | Completed |
-| EPIC-011 | Deliver lightweight Tether-native Gemini skill suite, paired use-tool lookup, and Aquarium contract sync gates | In Progress |
+| EPIC-011 | Deliver lightweight Tether-native Gemini skill suite, paired use-tool lookup, and Aquarium contract sync gates | Completed |
 
 ## EPIC-000: Independent Tasks
 
@@ -241,7 +241,7 @@ Deliver compile-time-isolated Windows native (`windows/amd64` and `windows/arm64
 
 ## EPIC-011: Deliver Lightweight Tether-Native Gemini Skill Suite, Paired use-Tool Lookup, and Aquarium Contract Sync Gates
 
-**Status:** `In Progress`
+**Status:** `Completed`
 
 **Target Release:** `v0.2.0`
 
@@ -249,7 +249,7 @@ Deliver compile-time-isolated Windows native (`windows/amd64` and `windows/arm64
 
 Replace monolithic `aquarium_load` review and commit boilerplate (`100+ KB` `herdr-review`, `50+ KB` `task-commit`) with a repository-managed, LF-locked 8-skill Gemini User Skill suite (`skills/gemini/`) partitioned cleanly across the `2×2` `(macOS /bin/zsh vs Windows pwsh) × (Standalone 11-tool w/o Aquarium vs Aquarium 12-tool w/ Aquarium)` matrix — sharing an OS-neutral 3-skill review/triage core (`tether-herdr-review`, `tether-herdr-review-repeat`, `tether-review-triage`) across both `tether-host` and `tether-aquarium`, locking long-horizon Aquarium pipelines behind `Explicit-Only` user invocation, adding schema-preserving `<userHome>/.agents/skills/` paired `use-{tool}` fallback resolution in `internal/workspace/aquarium.go` (`pinnedDarwinAquariumCatalogV011SHA256` untouched), and enforcing two-tier Go-contract and live-Aquarium drift sync gates.
 
-**Detailed SOT:** [Lightweight Tether-native Gemini skill suite, paired use-tool lookup, and Aquarium contract sync gates execution dossier](../todo/TODO-GEMINI-SKILLS-USE-TOOL-AND-AQUARIUM-SYNC.md)
+**Canonical Outcomes:** [`docs/specs/workspace-herdr-and-aquarium-bridge.md`](../specs/workspace-herdr-and-aquarium-bridge.md), [`docs/specs/oauth-funnel-and-mcp-tools.md`](../specs/oauth-funnel-and-mcp-tools.md), [`docs/ops/daemon-funnel-and-oauth-runbook.md`](../ops/daemon-funnel-and-oauth-runbook.md), [`docs/ops/release-policy.md`](../ops/release-policy.md), [`skills/AGENTS.md`](../../skills/AGENTS.md), [`scripts/AGENTS.md`](../../scripts/AGENTS.md), [`tests/AGENTS.md`](../../tests/AGENTS.md), [`TESTING.md`](../../TESTING.md), [`README.md`](../../README.md), [`README.ko.md`](../../README.ko.md), and [`CHANGELOG.md`](../../CHANGELOG.md)
 
 | Task | Title | Summary | Status | Depends On |
 | --- | --- | --- | --- | --- |

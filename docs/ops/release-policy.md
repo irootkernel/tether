@@ -4,7 +4,7 @@ This document is the normative release policy for `irootkernel/tether`, designat
 
 ## Target Environment and Scope
 
-- **Target artifacts:** Multi-target `CGO_ENABLED=0` static `tether` executables and archives (`darwin/arm64` `.tar.gz` + raw binary; `windows/arm64` and `windows/amd64` `.zip` + `.exe` binaries), one consolidated sorted `SHA256SUMS` manifest, and the paired `skills/use-tether` tree (`tide-tree-sha256/v1`, LF-enforced).
+- **Target artifacts:** Multi-target `CGO_ENABLED=0` static `tether` executables and archives (`darwin/arm64` `.tar.gz` + raw binary; `windows/arm64` and `windows/amd64` `.zip` + `.exe` binaries), one consolidated sorted `SHA256SUMS` manifest, the paired `skills/use-tether` tree (`tide-tree-sha256/v1`, LF-enforced), and the `skills/gemini/` Gemini User Skill suite (outside the paired digest).
 - **Owner:** Repository maintainers operating through `$aquarium:release-handler` under Master's release and publication approval boundaries.
 - **Versioning:** Semantic Versioning (`vMAJOR.MINOR.PATCH`). Breaking CLI, `TIDE-1`, OAuth, or MCP tool-schema changes during `0.y.z` increment `MINOR`.
 

@@ -4,9 +4,7 @@ This directory stores future epic-sized candidates and temporary execution SOT d
 
 ## Active Execution Dossiers
 
-| Dossier | Consumers | Purpose |
-| --- | --- | --- |
-| [TODO-GEMINI-SKILLS-USE-TOOL-AND-AQUARIUM-SYNC.md](TODO-GEMINI-SKILLS-USE-TOOL-AND-AQUARIUM-SYNC.md) | [`EPIC-011`](../roadmap/README.md#epic-011-deliver-lightweight-tether-native-gemini-skill-suite-paired-use-tool-lookup-and-aquarium-contract-sync-gates) | `v0.2.0`-targeted execution dossier establishing the repository-managed 8-skill `skills/gemini/` suite across the `2×2` `(macOS vs Windows) × (Standalone 11-tool w/o Aquarium vs Aquarium 12-tool w/ Aquarium)` boundary, schema-preserving `<userHome>/.agents/skills/` paired `use-{tool}` lookup in `internal/workspace/aquarium.go`, `Explicit-Only` Mode 2 pipeline gating, and two-tier Go-contract & upstream-Aquarium drift sync verification. |
+None currently active.
 
 ## Unadopted TODO Candidates
 
