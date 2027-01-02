@@ -1,145 +1,150 @@
 # Tether
 
-**Tether** (`tether`) is a cross-platform (`darwin/arm64`, `windows/arm64`, `windows/amd64`, `CGO_ENABLED=0`, zero WSL2) Remote MCP (`Streamable HTTP`) and local host IPC (`0600` UDS on macOS / Protected SDDL Named Pipe on Windows) daemon and CLI written in Go (`1.27.5+`). Over **Tailscale Funnel**, it connects **Gemini Web, Desktop, and Mobile** to your live macOS or Windows host environment, **`herdr-core` (`hc 0.1.23+`, backing Herdr Desktop and Herdr Mobile)**, two-track **`Standalone` (11-tool Pure Herdr)** vs **`Aquarium` (12-tool + 5-Mode `Sorage`)** MCP profiles, and **Rendezvous `room`** debates.
+**Tether** (`tether`) connects **Google Gemini** (on the web, desktop app, or your phone) directly to your own **Mac** or **Windows PC** over your private **Tailscale** network.
 
-Tether removes Gemini's local sandbox limits while enforcing single-owner OAuth 2.1, `realpath` / Windows `GetFinalPathNameByHandleW` NTFS junction workspace containment, label-only `herdr-core` ownership, advisory `airlock` takeover checks, and roadmap `git commit` gating.
+> 한국어 가이드: [`README.ko.md`](README.ko.md)
 
-> Korean overview: [`README.ko.md`](README.ko.md) | Maintainer documentation index: [`docs/README.md`](docs/README.md)
+## When Is Tether Useful?
 
-## Key Capabilities
+Normally, Gemini runs in the cloud and cannot see the folders on your computer or run programs for you — especially when you are away from your desk using a browser or your phone. Tether bridges that gap safely:
 
-- **No-Sandbox Host Execution (macOS & Windows Native) & Two-Tier Workspace Targeting:** Runs natively under your macOS (`/bin/zsh -lc` with `mise` and `~/go/bin` after `~/.local/bin`) or Windows (hidden UTF-8 `pwsh.exe` / `powershell.exe` bound to a kill-on-close Win32 Job Object with `%USERPROFILE%\go\bin`, Scoop, and WinGet on `PATH`, zero WSL2) user session while confining `fs_read`, `fs_edit`, and `term_exec` to canonical `workspace_roots` (blocking symlinks and Windows `mklink /J` NTFS junctions) with short project aliases (`workspace_list`).
-- **Two-Track MCP Profiles (`Standalone` 11-Tool vs `Aquarium` 12-Tool) & Paired `use-{tool}` Lookup:** Automatically serves a clean **11-tool `Standalone`** Pure Herdr catalog (omitting `aquarium_load` and all Aquarium/Sorage tokens) on unconfigured hosts, or the full **12-tool `Aquarium`** catalog (including `aquarium_load` with symlink/junction-safe `<userHome>/.agents/skills/` paired `use-{tool}` fallback, `gaori --json` Mode 1 Direct checks, and 5-Mode orchestration with an `Explicit-Only` Mode 2 pipeline gate) whenever `aquarium_plugin_root` is configured (even if an external volume is unmounted at boot) or detected.
-- **Single `herdr-core` (`hc 0.1.23+`) Control & `[C]` Non-Focus Adoption:** Exposes `herdr_list`, `herdr_open`, `herdr_read`, `herdr_send`, and `herdr_close` against `herdr-core` (Herdr Desktop / Mobile) with non-starting `AF_UNIX` or Windows Named Pipe (`core.json` -> `\\.\pipe\herdr-core-<user>-<sess>.sock`) readiness probes, `[C] <role>-<id>` / `c-<role>-<id>` dual naming, non-focus Space/Tab adoption on the `default` session, label-only `subagent_pane=1` / `owner=tether` visibility and ownership, `HERDR_PANE_BLOCKED` protection, and advisory `airlock` `TAKEOVER_LOCKED` checks.
-- **Rendezvous `Room` Live Debate Broker:** Connects two Gemini sessions (Gemini ↔ Gemini) or Gemini and a host-resident coding agent (`tether room ...` CLI via `$use-tether` over `0600` UDS or Windows Named Pipe) in multi-round debates using 25-second bounded-longpoll heartbeats, `readOnlyHint: true` turn passing, and `max_rounds` caps.
-- **Interactive `tether init`, Auto-Start (`launchd` / Windows Task Scheduler), & Managed Tailscale Funnel + OAuth 2.1 (`PKCE S256`):** Interactive `tether init` provides pure-Go `Tab` directory completion (`~/`, `~\`, `C:\`), masked OAuth pairing password setup (`>= 12` chars stored via `PBKDF2-HMAC-SHA256`), re-run edit prompts, macOS `launchd` (`xyz.rootkernel.tether`) or UAC-free per-user Windows Task Scheduler (`\RootKernel\Tether` via `conhost.exe --headless`) login auto-start (`--no-autostart`, with `--no-launchd` alias), and collision-safe Tailscale Funnel port switching (`443` / `8443` / `10000`, protecting `Gul` `:443`) while keeping `/oauth/authorize` locked (`403`) outside a 10-minute `tether oauth pair` window.
-- **Multi-Target Releases & `tide v0.1.1` Native Compliance (`0` Local STDIO MCP):** Ships `CGO_ENABLED=0` static builds for `darwin/arm64` (`.tar.gz`), `windows/arm64` (`.zip` / `.exe`), and `windows/amd64` (`.zip` / `.exe`) with one consolidated `SHA256SUMS` manifest, implementing `version` (7-surface `tide.contract/v1` with `ADR-0006` `surfaces.cli`), zero-write `doctor` (`service_state: "running" | "stopped"`), `config`, `clean`, `daemon`, and OS-neutral LF-locked `skills/use-tether` (`tide-tree-sha256/v1`) while keeping `surfaces.mcp.supported: false`.
+- **Work with files on your computer from anywhere:** Ask Gemini on your phone, tablet, or laptop to find, read, summarize, or edit documents and project files inside specific folders on your Mac or Windows PC.
+- **Run tasks directly on your computer:** Have Gemini run commands, check project status, or organize files directly on your machine instead of inside a restricted cloud environment.
+- **Check on local AI sessions:** If you use **Herdr Desktop** on your computer, Gemini can check progress or send follow-up instructions to background sessions without interrupting what is on your screen.
+- **Locked down by default:** Gemini can **only** access the folders you explicitly choose during setup. Login stays completely closed at all times except during a 10-minute window that you open yourself, protected by your own pairing password.
 
-## Installation & Quick Start
+## What You Need Before Starting
 
-**Prerequisites:** Apple Silicon macOS (`darwin/arm64`) or Windows (`windows/arm64`, `windows/amd64` — native, no WSL2), Go `1.27.5+` (if building from source), Tailscale signed in with Funnel enabled on your tailnet, and (optional) `herdr-core` (`hc 0.1.23+` / Herdr Desktop), `airlock`, `gaori`, and `sorage`.
+1. **A Mac or Windows PC:**
+   - **macOS** on Apple Silicon (`M1` / `M2` / `M3` / `M4`)
+   - **Windows 10 or 11** (`ARM64` or `64-bit x64` — works natively, no WSL required)
+2. **Tailscale installed and signed in on that computer:**
+   - Enable **MagicDNS** and **Funnel** in your Tailscale account settings so Tailscale gives your computer a private HTTPS address that Gemini can reach securely (no router port-forwarding needed).
+3. **A paid Google Gemini account:**
+   - Needed to add **`+ Custom`** Connected Apps in Gemini Settings.
 
-### 1. Build and Install `tether` + Paired Host Skill
+*(Optional: Install **Herdr Desktop** if you want Gemini to interact with background coding terminals on your computer.)*
 
-**macOS:**
+## Step 1. Install Tether
+
+Download the latest release archive for your operating system (`tether-v<version>-darwin-arm64.tar.gz` for Mac, or `tether-v<version>-windows-amd64.zip` / `tether-v<version>-windows-arm64.zip` for Windows), extract it, and place `tether` in a folder on your `PATH`.
+
+**macOS (open Terminal):**
+
 ```bash
-make build
-install -m 0755 ./bin/tether ~/.local/bin/tether
-rm -rf ~/.agents/skills/use-tether && cp -R skills/use-tether ~/.agents/skills/use-tether
+mkdir -p ~/.local/bin
+tar -xzf tether-v0.1.1-darwin-arm64.tar.gz
+install -m 0755 tether-v0.1.1-darwin-arm64/tether ~/.local/bin/tether
+export PATH="$HOME/.local/bin:$PATH"
 tether version
 ```
 
-**Windows (PowerShell — or extract `tether-v<version>-windows-<arch>.zip`):**
+**Windows (open PowerShell):**
+
 ```powershell
-$env:CGO_ENABLED = "0"
-go build -trimpath -o "$env:USERPROFILE\.local\bin\tether.exe" ./cmd/tether
-Remove-Item -Recurse -Force "$env:USERPROFILE\.agents\skills\use-tether" -ErrorAction SilentlyContinue
-Copy-Item -Recurse -Force skills\use-tether "$env:USERPROFILE\.agents\skills\use-tether"
+New-Item -ItemType Directory -Force "$env:USERPROFILE\.local\bin" | Out-Null
+Expand-Archive -Force .\tether-v0.1.1-windows-amd64.zip -DestinationPath .\tether-extract
+Copy-Item -Force .\tether-extract\tether-v0.1.1-windows-amd64\tether.exe "$env:USERPROFILE\.local\bin\tether.exe"
+$env:PATH = "$env:USERPROFILE\.local\bin;$env:PATH"
 tether.exe version
 ```
 
-### 2. Run Interactive Setup (`tether init`), Auto-Start (`launchd` / Task Scheduler), and Funnel
+*(On Windows ARM64 devices, use `tether-v0.1.1-windows-arm64.zip` instead.)*
+
+## Step 2. Run First-Time Setup (`tether init`)
+
+In your Terminal (Mac) or PowerShell (Windows), run:
 
 ```bash
 tether init
 ```
 
-`tether init` walks through four prompts and handles daemon supervision and Tailscale Funnel setup:
+`tether init` asks four short questions and turns everything on for you:
 
-1. **Multi-directory `workspace_roots` (`<Tab>` path autocomplete):** Type a path prefix (supports `~/`, `~\`, and `C:\`) and press `<Tab>` to autocomplete directories or view matching folder candidates. Add one or more project parent directories — each entry previews how many Git repositories were found and rejects unsafe roots (`$HOME`, `~/.ssh`, `%USERPROFILE%\AppData`, `<TETHER_HOME>`) — then press `Enter` on an empty line to finish.
-2. **Tailscale Funnel port (`443`, `8443`, or `10000`):** Inspects `tailscale status --json` and `tailscale funnel status --json`. Any port already forwarding to another local service (such as `Gul` on `:443`) is marked protected and refused (`FUNNEL_PORT_IN_USE`); choose an unused port (`8443` default or `10000`) and press `Enter` to accept the detected MagicDNS `public_base_url`.
-3. **Aquarium plugin root:** Accept the auto-detected `aquarium` plugin directory, `<Tab>`-complete a custom path, or enter `-` to skip (running Tether in 11-tool `Standalone` mode).
-4. **OAuth pairing password:** Enter a masked pairing password (`>= 12` characters including uppercase, lowercase, digit, and special character). `tether` stores only a salted `PBKDF2-HMAC-SHA256` (`210,000` iterations) derived key in `<TETHER_HOME>/oauth/password.json` (`0600` on macOS / NTFS Protected DACL on Windows).
+1. **`[1/4]` Workspace Roots (folders Gemini is allowed to access):**
+   - Type the folder path you want to share — for example `~/Documents/Work` on Mac or `C:\Users\YourName\Work` on Windows. Press **`Tab`** anytime to autocomplete folder names.
+   - You can add more folders one by one, then leave the line blank and press **`Enter`** when done.
+   - *Safety note:* Tether will not allow sharing your entire home folder or whole drive (so private system and key folders stay protected). Pick specific work or document folders instead.
+2. **`[2/4]` Tailscale Funnel Port & HTTPS URL:**
+   - Tether automatically detects your Tailscale address and suggests an open port (usually **`8443`**). Press **`Enter`** twice to accept the defaults.
+3. **`[3/4]` Optional Plugin Root:**
+   - Type **`-`** and press **`Enter`** to skip (or simply press **`Enter`** if empty).
+4. **`[4/4]` OAuth Pairing Password:**
+   - Create a password (**at least 12 characters**, including an uppercase letter, lowercase letter, number, and symbol) and type it once more to confirm.
+   - **Remember this password** — you will enter it in your web browser in Step 3.
 
-After writing `<TETHER_HOME>/config.yaml`, confirm `[Y/n]` to install login auto-start (**`~/Library/LaunchAgents/xyz.rootkernel.tether.plist`** on macOS or UAC-free per-user Task Scheduler task **`\RootKernel\Tether`** on Windows; pass `--no-autostart` to skip) and run `tailscale funnel --bg --https=<funnel_port> <listen_port>`.
+Finally, press **`Enter`** (`Y`) to save your settings and allow Tether to start automatically whenever you log in to your computer.
 
-*(Upgrading from an earlier install? Deprecated `default_runtime` and `tui_session` keys in `config.yaml` are silently ignored. Re-run `tether daemon install` once to add `~/go/bin` to your existing LaunchAgent plist `PATH`.)*
+**Keep your terminal window open!** The last line printed by `tether init` shows your personal server URL ending in **`/mcp`** (`<your-tailscale-funnel-origin-on-8443>/mcp`). You will paste that URL into Gemini in Step 3.
 
-### 3. Connect Gemini Web / Desktop / Mobile (`+ Custom` / `+ 맞춤`)
+## Step 3. Connect Gemini (Follow This Exact Order)
 
-1. In Gemini **Settings → Connected Apps (`Cloud MCP`)**, click **`+ Custom` (`+ 맞춤`)**, enter `<your-tailscale-funnel-origin-on-8443>/mcp` (printed at the end of `tether init`) as the MCP Server URL, expand **Additional settings**, and copy Google's generated OAuth Redirect URI.
-2. Register the single-owner OAuth 2.1 client and open a 10-minute (`<= 600s`) disk-persisted pairing window in your Mac terminal:
+> **Important — Order and Timing Matter!**
+> 1. **Do NOT click Next / Connect in Gemini yet** until you run the two `tether oauth` commands in your terminal below.
+> 2. Once you run `tether oauth pair`, Tether opens its password page for **10 minutes only**. Finish clicking Connect in Gemini within those 10 minutes.
+
+### 3-1. Open the Custom App Form in Gemini (and Pause)
+
+1. Open **Google Gemini** in your browser and go to **Settings → Connected Apps**.
+2. Click **`+ Custom`**.
+3. In the **Server URL** field, paste `<your-tailscale-funnel-origin-on-8443>/mcp` printed at the end of `tether init`.
+4. Expand **Additional settings** and **copy the Redirect URI** generated by Google.
+5. **STOP HERE — leave this Gemini popup open on screen, and do NOT click Next or Connect yet.**
+
+### 3-2. Run Two Commands in Your Computer's Terminal
+
+Switch to your Terminal / PowerShell window and run these two commands **in order**:
+
+1. **Give Tether the Redirect URI you just copied** (this prints your `Client ID` and `Client Secret`):
    ```bash
-   tether oauth init-client --redirect-uri "<copied-google-redirect-uri>"
+   tether oauth init-client --redirect-uri "<paste-copied-redirect-uri>"
+   ```
+2. **Tell Tether to listen for your password for the next 10 minutes:**
+   ```bash
    tether oauth pair
    ```
-3. Paste the printed `Client ID` and `Client Secret` into Gemini, proceed to the browser authorization prompt, and enter your **Tether pairing password** (hashed locally in the browser via WebCrypto `PBKDF2-HMAC-SHA256` + single-use `HMAC-SHA256` challenge proof over TLS 1.3—never transmitted in plaintext). Outside an active `tether oauth pair` window, `/oauth/authorize` remains closed (`403`).
 
-### 4. Re-Configuration, Port Switching, and Day-2 Operations
+### 3-3. Finish Connecting in Gemini (Within 10 Minutes)
 
-- **View or change settings anytime (with automatic restart):**
-  ```bash
-  tether init
-  ```
-  Re-running `tether init` displays your existing values section by section (`[y/N]` to keep or edit). When `config.yaml` changes while the daemon is running, `tether` restarts the daemon (`launchctl kickstart -k` under `launchd`) and syncs Tailscale Funnel automatically.
-- **Switch Funnel ports (`8443` ↔ `10000`) or manage daemon & OAuth lifecycle:**
-  ```bash
-  tether daemon restart --funnel-port 10000   # Turns off tether's old Funnel port; leaves Gul :443 untouched
-  tether daemon status                        # Inspect UDS socket, PID, and service_state
-  tether doctor                               # Zero-write TIDE-1 health and 0700/0600 permission check
-  tether oauth set-password                   # Rotate OAuth pairing password anytime (no daemon restart required)
-  tether oauth status                         # Inspect OAuth client, password status, pairing window, and token counts
-  tether oauth revoke                         # Immediately revoke all active access and refresh tokens
-  tether daemon install                       # Re-install/reload macOS LaunchAgent (xyz.rootkernel.tether)
-  tether daemon uninstall --funnel-off        # Unload LaunchAgent, delete plist, stop daemon, disable tether Funnel
-  ```
-- **Optional — Enable dedicated `architect` Sorage Handoff & Memo workspace:**
-  ```bash
-  mkdir -p <workspace_root>/architect && git -C <workspace_root>/architect init
-  sorage project add --name "Architect" --slug architect --dir <workspace_root>/architect
-  ```
-  Once initialized inside one of your configured `workspace_roots`, Gemini resolves `workspace: "architect"` via `workspace_list` and can exchange `sorage` Handoffs and Project Memos with local coding agents. See [`docs/ops/daemon-funnel-and-oauth-runbook.md`](docs/ops/daemon-funnel-and-oauth-runbook.md) for troubleshooting and emergency procedures.
-- **Gemini Web & App Fast-Load, `"Tether: "` Front-Prefixing, and Metadata Refresh:** Tether publishes standard English MCP `serverInfo.title` (`"Tether"`), concise `instructions` (`<= 400` chars), top-level `Tool.title`, and mid-sentence-period-free front-loaded descriptions (`"Tether: ..."` + developer & Aquarium workflow triggers) within a `16 KiB` `tools/list` metadata budget (Gemini's client-side router still owns final eager vs. deferred placement). On the macOS Gemini Desktop App, simple local file and document reads or edits covered by Connected Folders proceed directly without requiring Tether; for CLI, Git, host shell, Herdr, or Rendezvous room workflows (and for Windows, Web, Mobile, or remote sessions), lead opening prompts with `"Tether: ..."` (followed by a colon or space) or `@Tether`, verify Tether is enabled in the chat's Tools drawer, disable unused Connected Apps, install the matching Gemini User Skill bundle from [`skills/gemini/`](#5-optional--standalone-gemini-user-skill-template-tether-host) (also shipped inside release archives), keep `xyz.rootkernel.tether` / `\RootKernel\Tether` warm, and toggle/re-save the Custom Connected App in Gemini Settings after upgrading `tether` to refresh cached MCP metadata.
+1. Copy the **`Client ID`** and **`Client Secret`** shown in your terminal and paste them into the open Gemini popup.
+2. **Now** click **Next / Connect** in Gemini.
+3. A browser window opens asking for your **Tether pairing password** (the password you created in Step 2).
+4. Enter your password and approve. Your computer is now connected to Gemini!
 
-### 5. Optional — Standalone Gemini User Skill Template (`tether-host`)
+### What If Something Goes Wrong During Pairing?
 
-All 8 LF-locked Gemini User Skills are checked in directly under `skills/gemini/` (and bundled under `skills/gemini/` inside every macOS `.tar.gz` and Windows `.zip` release archive) across the `2×2` `(macOS / Windows × Standalone 11-tool / Aquarium 12-tool)` boundary — with **zero duplicated inline prose** in docs:
+- **You see a `403` or "Pairing window closed" message:** Either you clicked Connect in Gemini before running `tether oauth pair`, or more than **10 minutes** passed after running `tether oauth pair`. Simply run `tether oauth pair` again in your terminal to open a fresh 10-minute window, then click Connect in Gemini right away.
+- **Forgot your pairing password:** Run `tether oauth set-password` in your terminal to set a new password anytime (no restart needed), then run `tether oauth pair`.
 
-- **Shared Review Core (both `Standalone` and `Aquarium`, macOS & Windows, each `<= 4,096` B):**
-  - [`skills/gemini/tether-herdr-review/SKILL.md`](skills/gemini/tether-herdr-review/SKILL.md) — report-only static Herdr review (`1`-reviewer default, `Zero-Finding Legitimacy`, anti-over-verification / anti-over-immersion, dual-OS `.omc/` cleanup)
-  - [`skills/gemini/tether-herdr-review-repeat/SKILL.md`](skills/gemini/tether-herdr-review-repeat/SKILL.md) — pre-edit `git diff --` guard, `converge` (Deadlock Circuit Breaker) & `apply-and-close`
-  - [`skills/gemini/tether-review-triage/SKILL.md`](skills/gemini/tether-review-triage/SKILL.md) — anti-bloat `Accept`/`Defer`/`Reject` triage for both Tether reviewers and pasted non-Tether chat critiques (`Surface absence != valid defect`, `>= 5` `Reject == 0` auto-recheck, `Zero-Bloat Remedy`)
-- **Standalone Bundle (`w/o Aquarium`, 11-tool profile — `0` skills required, optional install):**
-  - [`skills/gemini/tether-host/SKILL.md`](skills/gemini/tether-host/SKILL.md) (+ optional Korean [`tether-host-ko`](skills/gemini/tether-host-ko/SKILL.md), see [`README.ko.md`](README.ko.md#6-선택-사항--standalone-사용자용-한국어-호출-보조-스킬-tether-host-ko)) plus the 3 shared review skills above.
-- **Aquarium Bundle (`w/ Aquarium`, 12-tool profile):**
-  - [`skills/gemini/tether-aquarium/SKILL.md`](skills/gemini/tether-aquarium/SKILL.md) (+ optional Korean [`tether-aquarium-ko`](skills/gemini/tether-aquarium-ko/SKILL.md)), [`skills/gemini/tether-task-commit/SKILL.md`](skills/gemini/tether-task-commit/SKILL.md) (dual-OS POSIX + PowerShell commit-guard leaf), plus the 3 shared review skills above (see [`docs/specs/workspace-herdr-and-aquarium-bridge.md`](docs/specs/workspace-herdr-and-aquarium-bridge.md#canonical-tether-aquarium-gemini-user-skill-template) for full contract details).
+## Step 4. How to Use Tether in Gemini
 
-> **Mutually Exclusive Router Families:** Never enable both `tether-host` / `tether-host-ko` and `tether-aquarium` / `tether-aquarium-ko` simultaneously in the same Gemini account. Enable `tether-host*` only for Standalone (`11`-tool) setups; enable `tether-aquarium*` + `tether-task-commit` only for Aquarium (`12`-tool) setups.
+No extra plugins, skills, or special commands are needed — Tether's tools activate automatically once connected.
 
-## CLI Surface (`v0.1.1`)
+1. Open a Gemini chat (on the web, desktop app, or mobile app) and check that **Tether** is switched on in the chat's **Tools (`+`)** menu.
+2. Start the **first message** of a new chat with **`Tether: `** (followed by a space) so Gemini knows immediately to work with your computer:
+   - `"Tether: Show me which folders are available on my computer."`
+   - `"Tether: Read the meeting notes in my work folder and summarize the action items."`
+   - `"Tether: Create a clean checklist file inside my project folder."`
+3. Once Tether responds on the first turn of a chat, you can continue chatting naturally without repeating `Tether: ` on every reply.
 
-```bash
-# Interactive onboarding & re-configuration wizard (Tab directory autocomplete)
-tether init [--restart] [--no-autostart] [--no-launchd] [--no-funnel]
+*(Tip for macOS Gemini Desktop App users: Simple file edits inside folders you connected directly to the desktop app work without Tether. Start your prompt with `Tether: ` whenever you use Gemini on Windows, Web, or Mobile, or whenever you want Gemini to run tasks on your computer.)*
 
-# TIDE-CLI & TIDE-1 introspection
-tether version [--json | --contract --json]
-tether doctor [--json | --contract --json]
-tether config <show | init | reset [--dry-run | --yes]> [--json]
-tether clean (--older-than <Nd> | --all) [--dry-run] [--json]
+## Everyday Management
 
-# Daemon, auto-start (macOS launchd / Windows Task Scheduler \RootKernel\Tether), Funnel switching, & OAuth 2.1
-tether daemon <run | start | stop | restart | status | install | uninstall> [--funnel-port <443|8443|10000>] [--no-funnel] [--funnel-off] [--json]
-tether oauth <init-client --redirect-uri <uri> | set-password [--password-stdin] | pair [--ttl-sec <1..600>] | status | revoke> [--json]
+Run any of these commands in Terminal (Mac) or PowerShell (Windows) whenever you want to adjust or check Tether:
 
-# Host-side Rendezvous Room CLI (for local coding agents via $use-tether)
-tether room <open | turn | wait | read | list | close> [--json]
-```
+| What you want to do | Command |
+| --- | --- |
+| Add or change shared folders or port settings | `tether init` |
+| Check whether Tether is healthy and running | `tether doctor` |
+| Change your OAuth pairing password | `tether oauth set-password` |
+| Immediately disconnect Gemini (revoke access) | `tether oauth revoke` |
+| Restart the background Tether service | `tether daemon restart` |
+| Stop Tether completely and remove login auto-start | `tether daemon uninstall --funnel-off` |
 
-## Local Development
+## Maintainer & Advanced Documentation
 
-Required runtimes: Go `1.27.5+`, Git `2.39+`, and Python `3.11+` (`pytest`, `ruff` — see [`mise.toml`](mise.toml)).
-
-```bash
-make test-prepare   # mise preflight, gofmt -w, go vet, ruff format/check, and Markdown link/#anchor check
-make test           # Tier 1 everyday gate: test-prepare -> test-unit -> test-int -> test-e2e
-make test-deploy    # Tier 2 disjoint gate: static binary conformance, tide check --cli, & negative sentinels
-make test-release   # Tier 3 disjoint gate: 12-room MCP <-> UDS concurrency soak & public hygiene checks
-make release        # Clean-tree release-preflight -> test -> test-deploy -> test-release -> release/ bundle
-make build          # Build ./bin/tether
-```
-
-See [`TESTING.md`](TESTING.md) for the `aquarium-test-contract/v2` stage map and [`docs/README.md`](docs/README.md) for specifications, ADRs, operations runbooks, and roadmap status.
+For building from source, running automated tests, full CLI/configuration specifications, troubleshooting runbooks, and advanced multi-agent ecosystem integration, see [`docs/README.md`](docs/README.md) and [`TESTING.md`](TESTING.md).
 
 ## License
 

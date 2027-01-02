@@ -577,15 +577,10 @@ def validate_doc_skill_sync(repo_root: Path) -> list[str]:
     """Verify inline fenced tether-* skill blocks and canonical skills/gemini/ references stay synchronized."""
     errors: list[str] = []
     doc_requirements = {
-        Path("README.md"): (
-            "skills/gemini/tether-host/SKILL.md",
-            "skills/gemini/tether-aquarium/SKILL.md",
-            "skills/gemini/tether-herdr-review/SKILL.md",
-        ),
-        Path("README.ko.md"): (
-            "skills/gemini/tether-host-ko/SKILL.md",
-            "skills/gemini/tether-aquarium-ko/SKILL.md",
-            "skills/gemini/tether-herdr-review/SKILL.md",
+        Path("README.md"): (),
+        Path("README.ko.md"): (),
+        Path("docs/ops/daemon-funnel-and-oauth-runbook.md"): tuple(
+            f"skills/gemini/{s}/SKILL.md" for s in EXPECTED_SKILLS
         ),
         Path("docs/specs/workspace-herdr-and-aquarium-bridge.md"): tuple(
             f"skills/gemini/{s}/SKILL.md" for s in EXPECTED_SKILLS

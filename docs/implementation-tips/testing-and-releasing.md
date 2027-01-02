@@ -1,5 +1,41 @@
 # Testing and Releasing Tether
 
+## Local Development, Source Build, and Verification Commands
+
+Required developer runtimes: Go `1.27.5+`, Git `2.39+`, and Python `3.11+` (`pytest`, `ruff` — pinned in [`mise.toml`](../../mise.toml)).
+
+### Building from Source and Installing the Paired Host Skill (`$use-tether`)
+
+**macOS (`zsh`):**
+```bash
+make build
+install -m 0755 ./bin/tether ~/.local/bin/tether
+rm -rf ~/.agents/skills/use-tether && cp -R skills/use-tether ~/.agents/skills/use-tether
+tether version
+```
+
+**Windows (PowerShell):**
+```powershell
+$env:CGO_ENABLED = "0"
+go build -trimpath -o "$env:USERPROFILE\.local\bin\tether.exe" ./cmd/tether
+Remove-Item -Recurse -Force "$env:USERPROFILE\.agents\skills\use-tether" -ErrorAction SilentlyContinue
+Copy-Item -Recurse -Force skills\use-tether "$env:USERPROFILE\.agents\skills\use-tether"
+tether.exe version
+```
+
+### Disjoint `Makefile` Verification Tiers
+
+```bash
+make test-prepare   # mise preflight, gofmt -w, go vet, ruff format/check, and Markdown link/#anchor check
+make test           # Tier 1 everyday gate: test-prepare -> test-unit -> test-int -> test-e2e
+make test-deploy    # Tier 2 disjoint gate: static binary conformance, tide check --cli, & negative sentinels
+make test-release   # Tier 3 disjoint gate: 12-room MCP <-> UDS concurrency soak & public hygiene checks
+make release        # Clean-tree release-preflight -> test -> test-deploy -> test-release -> release/ bundle
+make build          # Build ./bin/tether
+```
+
+See [`TESTING.md`](../../TESTING.md) for the full `aquarium-test-contract/v2` stage map and [Workspace, `herdr-core`, and Aquarium bridge](../specs/workspace-herdr-and-aquarium-bridge.md) / [Daemon, Tailscale Funnel, and OAuth runbook](../ops/daemon-funnel-and-oauth-runbook.md) for Gemini User Skill bundles (`skills/gemini/`) and `architect` workspace integration.
+
 ## Layer Discipline (`aquarium-test-contract/v2`)
 
 1. **Pure In-Memory Unit Specs (`make test-unit`, `./internal/...`):**
