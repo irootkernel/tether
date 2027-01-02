@@ -10,6 +10,7 @@ import (
 	. "github.com/onsi/gomega"
 
 	"tether/internal/config"
+	"tether/internal/domain"
 	"tether/internal/workspace"
 )
 
@@ -49,5 +50,43 @@ var _ = Describe("Workspace login-shell subprocess execution and process-group t
 		})
 		Expect(err).NotTo(HaveOccurred())
 		Expect(timeoutRes.TimedOut).To(BeTrue())
+	})
+
+	It("loads allowlisted paired use-tool skills via TETHER_AGENTS_SKILLS_ROOT and rejects symlink escapes on disk", func() {
+		sandbox := newShortHome()
+		aqRoot := filepath.Join(sandbox, "aq")
+		agentsRoot := filepath.Join(sandbox, "agents-skills")
+		Expect(os.MkdirAll(filepath.Join(aqRoot, "skills", "task-commit"), 0o755)).To(Succeed())
+		Expect(os.WriteFile(filepath.Join(aqRoot, "skills", "task-commit", "SKILL.md"), []byte("# Primary Commit\n"), 0o644)).To(Succeed())
+		Expect(os.MkdirAll(filepath.Join(agentsRoot, "use-gaori", "references"), 0o755)).To(Succeed())
+		Expect(os.WriteFile(filepath.Join(agentsRoot, "use-gaori", "SKILL.md"), []byte("# Use Gaori\n"), 0o644)).To(Succeed())
+		Expect(os.WriteFile(filepath.Join(agentsRoot, "use-gaori", "references", "fallbacks.md"), []byte("# Fallbacks\n"), 0o644)).To(Succeed())
+
+		GinkgoT().Setenv("TETHER_AGENTS_SKILLS_ROOT", agentsRoot)
+		mgr := workspace.NewManager(func() (config.Config, error) {
+			cfg := config.Default()
+			cfg.AquariumPluginRoot = aqRoot
+			return cfg, nil
+		}, nil, nil)
+
+		res, err := mgr.AquariumLoad(context.Background(), workspace.AquariumLoadInput{Skill: "use-gaori"})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(res.Content).To(ContainSubstring("# Use Gaori"))
+		Expect(res.AvailableRefs).To(Equal([]string{"references/fallbacks.md"}))
+
+		refRes, err := mgr.AquariumLoad(context.Background(), workspace.AquariumLoadInput{Skill: "use-gaori", RefPath: "references/fallbacks.md"})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(refRes.Content).To(ContainSubstring("# Fallbacks"))
+
+		outside := filepath.Join(sandbox, "outside-paired")
+		Expect(os.MkdirAll(outside, 0o755)).To(Succeed())
+		Expect(os.WriteFile(filepath.Join(outside, "SKILL.md"), []byte("# Outside\n"), 0o644)).To(Succeed())
+		if symErr := os.Symlink(outside, filepath.Join(agentsRoot, "use-escape")); symErr == nil {
+			_, err = mgr.AquariumLoad(context.Background(), workspace.AquariumLoadInput{Skill: "use-escape"})
+			Expect(err).To(HaveOccurred())
+			de, ok := domain.AsError(err)
+			Expect(ok).To(BeTrue())
+			Expect(de.Code).To(Equal("AQUARIUM_UNSAFE_PATH"))
+		}
 	})
 })

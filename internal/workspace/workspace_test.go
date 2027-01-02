@@ -334,4 +334,145 @@ var _ = Describe("Two-tier workspace containment, task-commit guard, and Aquariu
 			Expect(res.Content).NotTo(BeEmpty())
 		}
 	})
+
+	It("resolves allowlisted paired use-tool skills from <userHome>/.agents/skills/ with symlink and isolation guards", func() {
+		ctx := context.Background()
+
+		sandbox := GinkgoT().TempDir()
+		aqRoot := filepath.Join(sandbox, "plugins", "aquarium")
+		Expect(os.MkdirAll(filepath.Join(aqRoot, "skills", "use-gaori"), 0o755)).To(Succeed())
+		Expect(os.WriteFile(filepath.Join(aqRoot, "skills", "use-gaori", "SKILL.md"), []byte("# Primary Gaori\n"), 0o644)).To(Succeed())
+
+		mockHome := filepath.Join(sandbox, "home")
+		agentsRoot := filepath.Join(mockHome, ".agents", "skills")
+		Expect(os.MkdirAll(filepath.Join(agentsRoot, "use-gaori"), 0o755)).To(Succeed())
+		Expect(os.WriteFile(filepath.Join(agentsRoot, "use-gaori", "SKILL.md"), []byte("# Fallback Gaori\n"), 0o644)).To(Succeed())
+
+		Expect(os.MkdirAll(filepath.Join(agentsRoot, "use-seachart", "references"), 0o755)).To(Succeed())
+		Expect(os.WriteFile(filepath.Join(agentsRoot, "use-seachart", "SKILL.md"), []byte("# Fallback Seachart\n"), 0o644)).To(Succeed())
+		Expect(os.WriteFile(filepath.Join(agentsRoot, "use-seachart", "references", "cli.md"), []byte("# Seachart CLI\n"), 0o644)).To(Succeed())
+
+		// Shared parent references/ under agentsRoot must NEVER be readable as fallback.
+		Expect(os.MkdirAll(filepath.Join(agentsRoot, "references"), 0o755)).To(Succeed())
+		Expect(os.WriteFile(filepath.Join(agentsRoot, "references", "parent.md"), []byte("# Parent Leak\n"), 0o644)).To(Succeed())
+
+		// Exact closed allowlist slug outside use-*.
+		Expect(os.MkdirAll(filepath.Join(agentsRoot, "report-channel"), 0o755)).To(Succeed())
+		Expect(os.WriteFile(filepath.Join(agentsRoot, "report-channel", "SKILL.md"), []byte("# Report Channel\n"), 0o644)).To(Succeed())
+
+		// Non-allowlisted skill under agentsRoot must never resolve.
+		Expect(os.MkdirAll(filepath.Join(agentsRoot, "private-tool"), 0o755)).To(Succeed())
+		Expect(os.WriteFile(filepath.Join(agentsRoot, "private-tool", "SKILL.md"), []byte("# Private\n"), 0o644)).To(Succeed())
+
+		// Bare "use-" prefix without tool suffix must never resolve.
+		Expect(os.MkdirAll(filepath.Join(agentsRoot, "use-"), 0o755)).To(Succeed())
+		Expect(os.WriteFile(filepath.Join(agentsRoot, "use-", "SKILL.md"), []byte("# Bare Prefix\n"), 0o644)).To(Succeed())
+
+		envMap := map[string]string{}
+		mgr := workspace.NewManager(func() (config.Config, error) {
+			cfg := config.Default()
+			cfg.AquariumPluginRoot = aqRoot
+			return cfg, nil
+		}, func(k string) string { return envMap[k] }, func() (string, error) { return mockHome, nil })
+
+		// 1. Primary <aquarium_plugin_root> always wins over agentsRoot fallback.
+		primRes, err := mgr.AquariumLoad(ctx, workspace.AquariumLoadInput{Skill: "use-gaori"})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(primRes.Content).To(ContainSubstring("# Primary Gaori"))
+
+		// 2. Allowlisted use-* and exact paired slugs resolve from <userHome>/.agents/skills/ when missing from primary.
+		seaRes, err := mgr.AquariumLoad(ctx, workspace.AquariumLoadInput{Skill: "$use-seachart"})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(seaRes.Skill).To(Equal("use-seachart"))
+		Expect(seaRes.Content).To(ContainSubstring("# Fallback Seachart"))
+		Expect(seaRes.AvailableRefs).To(Equal([]string{"references/cli.md"}))
+
+		seaRef, err := mgr.AquariumLoad(ctx, workspace.AquariumLoadInput{Skill: "use-seachart", RefPath: "references/cli.md"})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(seaRef.Content).To(ContainSubstring("# Seachart CLI"))
+
+		repRes, err := mgr.AquariumLoad(ctx, workspace.AquariumLoadInput{Skill: "aquarium:report-channel"})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(repRes.Content).To(ContainSubstring("# Report Channel"))
+
+		// 3. No shared parent references/ fallback outside realAgentsSkillDir.
+		_, err = mgr.AquariumLoad(ctx, workspace.AquariumLoadInput{Skill: "use-seachart", RefPath: "references/parent.md"})
+		assertDomainErrCode(err, "AQUARIUM_REF_NOT_FOUND")
+		de, ok := domain.AsError(err)
+		Expect(ok).To(BeTrue())
+		Expect(de.Details).To(HaveKeyWithValue("available_skill_refs", []string{"references/cli.md"}))
+		Expect(de.Details).To(HaveKeyWithValue("available_shared_refs", []string{}))
+
+		// 4. Non-allowlisted and bare "use-" slugs fail closed with AQUARIUM_SKILL_NOT_FOUND.
+		_, err = mgr.AquariumLoad(ctx, workspace.AquariumLoadInput{Skill: "private-tool"})
+		assertDomainErrCode(err, "AQUARIUM_SKILL_NOT_FOUND")
+		_, err = mgr.AquariumLoad(ctx, workspace.AquariumLoadInput{Skill: "use-"})
+		assertDomainErrCode(err, "AQUARIUM_SKILL_NOT_FOUND")
+
+		// 5. TETHER_IGNORE_LOCAL_CONFIG=1 suppresses default <userHome>/.agents/skills fallback unless TETHER_AGENTS_SKILLS_ROOT is set.
+		envMap["TETHER_IGNORE_LOCAL_CONFIG"] = "1"
+		_, err = mgr.AquariumLoad(ctx, workspace.AquariumLoadInput{Skill: "use-seachart"})
+		assertDomainErrCode(err, "AQUARIUM_SKILL_NOT_FOUND")
+
+		customAgents := filepath.Join(sandbox, "custom-agents-skills")
+		Expect(os.MkdirAll(filepath.Join(customAgents, "use-mulgae"), 0o755)).To(Succeed())
+		Expect(os.WriteFile(filepath.Join(customAgents, "use-mulgae", "SKILL.md"), []byte("# Custom Mulgae\n"), 0o644)).To(Succeed())
+		envMap["TETHER_AGENTS_SKILLS_ROOT"] = customAgents
+
+		mulRes, err := mgr.AquariumLoad(ctx, workspace.AquariumLoadInput{Skill: "use-mulgae"})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(mulRes.Content).To(ContainSubstring("# Custom Mulgae"))
+
+		// 6. Primary AQUARIUM_NOT_FOUND (missing pluginRoot) still falls back cleanly when allowlisted.
+		missingAqMgr := workspace.NewManager(func() (config.Config, error) {
+			cfg := config.Default()
+			cfg.AquariumPluginRoot = filepath.Join(sandbox, "does-not-exist")
+			return cfg, nil
+		}, func(k string) string { return envMap[k] }, func() (string, error) { return mockHome, nil })
+		mulRes2, err := missingAqMgr.AquariumLoad(ctx, workspace.AquariumLoadInput{Skill: "use-mulgae"})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(mulRes2.Content).To(ContainSubstring("# Custom Mulgae"))
+		_, err = missingAqMgr.AquariumLoad(ctx, workspace.AquariumLoadInput{Skill: "private-tool"})
+		assertDomainErrCode(err, "AQUARIUM_NOT_FOUND")
+
+		// 7. Symlinked skill dir, symlinked root, or symlinked primary root must fail closed with AQUARIUM_UNSAFE_PATH.
+		outsideSkill := filepath.Join(sandbox, "outside-skill")
+		Expect(os.MkdirAll(outsideSkill, 0o755)).To(Succeed())
+		Expect(os.WriteFile(filepath.Join(outsideSkill, "SKILL.md"), []byte("# Escaped\n"), 0o644)).To(Succeed())
+		symSkillErr := os.Symlink(outsideSkill, filepath.Join(customAgents, "use-evil"))
+		if runtime.GOOS != "windows" {
+			Expect(symSkillErr).NotTo(HaveOccurred())
+		}
+		if symSkillErr == nil {
+			_, err = mgr.AquariumLoad(ctx, workspace.AquariumLoadInput{Skill: "use-evil"})
+			assertDomainErrCode(err, "AQUARIUM_UNSAFE_PATH")
+		}
+
+		symRoot := filepath.Join(sandbox, "symlinked-agents-root")
+		symRootErr := os.Symlink(customAgents, symRoot)
+		if runtime.GOOS != "windows" {
+			Expect(symRootErr).NotTo(HaveOccurred())
+		}
+		if symRootErr == nil {
+			envMap["TETHER_AGENTS_SKILLS_ROOT"] = symRoot
+			_, err = mgr.AquariumLoad(ctx, workspace.AquariumLoadInput{Skill: "use-mulgae"})
+			assertDomainErrCode(err, "AQUARIUM_UNSAFE_PATH")
+		}
+
+		symPrimary := filepath.Join(sandbox, "symlinked-aq-root")
+		symPrimaryErr := os.Symlink(aqRoot, symPrimary)
+		if runtime.GOOS != "windows" {
+			Expect(symPrimaryErr).NotTo(HaveOccurred())
+		}
+		if symPrimaryErr == nil {
+			envMap["TETHER_AGENTS_SKILLS_ROOT"] = customAgents
+			unsafePrimaryMgr := workspace.NewManager(func() (config.Config, error) {
+				cfg := config.Default()
+				cfg.AquariumPluginRoot = symPrimary
+				return cfg, nil
+			}, func(k string) string { return envMap[k] }, func() (string, error) { return mockHome, nil })
+			_, err = unsafePrimaryMgr.AquariumLoad(ctx, workspace.AquariumLoadInput{Skill: "use-mulgae"})
+			assertDomainErrCode(err, "AQUARIUM_UNSAFE_PATH")
+		}
+	})
 })

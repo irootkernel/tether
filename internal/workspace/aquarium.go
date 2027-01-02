@@ -17,6 +17,33 @@ import (
 
 var skillSlugRe = regexp.MustCompile(`^[a-z][a-z0-9-]{0,63}$`)
 
+var allowlistedPairedToolSkills = map[string]struct{}{
+	"supervise-channel":       {},
+	"report-channel":          {},
+	"start-exchange":          {},
+	"join-exchange":           {},
+	"lore-commits":            {},
+	"lore-query":              {},
+	"create-podway-procedure": {},
+	"stack-diagram":           {},
+}
+
+func isAllowlistedPairedToolSkill(skill string) bool {
+	if strings.HasPrefix(skill, "use-") && len(skill) > len("use-") {
+		return true
+	}
+	_, ok := allowlistedPairedToolSkills[skill]
+	return ok
+}
+
+func isAquariumMissingErr(err error) bool {
+	de, ok := domain.AsError(err)
+	if !ok {
+		return false
+	}
+	return de.Code == "AQUARIUM_NOT_FOUND" || de.Code == "AQUARIUM_SKILL_NOT_FOUND"
+}
+
 // AquariumLoadInput describes typed domain parameters for loading a live host Aquarium skill or reference file.
 type AquariumLoadInput struct {
 	Skill   string `json:"skill"`
@@ -40,29 +67,66 @@ func normalizeAquariumSkillSlug(raw string) string {
 	return s
 }
 
-// AquariumLoad reads a live host Aquarium SKILL.md or references/*.md file safely without following symlinks.
+// AquariumLoad reads a live host Aquarium SKILL.md or references/*.md file safely without following symlinks,
+// falling back to allowlisted paired tool skills under <userHome>/.agents/skills/ when absent from aquarium_plugin_root.
 func (m *Manager) AquariumLoad(_ context.Context, in AquariumLoadInput) (AquariumLoadResult, error) {
 	skill := normalizeAquariumSkillSlug(in.Skill)
 	if !skillSlugRe.MatchString(skill) {
 		return AquariumLoadResult{}, domain.NewError("AQUARIUM_INVALID_SKILL", fmt.Sprintf("skill %q must match ^[a-z][a-z0-9-]{0,63}$ (optional leading $ or aquarium: prefix)", in.Skill))
 	}
 
+	rawRef := strings.TrimSpace(in.RefPath)
+	normRef := ""
+	if rawRef != "" && rawRef != "SKILL.md" {
+		cleaned := filepath.ToSlash(filepath.Clean(filepath.FromSlash(rawRef)))
+		if !strings.HasPrefix(cleaned, "references/") || !strings.HasSuffix(cleaned, ".md") || strings.Contains(cleaned, "..") {
+			return AquariumLoadResult{}, domain.NewError("AQUARIUM_INVALID_REF_PATH", fmt.Sprintf("ref_path %q must be SKILL.md or a relative Markdown file under references/*.md", in.RefPath))
+		}
+		normRef = cleaned
+	}
+
+	// Step A: Primary <aquarium_plugin_root> lookup.
+	var primaryErr error
 	pluginRoot, err := m.resolveAquariumPluginRoot()
 	if err != nil {
-		return AquariumLoadResult{}, err
+		primaryErr = err
+	} else {
+		skillDir, locErr := locateSkillDirNoSymlink(pluginRoot, skill)
+		if locErr != nil {
+			primaryErr = locErr
+		} else {
+			return loadSkillDocument(skill, normRef, skillDir, pluginRoot, true)
+		}
 	}
 
-	skillDir, err := locateSkillDirNoSymlink(pluginRoot, skill)
-	if err != nil {
-		return AquariumLoadResult{}, err
+	// Step B: Closed allowlisted <agents_skills_root> fallback on AQUARIUM_NOT_FOUND / AQUARIUM_SKILL_NOT_FOUND only.
+	if isAquariumMissingErr(primaryErr) && isAllowlistedPairedToolSkill(skill) {
+		explicitAgentsRoot := ""
+		ignoreLocal := false
+		if m.getenv != nil {
+			explicitAgentsRoot = strings.TrimSpace(m.getenv("TETHER_AGENTS_SKILLS_ROOT"))
+			ignoreLocal = strings.TrimSpace(m.getenv("TETHER_IGNORE_LOCAL_CONFIG")) == "1"
+		}
+		if explicitAgentsRoot != "" || !ignoreLocal {
+			agentsSkillDir, fbErr := m.locateAgentsPairedSkillDirNoSymlink(explicitAgentsRoot, skill)
+			if fbErr == nil {
+				return loadSkillDocument(skill, normRef, agentsSkillDir, agentsSkillDir, false)
+			}
+			if !isAquariumMissingErr(fbErr) {
+				return AquariumLoadResult{}, fbErr
+			}
+		}
 	}
 
-	rawRef := strings.TrimSpace(in.RefPath)
+	return AquariumLoadResult{}, primaryErr
+}
+
+func loadSkillDocument(skill, normRef, skillDir, containmentRoot string, allowSharedFallback bool) (AquariumLoadResult, error) {
 	var targetPath string
 	var canonicalRef string
 	var availableRefs []string
-	if rawRef == "" || rawRef == "SKILL.md" {
-		p, err := verifyRelativeNoSymlinks(skillDir, "SKILL.md", pluginRoot)
+	if normRef == "" {
+		p, err := verifyRelativeNoSymlinks(skillDir, "SKILL.md", containmentRoot)
 		if err != nil {
 			if errors.Is(err, os.ErrNotExist) {
 				return AquariumLoadResult{}, domain.NewError("AQUARIUM_SKILL_NOT_FOUND", fmt.Sprintf("Aquarium skill %q SKILL.md does not exist", skill))
@@ -71,32 +135,34 @@ func (m *Manager) AquariumLoad(_ context.Context, in AquariumLoadInput) (Aquariu
 		}
 		targetPath = p
 		canonicalRef = ""
-		availableRefs = listMarkdownRefsNoSymlinks(skillDir, pluginRoot)
+		availableRefs = listMarkdownRefsNoSymlinks(skillDir, containmentRoot)
 	} else {
-		normRef := filepath.ToSlash(filepath.Clean(filepath.FromSlash(rawRef)))
-		if !strings.HasPrefix(normRef, "references/") || !strings.HasSuffix(normRef, ".md") || strings.Contains(normRef, "..") {
-			return AquariumLoadResult{}, domain.NewError("AQUARIUM_INVALID_REF_PATH", fmt.Sprintf("ref_path %q must be SKILL.md or a relative Markdown file under references/*.md", in.RefPath))
-		}
 		canonicalRef = normRef
-
-		if p, skillErr := verifyRelativeNoSymlinks(skillDir, normRef, pluginRoot); skillErr == nil {
+		if p, skillErr := verifyRelativeNoSymlinks(skillDir, normRef, containmentRoot); skillErr == nil {
 			targetPath = p
 		} else if errors.Is(skillErr, os.ErrNotExist) {
-			sharedPath, sharedErr := verifyRelativeNoSymlinks(pluginRoot, normRef, pluginRoot)
-			if sharedErr != nil {
-				if errors.Is(sharedErr, os.ErrNotExist) {
-					return AquariumLoadResult{}, domain.NewErrorWithDetails(
-						"AQUARIUM_REF_NOT_FOUND",
-						fmt.Sprintf("reference %q not found under skill %q or shared Aquarium references", normRef, skill),
-						map[string]any{
-							"available_skill_refs":  nonNilStrings(listMarkdownRefsNoSymlinks(skillDir, pluginRoot)),
-							"available_shared_refs": nonNilStrings(listMarkdownRefsNoSymlinks(pluginRoot, pluginRoot)),
-						},
-					)
+			if allowSharedFallback {
+				sharedPath, sharedErr := verifyRelativeNoSymlinks(containmentRoot, normRef, containmentRoot)
+				if sharedErr == nil {
+					targetPath = sharedPath
+				} else if !errors.Is(sharedErr, os.ErrNotExist) {
+					return AquariumLoadResult{}, sharedErr
 				}
-				return AquariumLoadResult{}, sharedErr
 			}
-			targetPath = sharedPath
+			if targetPath == "" {
+				var sharedRefs []string
+				if allowSharedFallback {
+					sharedRefs = listMarkdownRefsNoSymlinks(containmentRoot, containmentRoot)
+				}
+				return AquariumLoadResult{}, domain.NewErrorWithDetails(
+					"AQUARIUM_REF_NOT_FOUND",
+					fmt.Sprintf("reference %q not found under skill %q or shared Aquarium references", normRef, skill),
+					map[string]any{
+						"available_skill_refs":  nonNilStrings(listMarkdownRefsNoSymlinks(skillDir, containmentRoot)),
+						"available_shared_refs": nonNilStrings(sharedRefs),
+					},
+				)
+			}
 		} else {
 			return AquariumLoadResult{}, skillErr
 		}
@@ -121,6 +187,57 @@ func (m *Manager) AquariumLoad(_ context.Context, in AquariumLoadInput) (Aquariu
 		Content:       string(data),
 		AvailableRefs: availableRefs,
 	}, nil
+}
+
+func (m *Manager) locateAgentsPairedSkillDirNoSymlink(explicitRoot, skill string) (string, error) {
+	candidate := explicitRoot
+	if candidate == "" {
+		home, err := m.homeDir()
+		if err != nil || strings.TrimSpace(home) == "" {
+			return "", domain.NewError("AQUARIUM_NOT_FOUND", "agents skills root could not be resolved")
+		}
+		candidate = filepath.Join(home, ".agents", "skills")
+	}
+
+	isLink, err := config.IsReparseOrSymlink(candidate)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return "", domain.NewError("AQUARIUM_NOT_FOUND", fmt.Sprintf("agents skills root %q does not exist", candidate))
+		}
+		return "", err
+	}
+	if isLink {
+		return "", domain.NewError("AQUARIUM_UNSAFE_PATH", fmt.Sprintf("agents skills root %q must not be a symlink or reparse point", candidate))
+	}
+	realAgentsRoot, err := config.ResolveRealPath(candidate)
+	if err != nil {
+		return "", domain.NewError("AQUARIUM_NOT_FOUND", err.Error())
+	}
+	rfi, err := os.Stat(realAgentsRoot)
+	if err != nil || !rfi.IsDir() {
+		return "", domain.NewError("AQUARIUM_NOT_FOUND", fmt.Sprintf("agents skills root %q is not a directory", candidate))
+	}
+
+	skillCand := filepath.Join(realAgentsRoot, skill)
+	sLink, err := config.IsReparseOrSymlink(skillCand)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return "", domain.NewError("AQUARIUM_SKILL_NOT_FOUND", fmt.Sprintf("paired tool skill %q was not found under %q", skill, realAgentsRoot))
+		}
+		return "", err
+	}
+	if sLink {
+		return "", domain.NewError("AQUARIUM_UNSAFE_PATH", fmt.Sprintf("paired tool skill directory %q must not be a symlink or reparse point", skill))
+	}
+	sfi, err := os.Lstat(skillCand)
+	if err != nil || !sfi.IsDir() {
+		return "", domain.NewError("AQUARIUM_SKILL_NOT_FOUND", fmt.Sprintf("paired tool skill %q is not a directory", skill))
+	}
+	realSkillDir, err := config.ResolveRealPath(skillCand)
+	if err != nil || !IsWithinRoots(realSkillDir, []string{realAgentsRoot}) {
+		return "", domain.NewError("AQUARIUM_UNSAFE_PATH", fmt.Sprintf("paired tool skill %q escapes agents skills root", skill))
+	}
+	return realSkillDir, nil
 }
 
 func listMarkdownRefsNoSymlinks(baseDir, realPluginRoot string) []string {

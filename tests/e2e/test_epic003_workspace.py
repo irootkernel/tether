@@ -21,10 +21,15 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def _run_cli(
-    binary: Path, args: list[str], home: Path
+    binary: Path,
+    args: list[str],
+    home: Path,
+    extra_env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     env = os.environ.copy()
     env["TETHER_HOME"] = str(home)
+    if extra_env:
+        env.update(extra_env)
     return subprocess.run(
         [str(binary), *args],
         cwd=NEUTRAL_CWD,
@@ -137,6 +142,23 @@ def test_epic003_workspace_fs_term_exec_commit_guard_and_aquarium_load(
         "# Shared Rules\n", encoding="utf-8"
     )
 
+    agents_skills_root = tmp_path / "agents-skills"
+    (agents_skills_root / "use-gaori" / "references").mkdir(parents=True)
+    (agents_skills_root / "use-gaori" / "SKILL.md").write_text(
+        "# Use Gaori Paired Skill\n", encoding="utf-8"
+    )
+    (agents_skills_root / "use-gaori" / "references" / "fallbacks.md").write_text(
+        "# Gaori Fallbacks\n", encoding="utf-8"
+    )
+    (agents_skills_root / "report-channel").mkdir(parents=True)
+    (agents_skills_root / "report-channel" / "SKILL.md").write_text(
+        "# Report Channel Skill\n", encoding="utf-8"
+    )
+    (agents_skills_root / "unlisted-tool").mkdir(parents=True)
+    (agents_skills_root / "unlisted-tool" / "SKILL.md").write_text(
+        "# Unlisted Tool\n", encoding="utf-8"
+    )
+
     _run_cli(tether_bin, ["config", "init", "--json"], short_tether_home)
     cfg_path = short_tether_home / "config.yaml"
     cfg_txt = cfg_path.read_text(encoding="utf-8")
@@ -152,6 +174,7 @@ def test_epic003_workspace_fs_term_exec_commit_guard_and_aquarium_load(
         tether_bin,
         ["daemon", "start", "--listen-addr", "127.0.0.1:0", "--json"],
         short_tether_home,
+        extra_env={"TETHER_AGENTS_SKILLS_ROOT": str(agents_skills_root)},
     )
     assert start.returncode == 0, start.stderr
     base = "http" + f"://{json.loads(start.stdout)['data']['listen_addr']}"
@@ -252,5 +275,51 @@ def test_epic003_workspace_fs_term_exec_commit_guard_and_aquarium_load(
         assert miss_err["code"] == "AQUARIUM_REF_NOT_FOUND"
         assert miss_err["available_skill_refs"] == ["references/trailers.md"]
         assert miss_err["available_shared_refs"] == ["references/shared-rules.md"]
+
+        # Paired use-{tool} and allowlisted fallback resolve from TETHER_AGENTS_SKILLS_ROOT.
+        gaori_res = _mcp_tool_call(base, token, "aquarium_load", {"skill": "use-gaori"})
+        assert gaori_res["isError"] is False
+        assert "# Use Gaori Paired Skill" in gaori_res["structuredContent"]["content"]
+        assert gaori_res["structuredContent"]["available_refs"] == [
+            "references/fallbacks.md"
+        ]
+
+        gaori_ref = _mcp_tool_call(
+            base,
+            token,
+            "aquarium_load",
+            {"skill": "$use-gaori", "ref_path": "references/fallbacks.md"},
+        )
+        assert gaori_ref["isError"] is False
+        assert "# Gaori Fallbacks" in gaori_ref["structuredContent"]["content"]
+
+        rep_res = _mcp_tool_call(
+            base, token, "aquarium_load", {"skill": "report-channel"}
+        )
+        assert rep_res["isError"] is False
+        assert "# Report Channel Skill" in rep_res["structuredContent"]["content"]
+
+        # Non-allowlisted skills under agents skills root remain rejected.
+        unlisted_res = _mcp_tool_call(
+            base, token, "aquarium_load", {"skill": "unlisted-tool"}
+        )
+        assert unlisted_res["isError"] is True
+        assert (
+            unlisted_res["structuredContent"]["error"]["code"]
+            == "AQUARIUM_SKILL_NOT_FOUND"
+        )
+
+        # Missing ref inside paired skill has empty available_shared_refs (no parent escape).
+        paired_miss = _mcp_tool_call(
+            base,
+            token,
+            "aquarium_load",
+            {"skill": "use-gaori", "ref_path": "references/missing.md"},
+        )
+        assert paired_miss["isError"] is True
+        paired_miss_err = paired_miss["structuredContent"]["error"]
+        assert paired_miss_err["code"] == "AQUARIUM_REF_NOT_FOUND"
+        assert paired_miss_err["available_skill_refs"] == ["references/fallbacks.md"]
+        assert paired_miss_err["available_shared_refs"] == []
     finally:
         _run_cli(tether_bin, ["daemon", "stop", "--json"], short_tether_home)
