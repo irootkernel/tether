@@ -2,7 +2,7 @@
 
 All notable release changes to **Tether** (`tether` CLI/Remote MCP host bridge daemon and paired `$use-tether` skill) are recorded in this file.
 
-## v0.1.1 - Unreleased
+## v0.1.1 - 2027-01-02
 
 ### Added
 
