@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -633,11 +634,29 @@ def test_negative_sentinel_skill_digest_release_preflight_and_packaging(
     recorded_names = [ln.split("  ", 1)[1] for ln in sums_lines]
     assert recorded_names == sorted(expected_files)
 
+    expected_skill_entries = {
+        "skills/use-tether/SKILL.md",
+        "skills/gemini/aquarium-sync.json",
+        "skills/gemini/tether-herdr-review/SKILL.md",
+        "skills/gemini/tether-herdr-review-repeat/SKILL.md",
+        "skills/gemini/tether-review-triage/SKILL.md",
+        "skills/gemini/tether-task-commit/SKILL.md",
+        "skills/gemini/tether-host/SKILL.md",
+        "skills/gemini/tether-host-ko/SKILL.md",
+        "skills/gemini/tether-aquarium/SKILL.md",
+        "skills/gemini/tether-aquarium-ko/SKILL.md",
+    }
+
     with tarfile.open(
         out_release_dir / "tether-v0.1.1-darwin-arm64.tar.gz", "r:gz"
     ) as tf:
         members = tf.getmembers()
         assert members, "expected non-empty darwin .tar.gz release archive"
+        tar_rel_names = {m.name.split("/", 1)[1] for m in members if "/" in m.name}
+        missing_tar = expected_skill_entries - tar_rel_names
+        assert not missing_tar, (
+            f"missing skill entries in darwin tar.gz: {sorted(missing_tar)}"
+        )
         for member in members:
             assert member.uid == 0, f"non-zero uid {member.uid} on {member.name}"
             assert member.gid == 0, f"non-zero gid {member.gid} on {member.name}"
@@ -646,4 +665,15 @@ def test_negative_sentinel_skill_digest_release_preflight_and_packaging(
             )
             assert member.gname == "", (
                 f"non-empty gname {member.gname!r} on {member.name}"
+            )
+
+    for win_zip in (
+        "tether-v0.1.1-windows-arm64.zip",
+        "tether-v0.1.1-windows-amd64.zip",
+    ):
+        with zipfile.ZipFile(out_release_dir / win_zip, "r") as zf:
+            zip_rel_names = {n.split("/", 1)[1] for n in zf.namelist() if "/" in n}
+            missing_zip = expected_skill_entries - zip_rel_names
+            assert not missing_zip, (
+                f"missing skill entries in {win_zip}: {sorted(missing_zip)}"
             )

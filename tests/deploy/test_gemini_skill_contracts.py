@@ -536,3 +536,77 @@ def test_aquarium_skill_sync_offline_live_and_drift_rejection(tmp_path: Path) ->
     )
     assert bad_extra.returncode == 1
     assert "trailers drifted" in bad_extra.stderr
+
+
+INLINE_SKILL_FENCE_RE = re.compile(
+    r"```markdown\n(---\nname:\s*(tether-[a-z0-9-]+)\n.*?\n)```",
+    re.DOTALL,
+)
+
+
+def validate_doc_skill_sync(repo_root: Path) -> list[str]:
+    """Verify inline fenced tether-* skill blocks and canonical skills/gemini/ references stay synchronized."""
+    errors: list[str] = []
+    doc_requirements = {
+        Path("README.md"): (
+            "skills/gemini/tether-host/SKILL.md",
+            "skills/gemini/tether-aquarium/SKILL.md",
+            "skills/gemini/tether-herdr-review/SKILL.md",
+        ),
+        Path("README.ko.md"): (
+            "skills/gemini/tether-host-ko/SKILL.md",
+            "skills/gemini/tether-aquarium-ko/SKILL.md",
+            "skills/gemini/tether-herdr-review/SKILL.md",
+        ),
+        Path("docs/specs/workspace-herdr-and-aquarium-bridge.md"): tuple(
+            f"skills/gemini/{s}/SKILL.md" for s in EXPECTED_SKILLS
+        ),
+    }
+
+    for rel_doc, required_refs in doc_requirements.items():
+        doc_path = repo_root / rel_doc
+        if not doc_path.is_file():
+            errors.append(f"missing doc for skill sync check: {rel_doc}")
+            continue
+        text = doc_path.read_text(encoding="utf-8")
+        for ref in required_refs:
+            if ref not in text:
+                errors.append(f"{rel_doc.as_posix()} missing canonical reference {ref}")
+        for match in INLINE_SKILL_FENCE_RE.finditer(text):
+            block_body, skill_name = match.group(1), match.group(2)
+            canonical = repo_root / "skills" / "gemini" / skill_name / "SKILL.md"
+            if not canonical.is_file():
+                errors.append(
+                    f"{rel_doc.as_posix()} embeds unknown inline skill block {skill_name!r}"
+                )
+                continue
+            if block_body != canonical.read_text(encoding="utf-8"):
+                errors.append(
+                    f"{rel_doc.as_posix()} inline block for {skill_name} drifted from skills/gemini/{skill_name}/SKILL.md"
+                )
+    return errors
+
+
+def test_live_doc_skill_sync_and_negative_sentinel(tmp_path: Path) -> None:
+    assert validate_doc_skill_sync(REPO_ROOT) == []
+
+    # AQTEST-014 negative sentinel: stale inline skill block in README.md fails closed.
+    mut_repo = _make_isolated_repo_copy(tmp_path / "doc-sync-mut")
+    for rel in (
+        Path("README.md"),
+        Path("README.ko.md"),
+        Path("docs/specs/workspace-herdr-and-aquarium-bridge.md"),
+    ):
+        dst = mut_repo / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(REPO_ROOT / rel, dst)
+
+    stale_block = "\n```markdown\n---\nname: tether-host\ndescription: stale copy\n---\n# Stale\n```\n"
+    readme = mut_repo / "README.md"
+    readme.write_text(
+        readme.read_text(encoding="utf-8") + stale_block, encoding="utf-8"
+    )
+    assert any(
+        "drifted from skills/gemini/tether-host/SKILL.md" in e
+        for e in validate_doc_skill_sync(mut_repo)
+    )

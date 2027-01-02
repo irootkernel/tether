@@ -9,7 +9,7 @@ Gemini의 로컬 샌드박스 제약을 없애면서도 단일 소유자 OAuth 2
 ## 핵심 특징
 
 - **No-Sandbox 호스트 실행 (macOS & Windows 네이티브) & 2단계 디렉터리 지정:** 실제 macOS(`/bin/zsh -lc`, `mise` 및 `~/go/bin` `PATH`) 또는 Windows(숨김 UTF-8 `pwsh.exe`/`powershell.exe`, 종료 시 자식 프로세스 자동 정리 Win32 Job Object, `%USERPROFILE%\go\bin`·Scoop·WinGet `PATH`, WSL2 불필요) 사용자 세션에서 동작하며, `workspace_roots` 정규 경로 경계(심볼릭 링크 및 Windows `mklink /J` NTFS 정션 차단) 안에서 짧은 프로젝트 별칭(`workspace_list`)으로 파일 읽기·편집(`fs_read`, `fs_edit`)과 단발 명령(`term_exec`)을 수행합니다.
-- **2트랙 MCP 프로파일 (`Standalone` 11-도구 vs `Aquarium` 12-도구):** Aquarium이 미설정된 호스트에서는 `aquarium_load`와 Aquarium/Sorage 키워드를 제외한 깔끔한 **11-도구 `Standalone`**(Pure Herdr 위임) 카탈로그를 자동 제공하고, `aquarium_plugin_root`가 설정되었거나(부팅 시 외장 볼륨이 미마운트여도 유지) 기본 플러그인 경로가 감지되면 **12-도구 `Aquarium`**(`aquarium_load`, `gaori --json` Mode 1 직접 실행, 5-Mode `Sorage`) 카탈로그를 제공합니다.
+- **2트랙 MCP 프로파일 (`Standalone` 11-도구 vs `Aquarium` 12-도구) 및 페어 `use-{tool}` 조회:** Aquarium이 미설정된 호스트에서는 `aquarium_load`와 Aquarium/Sorage 키워드를 제외한 깔끔한 **11-도구 `Standalone`**(Pure Herdr 위임) 카탈로그를 자동 제공하고, `aquarium_plugin_root`가 설정되었거나(부팅 시 외장 볼륨이 미마운트여도 유지) 기본 플러그인 경로가 감지되면 **12-도구 `Aquarium`**(`aquarium_load` + 심볼릭 링크/NTFS 정션 차단 `<userHome>/.agents/skills/` 페어 `use-{tool}` fallback, `gaori --json` Mode 1 직접 실행, `Explicit-Only` Mode 2 게이트를 갖춘 5-Mode 오케스트레이션) 카탈로그를 제공합니다.
 - **단일 `herdr-core` (`hc 0.1.23+`) 제어 & `[C]` 비포커스 연동:** 비기동 `AF_UNIX` 또는 Windows Named Pipe(`core.json` -> `\\.\pipe\herdr-core-<user>-<sess>.sock`) 준비 점검, `[C] <role>-<id>` / `c-<role>-<id>` 이중 명명, `default` 세션의 Herdr Desktop Space/Tab 비포커스 편입, 라벨 전용(`subagent_pane=1`, `owner=tether`) 노출·소유권 격리, `HERDR_PANE_BLOCKED` 보호, `airlock` `TAKEOVER_LOCKED` 자문 확인을 제공합니다.
 - **실시간 랑데부 토론방 (`Room` — Gemini ↔ Gemini 및 Gemini ↔ 호스트 AI):** 25초 하트비트 롱폴링, `readOnlyHint: true` 자동 턴 교대, `max_rounds` 상한을 갖춘 `room` 브로커와 로컬 IPC 기반 `tether room` CLI(`$use-tether`)를 통해 두 Gemini 세션 간 또는 호스트 AI와의 실시간 다중 라운드 토론을 중계합니다.
 - **대화형 `tether init`, 자동 시작 (`launchd` / Windows 작업 스케줄러) & 관리형 Tailscale Funnel + OAuth 2.1 (`PKCE S256`):** 순수 Go `Tab` 디렉터리 자동 완성(`~/`, `~\`, `C:\`), 마스킹된 OAuth 페어링 비밀번호 설정(`PBKDF2-HMAC-SHA256`), 재실행 편집 인터뷰, macOS `launchd`(`xyz.rootkernel.tether`) 또는 UAC 불필요 사용자별 Windows 작업 스케줄러(`\RootKernel\Tether`, `conhost.exe --headless`) 로그인 자동 실행(`--no-autostart`, `--no-launchd` 별칭 유지), `Gul`(`:443`) 충돌을 막는 안전한 Funnel 포트 관리(`443`/`8443`/`10000`)를 제공하며 10분 `tether oauth pair` 시간 외에는 `/oauth/authorize`를 잠금(`403`) 상태로 유지합니다.
@@ -89,84 +89,28 @@ tether init
   sorage project add --name "Architect" --slug architect --dir <workspace_root>/architect
   ```
   `workspace_roots` 중 한 곳에 Git 초기화된 `architect` 폴더를 등록하면 Gemini가 `workspace: "architect"` 별칭으로 로컬 코딩 에이전트들과 `sorage` Handoff 및 Project Memo를 주고받을 수 있습니다. 상세 장애 조치 및 긴급 차단 절차는 [`docs/ops/daemon-funnel-and-oauth-runbook.md`](docs/ops/daemon-funnel-and-oauth-runbook.md)를 참조하세요.
-- **Gemini Web & App 고속 로딩, `"Tether: "` 선두 호출 규칙 및 메타데이터 갱신:** Tether는 공개 바이너리의 글로벌 호환성을 위해 `16 KiB` `tools/list` 메타데이터 예산 안에서 순수 영문 기반의 표준 MCP `serverInfo.title`(`"Tether"`), `<= 400`자 `instructions`, 최상위 `Tool.title`, 마침표 절단 없는 `"Tether: ..."` 전진 배치 설명을 제공합니다(최종 즉시/지연 로딩 결정은 Gemini 클라이언트 정책이 소유). 맥용 Gemini 데스크톱 앱에서 외부 CLI·Git·셸 없이 연결된 로컬 폴더(Connected Folders) 권한만으로 끝나는 단순 파일·문서 조회 및 수정은 Tether 없이 바로 수행되며, CLI·Git·셸·허더·실시간 토론방 작업이나 웹·모바일·외출 원격 접속 시에는 한국어 대화의 **첫 턴 문장 맨 앞에 `"Tether: ..."`(콜론 또는 공백 분리, 예: `"Tether: 로컬 레포 확인해줘"`, `"Tether 로 진행해줘"`, 조사 결합 `"Tether로 ..."` 지양)**를 붙여 시작하세요. 첫 턴에 12개 전체 도구가 한 번에 언락되면 2번째 턴부터는 `"커밋해줘"`, `"리뷰어 닫아줘"` 같은 짧은 순수 한글 명령도 그대로 실행됩니다. 함께 채팅 도구 서랍 활성 상태 확인, 미사용 Connected Apps 정리, [`docs/specs/workspace-herdr-and-aquarium-bridge.md`](docs/specs/workspace-herdr-and-aquarium-bridge.md#canonical-tether-aquarium-gemini-user-skill-template)의 영문 정본 `tether-aquarium` 스킬 + 아래 한국어 호출 보조 스킬(`tether-aquarium-ko`) 2종 설치, `xyz.rootkernel.tether`(`launchd`) 상시 실행 유지를 적용하고, `tether` 업그레이드 후에는 Gemini **설정 → 연결된 앱**에서 커스텀 앱을 껐다 켜거나 다시 저장해 캐시된 MCP 메타데이터를 갱신하세요.
+- **Gemini Web & App 고속 로딩, `"Tether: "` 선두 호출 규칙 및 메타데이터 갱신:** Tether는 공개 바이너리의 글로벌 호환성을 위해 `16 KiB` `tools/list` 메타데이터 예산 안에서 순수 영문 기반의 표준 MCP `serverInfo.title`(`"Tether"`), `<= 400`자 `instructions`, 최상위 `Tool.title`, 마침표 절단 없는 `"Tether: ..."` 전진 배치 설명을 제공합니다(최종 즉시/지연 로딩 결정은 Gemini 클라이언트 정책이 소유). 맥용 Gemini 데스크톱 앱에서 외부 CLI·Git·셸 없이 연결된 로컬 폴더(Connected Folders) 권한만으로 끝나는 단순 파일·문서 조회 및 수정은 Tether 없이 바로 수행되며, CLI·Git·셸·허더·실시간 토론방 작업이나 Windows·웹·모바일·외출 원격 접속 시에는 한국어 대화의 **첫 턴 문장 맨 앞에 `"Tether: ..."`(콜론 또는 공백 분리, 예: `"Tether: 로컬 레포 확인해줘"`, `"Tether 로 진행해줘"`, 조사 결합 `"Tether로 ..."` 지양)**를 붙여 시작하세요. 첫 턴에 전체 도구가 한 번에 언락되면 2번째 턴부터는 `"커밋해줘"`, `"리뷰어 닫아줘"` 같은 짧은 순수 한글 명령도 그대로 실행됩니다. 함께 채팅 도구 서랍 활성 상태 확인, 미사용 Connected Apps 정리, 아래 `skills/gemini/` 정본 스킬 번들(릴리즈 아카이브에도 함께 포함) 설치, `xyz.rootkernel.tether` / `\RootKernel\Tether` 상시 실행 유지를 적용하고, `tether` 업그레이드 후에는 Gemini **설정 → 연결된 앱**에서 커스텀 앱을 껐다 켜거나 다시 저장해 캐시된 MCP 메타데이터를 갱신하세요.
 
-### 5. 선택 사항 — 한국어 호출 전용 경량 컴패니언 스킬 (`tether-aquarium-ko`)
+### 5. Aquarium 사용자용 Gemini User Skill 번들 (`tether-aquarium` / `tether-aquarium-ko` + 경량 리프 스킬)
 
-5-Mode 실행 규칙은 영문 정본 [`tether-aquarium`](docs/specs/workspace-herdr-and-aquarium-bridge.md#canonical-tether-aquarium-gemini-user-skill-template) 한 곳에만 두고(규칙 중복·드리프트 `0`), 한국어 사용자는 아래 경량 **`tether-aquarium-ko`** 스킬을 추가로 등록해 한국어 트리거 매칭, Turn-1 정본 동시 로드, 연결된 로컬 폴더(Connected Folder) 단순 수정 허용 경계, 외부 도구·CLI 작업 시 `"Tether: "` 선두 호출 안내만 위임할 수 있습니다.
+모든 8종 Gemini User Skill은 중복·드리프트 없이 `skills/gemini/` 디렉터리에 LF 고정 UTF-8 파일로 관리되며 macOS(`.tar.gz`)·Windows(`.zip`) 릴리즈 아카이브에도 그대로 포함됩니다. **Aquarium(12-도구)** 환경에서는 아래 조합을 설치하세요(`tether-host` / `tether-host-ko`와 동시 활성화 금지):
 
-```markdown
----
-name: tether-aquarium-ko
-description: 한국어 로컬 Mac/macOS Git 저장소/레포, 터미널/셸, 커밋/스테이징/푸시/테스트, 매트릭스/동기화/릴리즈, 아쿠아리움/가오리/물개/소라게/산호/돌고래/해파리/해룡/굴/불가사리/시차트/에어록/포드웨이, 허더 리뷰어/워커 터미널, 실시간 토론방 요청 및 "Tether:", "Tether로", "Tether가", "Tether를", "Tether에서", "테더", "테더로" 표현 시 사용하는 Tether 한국어 호출 보조 스킬. 트리거 시 Turn 1의 단일 lookup_skills 호출에서 영문 정본 tether-aquarium 스킬(및 라우팅된 경우 Tether 커넥터 스킬)과 함께 동시 로드하며, Tether 미라우팅 시 연결된 로컬 폴더(Connected Folder) 권한만으로 가능한 단순 파일/문서 읽기·수정은 바로 수행하고 CLI·Git·셸·허더·토론방 등 외부 도구 작업만 "Tether: " 재요청을 안내함.
----
-# tether-aquarium-ko
-
-영문 정본 `tether-aquarium` 스킬의 실행 규칙을 복제하지 않고 참조하면서, 한국어 프롬프트의 트리거 매칭, 로컬 연결 폴더(Connected Folder) 단순 수정 허용 경계, 조사 분리 호출 규칙만 담당하는 경량 컴패니언 스킬이다.
-
-## When to Use
-
-- 사용자가 `"Tether:"`, `"Tether로"`, `"Tether가"`, `"Tether를"`, `"Tether에서"`, `"테더"`, `"테더로"` 또는 한국어로 로컬 Mac 저장소 작업, 터미널 명령, Git 커밋/푸시, 테스트 실행을 요청할 때
-- 가오리, 물개, 소라게, 산호, 돌고래, 해파리, 해룡, 굴, 불가사리, 시차트, 에어록, 포드웨이, 아쿠아리움 워크플로 또는 매트릭스/문서 동기화를 한국어로 지시할 때
-- 허더(Herdr) 리뷰어/워커 터미널 제어나 실시간 토론방(Rendezvous room) 진행을 한국어로 요청할 때
-
-## Steps
-
-1. **Turn-1 정본 및 라우팅된 도구 동시 로드:** 이 스킬이 선택되면 추가 턴 지연을 막기 위해 Turn 1의 동일한 `lookup_skills` 호출에서 영문 정본 `tether-aquarium` 스킬(및 현재 턴에 Tether가 라우팅된 경우 Tether 커넥터 스킬 또는 `expand_tools` 일괄 확장)을 한 번에 동시 로드한다.
-
-2. **실행 및 보안 규칙의 정본 위임:** 워크스페이스 격리, 5-Mode 오케스트레이션(Direct, Sorage Channel, Exchange, Handoff/Memo, Room), 2단계 승인 출처 표기, `gaori` 테스트 실행, 커밋 게이트 등 모든 실행 규칙은 `tether-aquarium` 정본을 그대로 따른다.
-
-3. **계층형 로컬 접근 경계 (단순 파일 수정 허용 vs 도구·CLI `"Tether: "` 요청):**
-   - **Tether 라우팅 턴:** 현재 턴에 Tether 원격 MCP 도구가 선언되어 있거나 확장 가능하면 `tether-aquarium` 정본에 따라 Tether 도구를 우선 사용한다.
-   - **Tether 미라우팅 턴 — 단순 로컬 파일/문서 읽기·검색·수정 (Tether 없이 즉시 수행):** 맥 Gemini 앱의 연결된 폴더 파일 도구(`client:connect_folders`, `client:find_folders`, `client:list_dir`, `client:find_by_name`, `client:grep_search`, `client:view_file`, `client:write_to_file`, `client:replace_file_content`, `client:multi_replace_file_content`)를 사용할 수 있고, 요청이 외부 CLI·Git·셸 실행 없이 로컬 저장소 파일/문서 조회나 수정만으로 완결된다면 `"Tether: "`를 요구하지 말고 연결된 폴더 파일 도구로 바로 처리한다.
-   - **Tether 미라우팅 턴 — 외부 도구·Git·셸·허더·원격 작업 (`"Tether: "` 1문장 안내):** Git 상태/커밋/푸시(`$aquarium:task-commit`), 아쿠아리움 스킬 및 생태계 CLI(`aquarium_load`, `gaori`, `mulgae`, `tide`, `seachart`, `sanho`, `podway`, `airlock`, `sorage`, `dolgorae`, `haepari`, `haeryong`, `gul`, 다중 레포 실시간 Git 동기화), 빌드·테스트·데몬·SSH 등 호스트 셸 명령, 허더(`hc`) 터미널, 실시간 토론방(`room`), 또는 연결된 폴더 도구가 없는 환경(웹·모바일·외부 원격 접속)일 때만 즉시 멈추고 문장 맨 앞에 `"Tether: "`(콜론 또는 공백 분리, 조사 결합 `"Tether로"` 금지)를 붙여 다시 보내 달라고 한 문장으로 안내한다. 이때 클라우드 VM 샌드박스(`/working_dir`)나 격리된 `client:run_command`로 우회하지 않으며, OAuth·데몬 끊김이나 대화 압축 탓으로 오진하지 않는다.
-
-4. **후속 제안 및 번호 선택지 접두사:** Tether가 필요한 다음 단계 예시나 번호 선택지를 안내할 때는 단일 숫자(`"1"`, `"2"`) 대신 `"Tether: 1"` 또는 `"Tether: <명령>"`처럼 맨 앞에 `"Tether: "`를 붙인 예시를 제시한다.
-
-## Gotchas
-
-- 영문 단어 뒤에 한국어 조사를 공백 없이 붙여 쓰면(`"Tether로 진행해줘"`) 영문 단어 경계 매칭이 누락될 수 있으므로 Tether 호출이 필요한 작업에서는 항상 `"Tether: 진행해줘"` 또는 `"Tether 로 진행해줘"` 형식을 사용한다.
-- 이 스킬에 5-Mode 실행 절차를 중복 기술하지 않고 항상 `tether-aquarium`을 단일 정본(SSOT)으로 유지한다.
-```
+- **영문 정본 라우터 & 경량 한국어 트리거 컴패니언:**
+  - [`skills/gemini/tether-aquarium/SKILL.md`](skills/gemini/tether-aquarium/SKILL.md) — 5-Mode 실행 정본(Turn-1 12-도구 언락, `Explicit-Only` Mode 2 장기 파이프라인 잠금, `use-{tool}` 조회, OS별 Mode 4 `localPath` 인용)
+  - [`skills/gemini/tether-aquarium-ko/SKILL.md`](skills/gemini/tether-aquarium-ko/SKILL.md) — 실행 규칙을 복제하지 않고 Turn 1에 영문 정본 `tether-aquarium`과 작업별 `tether-*` 리프 스킬을 동시 로드하는 경량 한국어 트리거 래퍼
+- **경량 커밋 리프 (`<= 4,096` B) & 공유 리뷰 코어 3종 (`<= 4,096` B):**
+  - [`skills/gemini/tether-task-commit/SKILL.md`](skills/gemini/tether-task-commit/SKILL.md) — macOS(`zsh`)·Windows(`pwsh`) 로드맵 커밋 가드 전용 리프 스킬
+  - [`skills/gemini/tether-herdr-review/SKILL.md`](skills/gemini/tether-herdr-review/SKILL.md), [`skills/gemini/tether-herdr-review-repeat/SKILL.md`](skills/gemini/tether-herdr-review-repeat/SKILL.md), [`skills/gemini/tether-review-triage/SKILL.md`](skills/gemini/tether-review-triage/SKILL.md) — 1인 리뷰어 기본, `Zero-Finding Legitimacy`, 과잉 검증/과몰입 방지, OS별 `.omc/` 정리, 일반 채팅 붙여넣기 리뷰 트리아지 지원 (상세 계약은 [`docs/specs/workspace-herdr-and-aquarium-bridge.md`](docs/specs/workspace-herdr-and-aquarium-bridge.md#canonical-tether-aquarium-gemini-user-skill-template) 참조)
 
 ### 6. 선택 사항 — Standalone 사용자용 한국어 호출 보조 스킬 (`tether-host-ko`)
 
-Aquarium 없이 **Standalone(11-도구)** 프로파일로 Tether를 사용하는 경우 Gemini User Skill을 하나도 설치하지 않아도 기본 `ServerInstructions`만으로 바로 동작합니다. 한국어 프롬프트에서 `"Tether: "` 선두 호출과 Turn-1 일괄 언락을 보조하고 싶다면 영문 정본 [`tether-host`](README.md#5-optional--standalone-gemini-user-skill-template-tether-host)와 아래 **`tether-host-ko`** 컴패니언 스킬을 함께 등록하세요.
+Aquarium 없이 **Standalone(11-도구)** 프로파일로 Tether를 사용하는 경우 Gemini User Skill을 하나도 설치하지 않아도 기본 `ServerInstructions`만으로 바로 동작합니다. Turn-1 11-도구 일괄 언락, 한국어 `"Tether: "` 선두 호출 안내, 공유 리뷰/수렴 루프를 사용하려면 아래 **Standalone 전용** 파일만 설치하세요.
 
-> **`tether-aquarium` / `tether-aquarium-ko`와 상호 배타적:** 같은 Gemini 계정에서 `tether-host` / `tether-host-ko`와 `tether-aquarium` / `tether-aquarium-ko`를 절대 동시에 활성화하지 마세요. Standalone(11-도구) 환경에서는 `tether-host`(+ 선택 `tether-host-ko`)만, Aquarium(12-도구) 환경에서는 `tether-aquarium`(+ 선택 `tether-aquarium-ko`)만 활성화합니다.
+- [`skills/gemini/tether-host/SKILL.md`](skills/gemini/tether-host/SKILL.md) — Standalone 11-도구 영문 정본 라우터 ([`README.md`](README.md#5-optional--standalone-gemini-user-skill-template-tether-host))
+- [`skills/gemini/tether-host-ko/SKILL.md`](skills/gemini/tether-host-ko/SKILL.md) — 실행 규칙을 복제하지 않고 Turn 1에 영문 정본 `tether-host` 및 리뷰 스킬을 동시 로드하는 경량 한국어 트리거 래퍼
+- **공유 리뷰 코어 3종 (선택):** [`tether-herdr-review`](skills/gemini/tether-herdr-review/SKILL.md), [`tether-herdr-review-repeat`](skills/gemini/tether-herdr-review-repeat/SKILL.md), [`tether-review-triage`](skills/gemini/tether-review-triage/SKILL.md)
 
-```markdown
----
-name: tether-host-ko
-description: Standalone 환경에서 한국어 로컬 Git 저장소/레포, 터미널/셸, 커밋/푸시/빌드/테스트, 허더(Herdr) 워커/리뷰어 터미널, 실시간 토론방 요청 및 "Tether:", "Tether로", "Tether가", "Tether를", "Tether에서", "테더", "테더로" 표현 시 사용하는 Tether 한국어 호출 보조 스킬. 트리거 시 Turn 1의 단일 lookup_skills 호출에서 영문 정본 tether-host 스킬(및 라우팅된 경우 Tether 커넥터 스킬)과 함께 동시 로드하며, Tether 미라우팅 시 연결된 로컬 폴더(Connected Folder) 권한만으로 가능한 단순 파일/문서 읽기·수정은 바로 수행하고 CLI·Git·셸·허더·토론방 등 외부 도구 작업만 "Tether: " 재요청을 안내함.
----
-# tether-host-ko
-
-영문 정본 `tether-host` 스킬의 실행 규칙을 복제하지 않고 참조하면서, Standalone 환경 한국어 프롬프트의 트리거 매칭, 연결된 로컬 폴더(Connected Folder) 단순 수정 허용 경계, 조사 분리 호출 규칙만 담당하는 경량 컴패니언 스킬이다.
-
-## When to Use
-
-- 사용자가 `"Tether:"`, `"Tether로"`, `"Tether가"`, `"Tether를"`, `"Tether에서"`, `"테더"`, `"테더로"` 또는 한국어로 로컬 저장소 작업, 터미널/PowerShell/zsh 명령, Git 커밋/푸시, 빌드/테스트 실행을 요청할 때
-- 허더(Herdr) 워커/리뷰어 터미널(`[C] co-<id>`) 제어나 실시간 토론방(Rendezvous room) 진행을 한국어로 요청할 때
-
-## Steps
-
-1. **Turn-1 정본 및 라우팅된 도구 동시 로드:** 이 스킬이 선택되면 Turn 1의 동일한 `lookup_skills` 호출에서 영문 정본 `tether-host` 스킬(및 현재 턴에 Tether가 라우팅된 경우 Tether 커넥터 스킬 또는 `expand_tools` 11개 일괄 확장)을 한 번에 동시 로드한다.
-
-2. **실행 및 보안 규칙의 정본 위임:** `term_exec`(`<= 25s`), Pure Herdr 위임(`herdr_open` -> `herdr_send(wait=true)` -> `herdr_read` `OSC 7501` -> `herdr_close`), 2단계 승인 출처 표기(`[ORCHESTRATOR: Gemini Architect]` vs `[MASTER APPROVAL RELAY]`), `room_turn`/`room_wait` 등 모든 실행 규칙은 `tether-host` 정본을 따른다.
-
-3. **계층형 로컬 접근 경계 (단순 파일 수정 허용 vs 도구·CLI `"Tether: "` 요청):**
-   - **Tether 라우팅 턴:** 현재 턴에 Tether 원격 MCP 도구가 선언되어 있거나 확장 가능하면 `tether-host` 정본에 따라 Tether 도구를 우선 사용한다.
-   - **Tether 미라우팅 턴 — 단순 로컬 파일/문서 읽기·검색·수정 (Tether 없이 즉시 수행):** 데스크톱 Gemini 앱의 연결된 폴더 파일 도구(`client:connect_folders`, `client:find_folders`, `client:list_dir`, `client:find_by_name`, `client:grep_search`, `client:view_file`, `client:write_to_file`, `client:replace_file_content`, `client:multi_replace_file_content`)를 사용할 수 있고, 요청이 외부 CLI·Git·셸 실행 없이 로컬 파일/문서 조회나 수정만으로 완결된다면 `"Tether: "`를 요구하지 말고 연결된 폴더 파일 도구로 바로 처리한다.
-   - **Tether 미라우팅 턴 — 외부 도구·Git·셸·허더·원격 작업 (`"Tether: "` 1문장 안내):** Git 명령, 빌드·테스트·린트·데몬·SSH 등 호스트 셸 명령, 허더(`hc`) 터미널, 실시간 토론방(`room`), 또는 연결된 폴더 도구가 없는 환경(웹·모바일·외부 원격 접속)일 때만 즉시 멈추고 문장 맨 앞에 `"Tether: "`(콜론 또는 공백 분리, 조사 결합 `"Tether로"` 금지)를 붙여 다시 보내 달라고 한 문장으로 안내한다. 이때 클라우드 VM 샌드박스(`/working_dir`)나 격리된 `client:run_command`로 우회하지 않으며, OAuth·데몬 끊김이나 대화 압축 탓으로 오진하지 않는다.
-
-4. **후속 제안 및 번호 선택지 접두사:** Tether가 필요한 다음 단계 예시나 번호 선택지를 안내할 때는 단일 숫자(`"1"`, `"2"`) 대신 `"Tether: 1"` 또는 `"Tether: <명령>"`처럼 맨 앞에 `"Tether: "`를 붙인 예시를 제시한다.
-
-## Gotchas
-
-- 영문 단어 뒤에 한국어 조사를 공백 없이 붙여 쓰면(`"Tether로 진행해줘"`) 영문 단어 경계 매칭이 누락될 수 있으므로 Tether 호출이 필요한 작업에서는 항상 `"Tether: 진행해줘"` 또는 `"Tether 로 진행해줘"` 형식을 사용한다.
-- 같은 Gemini 계정에서 `tether-host` / `tether-host-ko`를 `tether-aquarium` / `tether-aquarium-ko`와 동시에 활성화하지 않는다.
-```
+> **`tether-aquarium` / `tether-aquarium-ko`와 상호 배타적:** 같은 Gemini 계정에서 `tether-host` / `tether-host-ko`와 `tether-aquarium` / `tether-aquarium-ko`를 절대 동시에 활성화하지 마세요. Standalone(11-도구) 환경에서는 `tether-host*`(+ 공유 리뷰 3종)만, Aquarium(12-도구) 환경에서는 `tether-aquarium*` + `tether-task-commit`(+ 공유 리뷰 3종)만 활성화합니다.
 
 ## CLI 명령어 (`v0.1.1`)
 

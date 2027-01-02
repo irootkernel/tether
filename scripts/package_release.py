@@ -302,6 +302,12 @@ def package_release(
         skill_dst = stage_root / "skills" / "use-tether"
         shutil.copytree(skill_src, skill_dst, symlinks=True)
 
+        gemini_src = root / "skills" / "gemini"
+        if not gemini_src.is_dir() or gemini_src.is_symlink():
+            raise RuntimeError("missing required release directory: skills/gemini")
+        gemini_dst = stage_root / "skills" / "gemini"
+        shutil.copytree(gemini_src, gemini_dst, symlinks=True)
+
         if is_windows:
             _create_zip_archive(stage_root, stem, archive_path)
         else:

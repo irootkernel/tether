@@ -46,7 +46,7 @@ This repository explicitly adopts whole-repository directory `AGENTS.md` coverag
 | CLI and daemon binary entrypoint (`cmd/*`) | [`cmd/AGENTS.md`](../cmd/AGENTS.md) | Complete | Thin process composition root (`cmd/tether`) delegating to `internal/app` |
 | Core `app`, `domain`, CLI, config, daemon, OAuth, MCP, workspace, `herdr`, `room`, and `tide` packages (`internal/*`) | [`internal/AGENTS.md`](../internal/AGENTS.md) | Complete | Covers all eleven internal package boundaries |
 | Verification preflight, Markdown link checker, and release packaging scripts (`scripts/*`) | [`scripts/AGENTS.md`](../scripts/AGENTS.md) | Complete | Covers non-installing `mise` wrapper, link/containment checker, release preflight, and archive packaging |
-| Distributed paired Agent Skill (`skills/use-tether/*`) | [`skills/AGENTS.md`](../skills/AGENTS.md) | Complete | Covers `embed.go` and `skills/use-tether/*`; placed at `skills/` (outside `skills/use-tether/`) so maintainer guidance never enters the packaged skill digest |
+| Distributed paired Agent Skill (`skills/use-tether/*`) & Gemini User Skill suite (`skills/gemini/*`) | [`skills/AGENTS.md`](../skills/AGENTS.md) | Complete | Covers `embed.go`, `skills/use-tether/*`, and `skills/gemini/*`; placed at `skills/` (outside `skills/use-tether/`) so maintainer guidance and Gemini User Skills never enter the packaged `use-tether` digest |
 | UDS/HTTP integration, black-box E2E, deploy conformance, and release soak suites (`tests/*`) | [`tests/AGENTS.md`](../tests/AGENTS.md) | Complete | Covers shared `_support.py`, Go Ginkgo integration + fake `hc`/`launchctl`/`tailscale` harnesses, and disjoint `pytest` `e2e/`, `deploy/`, and `release/` tiers |
 
 - **Declared coverage:** Whole repository (`cmd/`, `internal/`, `scripts/`, `skills/`, `tests/`).
@@ -80,6 +80,7 @@ Run these self-contained, non-writing checks from the canonical Git root:
 
 ```bash
 python3 -I -B scripts/check_markdown_links.py --repository "$(pwd -P)"
+python3 -I -B scripts/check_aquarium_skill_sync.py --repository "$(pwd -P)" --if-present
 if command -v seachart >/dev/null 2>&1; then seachart check --repository "$(pwd -P)"; fi
 if command -v tide >/dev/null 2>&1 && [ -x ./bin/tether ]; then TMPDIR=/tmp tide check ./bin/tether --cli --source-root "$(pwd -P)"; fi
 git --no-pager diff --check
